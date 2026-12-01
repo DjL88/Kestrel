@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { developRawFor, HALF_MIN_EDGE, rgb16Size, WORKING_EDGE, type RawDevelops } from './rawSource';
+import {
+  developRawFor, HALF_MIN_EDGE, halfMinEdgeFor, MAX_WORKING_EDGE, rgb16Size, screenFitEdge, WORKING_EDGE, workingEdgeFor, type RawDevelops,
+} from './rawSource';
 
 /** A 16-bit picture header in the decoder's layout (pixels left empty: only the size is read here). */
 function picture(width: number, height: number): ArrayBuffer {
@@ -98,4 +100,64 @@ test('a sensor the half develop does not cover (full size back) is used as it is
 test('a failed develop is passed on, not hidden', async () => {
   const d: RawDevelops = { full: async () => picture(10, 10), half: async () => { throw new Error('msgDevelopTimedOut'); } };
   await assert.rejects(developRawFor(false, d), /msgDevelopTimedOut/);
+});
+
+// ---- Sized to the screen: never an enlarged working copy at Fit ----------------------------------------------------
+
+test('screenFitEdge: the picture fitted to the whole screen in device pixels, either way up', () => {
+  const z8 = { width: 8256, height: 5504 };
+  // The owner's laptop: 1,920 × 1,080 CSS at 150% = 2,880 × 1,620 device pixels. A 3:2 frame fits by height: 2430 px.
+  assert.equal(screenFitEdge(z8, { width: 2880, height: 1620 }), 2430);
+  assert.equal(screenFitEdge({ width: 5504, height: 8256 }, { width: 2880, height: 1620 }), 2430, 'upright: the screen turned');
+  assert.equal(screenFitEdge(z8, { width: 3840, height: 2160 }), 3240, '4K');
+  assert.equal(screenFitEdge(z8, { width: 5120, height: 2880 }), 4320, '5K');
+  assert.equal(screenFitEdge(z8, null), 0);
+  assert.equal(screenFitEdge(null, { width: 2880, height: 1620 }), 0);
+  assert.equal(screenFitEdge(z8, { width: 0, height: 1620 }), 0);
+});
+
+test('workingEdgeFor: 2560 px or the screen\'s Fit edge, up to MAX_WORKING_EDGE and the picture itself', () => {
+  const z8 = { width: 8256, height: 5504 };
+  assert.equal(workingEdgeFor(z8, null), WORKING_EDGE, 'unknown screen: as before');
+  assert.equal(workingEdgeFor(z8, { width: 2880, height: 1620 }), WORKING_EDGE, 'the owner\'s screen needs 2430: 2560 already covers it');
+  assert.equal(workingEdgeFor(z8, { width: 3840, height: 2160 }), 3240, '4K at Fit full screen: never enlarged');
+  assert.equal(workingEdgeFor(z8, { width: 5120, height: 2880 }), MAX_WORKING_EDGE, '5K: capped');
+  assert.equal(workingEdgeFor({ width: 3000, height: 2000 }, { width: 3840, height: 2160 }), 3000, 'never past the picture');
+  assert.equal(workingEdgeFor({ width: 1200, height: 800 }, null), 1200, 'a small picture stays its size');
+});
+
+test('a half develop is kept only when it is big enough for this screen at Fit', async () => {
+  const fourK = { width: 3840, height: 2160 };
+  // 45 MP on 4K: half 4128 ≥ 3240: kept.
+  const big = develops();
+  assert.equal((await developRawFor(false, big.d, null, fourK)).develop, 'half');
+  assert.deepEqual(big.calls, { full: 0, half: 1 });
+  // 16 MP on 4K: half 2464 < the 3240 this screen shows at Fit: developed again at full size (4928 px).
+  const mid = develops(picture(4928, 3264), picture(2464, 1632));
+  const opened = await developRawFor(false, mid.d, null, fourK);
+  assert.equal(opened.develop, 'full');
+  assert.deepEqual(mid.calls, { full: 1, half: 1 });
+  // …and once its size is known, the full develop runs alone on that screen.
+  const again = develops(picture(4928, 3264), picture(2464, 1632));
+  assert.equal((await developRawFor(false, again.d, { width: 4928, height: 3264 }, fourK)).develop, 'full');
+  assert.deepEqual(again.calls, { full: 1, half: 0 });
+  // 16 MP on the owner's 2880 × 1620 screen: Fit shows 2446 px, the half has 2464: kept.
+  const owner = develops(picture(4928, 3264), picture(2464, 1632));
+  assert.equal((await developRawFor(false, owner.d, null, { width: 2880, height: 1620 })).develop, 'half');
+  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, { width: 2880, height: 1620 }), HALF_MIN_EDGE);
+  // 24 MP on 4K: Fit full screen is 3246 px, the half 3024 (93%): kept, one half develop, never a second full one.
+  const z6 = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6.d, null, fourK)).develop, 'half');
+  assert.deepEqual(z6.calls, { full: 0, half: 1 });
+  const z6Known = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6Known.d, { width: 6048, height: 4024 }, fourK)).develop, 'half');
+  assert.deepEqual(z6Known.calls, { full: 0, half: 1 });
+  // 45 MP on 5K: capped at 4096, the half 4128 kept.
+  const z8 = develops();
+  assert.equal((await developRawFor(false, z8.d, { width: 8256, height: 5504 }, { width: 5120, height: 2880 })).develop, 'half');
+  // 24 MP on 5K: the half 3024 is under four fifths of 4096 (3276): the full develop, so Fit is not enlarged 35%.
+  const z6On5k = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6On5k.d, { width: 6048, height: 4024 }, { width: 5120, height: 2880 })).develop, 'full');
+  assert.deepEqual(z6On5k.calls, { full: 1, half: 0 });
+  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, null), HALF_MIN_EDGE, 'unknown screen: as before');
 });

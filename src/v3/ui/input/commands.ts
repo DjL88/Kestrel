@@ -17,10 +17,11 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
+  | 'photo.nextToReview' | 'photo.prevToReview'
   | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomEye' | 'view.picks'
   | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset'
   // The desktop menu bar's own items (src/providers/v3MenuBridge.ts): no key of their own, so typing never changes.
@@ -59,6 +60,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
+  // Search every command by name or key (CommandSearch.tsx). Works from a text field too: no field uses Ctrl/Cmd+K.
+  { id: 'app.search', group: 'places', label: 'cmdSearch', owner: 'shell', chords: ['Mod+KeyK'], worksInFields: true, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
   // No key: the desktop menu's Help › Build information… (src/providers/v3MenuBridge.ts) and a pad button can ask for it.
   { id: 'app.about', group: 'places', label: 'cmdAbout', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
@@ -83,6 +86,9 @@ export const V3_COMMANDS: readonly V3Command[] = [
     fallback: { key: 'x', code: 'KeyX' } },
   { id: 'photo.undecided', group: 'photo', label: 'cmdUndecided', owner: 'place', chords: ['KeyU'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'u', code: 'KeyU' } },
+  // Choose: the next (or previous) photo with no decision yet, as V2's N and Shift+N.
+  { id: 'photo.nextToReview', group: 'photo', label: 'cmdNextToReview', owner: 'place', chords: ['KeyN'], worksInFields: false, allowRepeat: true },
+  { id: 'photo.prevToReview', group: 'photo', label: 'cmdPrevToReview', owner: 'place', chords: ['Shift+KeyN'], worksInFields: false, allowRepeat: true },
   { id: 'view.before', group: 'photo', label: 'cmdBefore', owner: 'place', chords: ['Backslash'], worksInFields: false, allowRepeat: false, hold: true,
     fallback: { key: '\\', code: 'Backslash' } },
   { id: 'view.zoom', group: 'photo', label: 'cmdZoom', owner: 'place', chords: ['KeyZ'], worksInFields: false, allowRepeat: false,
@@ -203,6 +209,8 @@ export const FROM_V2: Partial<Record<V2CommandId, V3CommandId>> = {
   'photo.unflag': 'photo.undecided',
   'photo.next': 'photo.next',
   'photo.prev': 'photo.prev',
+  'photo.nextToReview': 'photo.nextToReview',
+  'photo.prevToReview': 'photo.prevToReview',
   'view.grid': 'view.picks',
   'view.compare': 'view.before',
   'view.zoomIn': 'view.zoomIn',

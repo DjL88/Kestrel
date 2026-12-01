@@ -11,6 +11,8 @@ import type { V3ExportProgress, V3ExportRequest } from '../v3/contract';
 import { createCloudRunner, createDeviceRunner, fetchServiceAbout, type ProcessingSource } from './processingRunner';
 import { readProcessingSettings, saveProcessingSettings, PROCESSING_SETTINGS_KEY } from './processingSettings';
 import { createProcessingServer } from '../../services/processing/src/server';
+import { GcsBucketStore } from '../../services/processing/src/bucketStore';
+import { startFakeBucket } from '../../services/processing/test/fakeBucket';
 
 const WASM = new URL('../assets/wasm/kestrel_raw.wasm', import.meta.url);
 const DNG = new URL('../../tests/fixtures/synthetic-z8.dng', import.meta.url);
@@ -146,7 +148,11 @@ test('end to end on this computer: plan, confirm, send, receive new files, recei
   assert.equal(result.text, 'Ran in the cloud: 2 files sent, 2 returned, originals untouched, copies deleted from the service. 1 chosen photo stayed on this device.');
 });
 
-test('end to end: without the service\'s token nothing is processed, and the receipt says so', { skip: noWasm }, async () => {
+// The service refuses without reading the upload and closes the socket with bytes unread. On a Windows host that close is
+// a reset that can discard the 401 before the client reads it, so the runner sees "Could not reach the service". The live
+// service runs on Linux behind Cloud Run's front end, so users never hit this; CI (Linux) still runs the test.
+const windowsReset = process.platform === 'win32' && 'a Windows host resets the refused connection before the 401 is read';
+test('end to end: without the service\'s token nothing is processed, and the receipt says so', { skip: noWasm || windowsReset }, async () => {
   const plan = planProcessingJob({ kind: 'develop', files: [rawFile('one')], place: 'cloud', settings: { cloudEnabled: true, endpoint }, service: SERVICE });
   const result = await createCloudRunner({ cloudStillOn: () => true, endpoint, save: () => assert.fail('nothing to save') })
     .run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
@@ -190,4 +196,34 @@ test('end to end: a file larger than one request goes in two steps through signe
     assert.equal(saved[0].name, 'big-inflight.tif');
     assert.equal(result.text, 'Ran in the cloud: 1 file sent, 1 returned, originals untouched, copies deleted from the service.');
   } finally { await new Promise<void>((resolve) => small.close(() => resolve())); }
+});
+
+test('end to end with a bucket: the RAW and the result go by the bucket\'s own addresses, and the receipt claims no deletion', { skip: noWasm }, async () => {
+  const bucket = await startFakeBucket();
+  const service = createProcessingServer({
+    wasm: new WebAssembly.Module(readFileSync(WASM)), token: TOKEN, maxInputBytes: SERVICE.maxInputBytes, directMaxBytes: 1_000, bucket: new GcsBucketStore(bucket.bucket),
+  });
+  await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve));
+  const at = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
+  try {
+    const about = await fetchServiceAbout(at);
+    const seen: string[] = [];
+    const spy = ((url: string, init: RequestInit) => {
+      seen.push(`${init.method} ${url.startsWith(at) ? 'service' : 'bucket'} ${decodeURIComponent(new URL(url).pathname).replace(/[\w-]{20,}$/, '…')}`);
+      if (!url.startsWith(at)) assert.equal((init.headers as Record<string, string> | undefined)?.authorization, undefined, 'the bucket never gets the token');
+      return fetch(url, init);
+    }) as unknown as typeof fetch;
+    const plan = planProcessingJob({ kind: 'develop', files: [rawFile('big')], place: 'cloud', settings: { cloudEnabled: true, endpoint: at }, service: about });
+    const saved: string[] = [];
+    const result = await createCloudRunner({ endpoint: at, authorise: async () => TOKEN, cloudStillOn: () => true, service: about, fetch: spy, save: (_b, name) => { saved.push(name); } })
+      .run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
+    assert.deepEqual(seen, ['POST service /v1/uploads', 'PUT bucket /uploads/…', 'POST service /v1/jobs', 'GET bucket /results/…']);
+    assert.deepEqual(saved, ['big-inflight.tif']);
+    // The result waits in the bucket until its lifecycle rule removes it, so the receipt does not say it was deleted.
+    assert.equal(result.text, 'Ran in the cloud: 1 file sent, 1 returned, originals untouched, the service did not confirm deleting 1 copy.');
+    assert.equal([...bucket.objects.keys()].filter((k) => k.startsWith('uploads/')).length, 0, 'the original is gone from the bucket');
+  } finally {
+    await new Promise<void>((resolve) => service.close(() => resolve()));
+    await bucket.close();
+  }
 });

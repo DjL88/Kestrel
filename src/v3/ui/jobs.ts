@@ -202,7 +202,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
       const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
         id: raw.id, title, state, done: done + part, total, status,
-        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'edit-best',
+        engineId: raw.id, canStop: raw.kind === 'import' || raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'import' || raw.kind === 'edit-best',
       });
       continue;
     }

@@ -1,16 +1,24 @@
 /**
  * Projects home (from V2's Projects hub, restyled for V3): one card per shoot with its cover, name, counts and when it
- * was last edited, and a ⋯ menu (Rename, Remove from list); New and Carry on above. Opening the open shoot goes to
+ * was last edited, and a ⋯ menu (Rename, Remove from list); New, Carry on and Sort (last edited, name, newest) above,
+ * and V2's Recently deleted (30 days, Restore or Delete now) folded away below. Opening the open shoot goes to
  * Choose; opening another asks for its photos again (its choices come back). A first-run line says no account is
  * needed, once, and can be dismissed. Nothing here is needed to add, choose, edit or share.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { language } from '../../i18n/messages';
 import { Icon } from './Icons';
-import { carryOnTarget, editedWhen, orderedProjects, toV2Project, type V3ProjectRecord, type V3ProjectsState } from './projects';
+import {
+  PROJECT_SORTS, carryOnTarget, daysLeft, editedWhen, orderedProjects, toV2Project, type V3DeletedRecord, type V3ProjectRecord,
+  type V3ProjectSort, type V3ProjectsState,
+} from './projects';
 import { T, say } from './text';
 
-export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onOpen, onRename, onRemove, onSignIn, onDismissHint }: {
+const SORT_WORD: Record<V3ProjectSort, 'projectsSortEdited' | 'projectsSortName' | 'projectsSortCreated'> = {
+  edited: 'projectsSortEdited', name: 'projectsSortName', created: 'projectsSortCreated',
+};
+
+export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onOpen, onRename, onRemove, onRestore, onPurge, onSort, onSignIn, onDismissHint }: {
   state: V3ProjectsState;
   photosOpen: number;
   /** "Welcome back, Sam" when signed in; null signed out. */
@@ -19,16 +27,23 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
   onNew: () => void;
   onOpen: (id: string) => void;
   onRename: (id: string, title: string) => void;
+  /** To Recently deleted (30 days). */
   onRemove: (id: string) => void;
+  onRestore: (id: string) => void;
+  /** Gone for good from Recently deleted (asked first). */
+  onPurge: (id: string) => void;
+  onSort: (sort: V3ProjectSort) => void;
   onSignIn: () => void;
   onDismissHint: () => void;
 }) {
-  const list = orderedProjects(state);
+  const list = orderedProjects(state, language);
+  const deleted = state.deleted ?? [];
   const last = carryOnTarget(state);
   // The open shoot already has Carry on below (with Forget); this one picks up a shoot that is not open.
   const carryOn = last && !(last.id === state.activeId && photosOpen > 0) ? last : null;
   const headingId = useId();
-  if (list.length === 0 && !greeting && !showHint) return null;
+  const sortId = useId();
+  if (list.length === 0 && deleted.length === 0 && !greeting && !showHint) return null;
   return (
     <section className="v3-projects" aria-labelledby={list.length ? headingId : undefined} data-testid="v3-projects">
       {greeting && <p className="v3-welcome-back" data-testid="v3-welcome-back"><strong>{greeting}</strong></p>}
@@ -54,6 +69,15 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
               <button type="button" className="v3-button" onClick={onNew} title={T.projectsNewHint} data-testid="v3-projects-new">
                 <Icon name="add" /><span>{T.projectsNew}</span>
               </button>
+              {list.length > 1 && (
+                <span className="v3-projects-sort">
+                  <label htmlFor={sortId} className="v3-muted">{T.projectsSort}</label>
+                  <select id={sortId} className="v3-input" value={state.sort ?? 'edited'} data-testid="v3-projects-sort"
+                    onChange={(event) => onSort(event.currentTarget.value as V3ProjectSort)}>
+                    {PROJECT_SORTS.map((sort) => <option key={sort} value={sort}>{T[SORT_WORD[sort]]}</option>)}
+                  </select>
+                </span>
+              )}
             </div>
           </header>
           <ul className="v3-project-list" aria-labelledby={headingId}>
@@ -64,7 +88,52 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
           </ul>
         </>
       )}
+      {deleted.length > 0 && <RecentlyDeleted deleted={deleted} onRestore={onRestore} onPurge={onPurge} />}
     </section>
+  );
+}
+
+/**
+ * V2's Recently deleted, folded away by default: each shoot with the days it has left, Restore, and Delete now after a
+ * plain question. Only the list entry goes: photos, originals and per-file choices are never touched.
+ */
+function RecentlyDeleted({ deleted, onRestore, onPurge }: {
+  deleted: readonly V3DeletedRecord[];
+  onRestore: (id: string) => void;
+  onPurge: (id: string) => void;
+}) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const now = Date.now();
+  return (
+    <details className="v3-projects-deleted" data-testid="v3-projects-deleted">
+      <summary>{say('projectsDeletedHeading', { count: deleted.length })}</summary>
+      <p className="v3-muted">{T.projectsDeletedLead}</p>
+      <ul className="v3-plain-list">
+        {deleted.map((record) => (
+          <li key={record.id} className="v3-projects-deleted-item" data-testid="v3-project-deleted">
+            <span className="v3-project-text">
+              <strong className="v3-project-name">{record.title}</strong>
+              <span className="v3-muted">{say('projectsDeletedDaysLeft', { count: daysLeft(record, now) })}</span>
+            </span>
+            {asking === record.id ? (
+              <span role="group" aria-label={T.projectsDeletedPurge} className="v3-confirm">
+                <span>{say('projectsDeletedPurgeConfirm', { name: record.title })}</span>
+                <button type="button" className="v3-button" onClick={() => { setAsking(null); onPurge(record.id); }}>{T.projectsDeletedPurgeYes}</button>
+                <button type="button" className="v3-button v3-quiet" onClick={() => setAsking(null)} autoFocus>{T.cancel}</button>
+              </span>
+            ) : (
+              <span className="v3-row">
+                <button type="button" className="v3-button v3-small" onClick={() => onRestore(record.id)}
+                  title={say('projectsDeletedRestoreHint', { name: record.title })} data-testid="v3-project-restore">
+                  <Icon name="undo" /><span>{T.projectsDeletedRestore}</span>
+                </button>
+                <button type="button" className="v3-button v3-small v3-quiet" onClick={() => setAsking(record.id)}>{T.projectsDeletedPurge}</button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -141,7 +210,7 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove }: {
       )}
       {mode === 'remove' && (
         <div role="group" aria-label={T.projectRemove} className="v3-confirm v3-project-confirm">
-          <p>{say('projectRemoveConfirm', { name: project.name })}</p>
+          <p>{say('projectRemoveToDeleted', { name: project.name })}</p>
           <button type="button" className="v3-button" onClick={() => { setMode('view'); onRemove(); }}>{T.projectRemoveYes}</button>
           <button type="button" className="v3-button v3-quiet" onClick={() => setMode('view')} autoFocus>{T.cancel}</button>
         </div>
