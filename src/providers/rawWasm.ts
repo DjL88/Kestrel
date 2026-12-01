@@ -54,7 +54,7 @@ export class RawDevelopTimedOut extends Error {
 export interface RawAskOptions {
   /** Time allowed once the decoder starts this file; time spent waiting behind other files does not count. */
   timeoutMs?: number;
-  /** Work running ahead of the person: starts only when no other develop runs (rawDevelopPool.ts). */
+  /** Work running ahead of the person: on the decoder's one background worker (rawDevelopPool.ts). */
   background?: boolean;
 }
 
@@ -102,8 +102,8 @@ export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptio
 
 /**
  * The half-size develop for V3's pipeline, which runs ahead of the person (src/v3/engine/pipelineRunners.ts finds it by
- * this name): the same picture as `developRaw16HalfInBrowser`, but it waits until no other develop is running, so an
- * edit, an export or the photo on screen never shares the cores with it.
+ * this name): the same picture as `developRaw16HalfInBrowser`, on the decoder's one background worker
+ * (rawDevelopPool.ts), so an edit, an export or the photo on screen never waits behind it.
  */
 export async function developRawHalfInBrowser(file: Blob, options: { signal?: AbortSignal } = {}): Promise<HalfDevelopInBrowser> {
   void options;

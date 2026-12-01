@@ -9,7 +9,7 @@
  * A worker that dies (out of memory) fails only its own file and is replaced on the next request. A develop that runs
  * past its time limit stops only its own worker, so the files on the other workers carry on.
  *
- * Background requests (`AskOptions.background`, V3's pipeline running ahead) start only when nothing else is developing.
+ * Background requests (`AskOptions.background`, V3's pipeline running ahead) have one worker of their own, one at a time.
  *
  * Every worker runs the same WebAssembly module on its own file, so a picture is the same whichever worker made it.
  */
@@ -27,9 +27,9 @@ export interface AskOptions {
   /** Time allowed once a worker starts this request; time spent waiting for a free worker does not count. */
   timeoutMs?: number;
   /**
-   * Work that runs ahead of the person (V3's pipeline): it starts only when no other develop is running, and every other
-   * request goes before it. So it never shares the cores with the develops the extra workers are for (exports, edits,
-   * the photo on screen), exactly as when the decoder developed one file at a time.
+   * Work that runs ahead of the person (V3's pipeline, the import lane): it runs on one worker of its own, one request at
+   * a time, never on the pool's workers. So the photo on screen, an edit or an export never waits behind it, and it
+   * never takes more than one core and one develop's memory (V3's budget sets that aside while the import lane works).
    */
   background?: boolean;
 }
@@ -51,6 +51,8 @@ interface Waiter { run: (slot: Slot) => void; background: boolean }
 
 export class RawDevelopPool {
   private slots: Slot[] = [];
+  /** The one worker for background requests (never one of `slots`). */
+  private readonly background: Slot = { worker: null, busy: null };
   private waiters: Waiter[] = [];
   private size: number;
   private nextId = 0;
@@ -73,7 +75,7 @@ export class RawDevelopPool {
   /** Workers allowed side by side. */
   capacity(): number { return this.size; }
   /** Requests running now. */
-  running(): number { return this.slots.filter((slot) => slot.busy).length; }
+  running(): number { return this.slots.filter((slot) => slot.busy).length + (this.background.busy ? 1 : 0); }
   /** Requests waiting for a free worker. */
   waiting(): number { return this.waiters.length; }
 
@@ -149,20 +151,23 @@ export class RawDevelopPool {
     }
   }
 
-  /** Hand waiting requests to free workers, making new ones up to the size. */
+  /** Hand waiting requests to free workers, making new ones up to the size; background requests to their own worker. */
   private serve(): void {
-    while (this.waiters.length) {
+    for (;;) {
+      const at = this.waiters.findIndex((waiter) => !waiter.background);
+      if (at < 0) break;
       let slot = this.slots.find((candidate) => !candidate.busy && candidate.worker) ?? this.slots.find((candidate) => !candidate.busy);
       if (!slot && this.slots.length < this.size) { slot = { worker: null, busy: null }; this.slots.push(slot); }
-      if (!slot) return;
-      // Others first, in arrival order; background work only when nothing else runs.
-      let at = this.waiters.findIndex((waiter) => !waiter.background);
-      if (at < 0) {
-        if (this.running() > 0) return;
-        at = 0;
-      }
+      if (!slot) break;
       const [waiter] = this.waiters.splice(at, 1);
       waiter.run(slot);
+    }
+    if (!this.background.busy) {
+      const at = this.waiters.findIndex((waiter) => waiter.background);
+      if (at >= 0) {
+        const [waiter] = this.waiters.splice(at, 1);
+        waiter.run(this.background);
+      }
     }
   }
 }

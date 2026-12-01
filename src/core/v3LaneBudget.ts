@@ -269,15 +269,18 @@ export interface DevelopPool {
 /**
  * How many full-size RAW develops V3 runs side by side for exports and background edits (engine.ts sizes its develop
  * workers and its full-size lock from this). Each WebAssembly develop runs on one core and peaks at LANE_COSTS.wasmFull,
- * so the pool is the foreground lane's cores, capped by what the memory holds with the interface reserve and an edit
- * worker beside each develop (`laneBudget`). A native develop already uses every core, so there the memory budget's own
+ * so the pool is the foreground lane's cores, capped by what the memory holds with the interface reserve, an edit
+ * worker beside each develop (`laneBudget`) and, while the import lane works, the pipeline's own half-size develop. A native develop already uses every core, so there the memory budget's own
  * core cap applies (one, two on 12 cores or more). Unknown memory keeps one: never a guess that could thrash.
  */
 export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
   const platform: LanePlatform = facts.route === 'native' ? 'desktop' : facts.mobile ? 'phone' : 'browser';
   const measured = typeof facts.freeMemoryBytes === 'number' && Number.isFinite(facts.freeMemoryBytes) && facts.freeMemoryBytes >= 0;
   const device = typeof facts.deviceMemoryGB === 'number' && Number.isFinite(facts.deviceMemoryGB) && facts.deviceMemoryGB > 0;
-  const free = measured ? facts.freeMemoryBytes as number : device ? (facts.deviceMemoryGB as number) * GB * DEVICE_MEMORY_SHARE : null;
+  const planned = measured ? facts.freeMemoryBytes as number : device ? (facts.deviceMemoryGB as number) * GB * DEVICE_MEMORY_SHARE : null;
+  // While the import lane works, its pipeline may develop one half-size picture of its own on the decoder's background
+  // worker (src/providers/rawDevelopPool.ts): that memory is set aside first.
+  const free = planned === null ? null : Math.max(0, planned - (facts.budget.import > 0 ? LANE_COSTS.wasmHalf : 0));
   const memoryCap = laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots;
   const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
   return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };

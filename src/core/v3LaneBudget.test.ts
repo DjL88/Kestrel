@@ -258,3 +258,15 @@ test('the develop pool never plans more develops than the memory holds at the me
     }
   }
 });
+
+test('while the import lane works, the pipeline\'s own half-size develop is set aside before the pool is sized', () => {
+  for (const gb of [2, 4, 6, 8, 12, 16, 32]) {
+    for (const cores of [4, 8, 16]) {
+      const budget = coreBudget({ cores, activity: { importing: true, editing: true, exporting: true } });
+      const pool = developPoolSize({ route: 'wasm', cores, freeMemoryBytes: gb * GB, budget });
+      if (pool.size > 1) {
+        assert.ok(pool.size * (LANE_COSTS.wasmFull + LANE_COSTS.edit) + LANE_COSTS.wasmHalf <= gb * GB - LANE_COSTS.uiReserve, `${gb} GB, ${cores} cores`);
+      }
+    }
+  }
+});
