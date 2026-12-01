@@ -27,6 +27,7 @@ import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { KeySheet } from './KeySheet';
+import { CommandSearch } from './CommandSearch';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
@@ -59,7 +60,7 @@ import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
 
-type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
+type SheetName = 'keys' | 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
 /** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
 function useLayout(): ShellLayout {
@@ -304,6 +305,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     switch (id) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
       case 'help.keys': setSheet('keys'); break;
+      case 'app.search': setSheet('search'); break;
       case 'app.settings': setSheet('settings'); break;
       case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
@@ -471,6 +473,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           {phone && <TabBar props={navProps} />}
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
+        <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
