@@ -6,7 +6,7 @@
  * device; Export and Import move them as a small JSON file of names and numbers. A community styles pack (owner-approved,
  * tools/styles) can be imported the same way and is used fully offline.
  */
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { applyPhotoEdit } from '../../../core/photoEdits';
 import {
   BUILT_IN_STYLES, applyStyle, autoBaseline, deltaFromEdit, exportMyStyles, genresForPhoto, importMyStyles, orderStyles,
@@ -85,6 +85,24 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<Style | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** Where keyboard focus goes after Rename, Delete or Cancel removes the focused button (a CSS selector in this tool). */
+  const [focusTo, setFocusTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!focusTo) return;
+    const tool = document.querySelector('[data-testid="v3-tool-styles"]');
+    const target = tool?.querySelector<HTMLElement>(focusTo);
+    // A row inside the closed "Other styles" is not focusable: fall back to Import, which is always there.
+    (target && target.getClientRects().length ? target : tool?.querySelector<HTMLElement>('[data-testid="v3-style-import"]'))?.focus();
+    setFocusTo(null);
+  }, [focusTo]);
+  const escapeTo = (cancel: () => void) => (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation(); // Esc closes this question only, not the whole Styles tool
+    cancel();
+  };
+  const cancelRename = (id: string) => { setRenaming(null); setFocusTo(`[data-style-rename="${id}"]`); };
+  const cancelDelete = (id: string) => { setDeleting(null); setFocusTo(`[data-style-delete="${id}"]`); };
 
   useEffect(() => { setApplied(appliedByPhoto.get(id) ?? null); setNote(null); }, [id]);
 
@@ -130,7 +148,8 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || file.size > 1024 * 1024) { setNote(T.stylesImportBad); return; }
+    if (!file) return;
+    if (file.size > 1024 * 1024) { setNote(T.stylesImportTooBig); return; }
     const text = await file.text();
     const result = importMyStyles(mine, text, newId);
     if (!result.error) {
@@ -139,7 +158,12 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
       return;
     }
     const loaded = result.error === 'not-styles' ? parseStylesPack(text) : null;
-    if (loaded) { setPack(loaded); write(PACK_KEY, text); setNote(say('stylesPackLoaded', { revision: loaded.revision, count: loaded.styles.length })); return; }
+    if (loaded) {
+      const loadedNote = say('stylesPackLoaded', { revision: loaded.revision, count: loaded.styles.length });
+      setNote(pack ? `${loadedNote} ${say('stylesPackReplaced', { revision: pack.revision })}` : loadedNote);
+      setPack(loaded); write(PACK_KEY, text);
+      return;
+    }
     setNote(result.error === 'newer' ? T.stylesImportNewer : T.stylesImportBad);
   };
 
@@ -147,7 +171,7 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
     const on = isOn && current?.id === style.id;
     return (
       <li key={style.id} className="v3-style-row" data-testid="v3-style">
-        <button type="button" className="v3-style-apply" aria-pressed={on} disabled={!ready} data-style-id={style.id}
+        <button type="button" className="v3-style-apply" data-applied={on} disabled={!ready} data-style-id={style.id}
           onClick={() => put(style, on && applied ? applied.strength : 1)}>
           {previews.get(style.id) ? <img src={previews.get(style.id)} alt="" width={PREVIEW_PX} height={PREVIEW_PX} /> : <span className="v3-style-thumb" aria-hidden="true" />}
           <span className="v3-style-words">
@@ -158,20 +182,20 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
         </button>
         {style.source === 'mine' && (
           <span className="v3-tool-row">
-            <button type="button" className="v3-button v3-small" onClick={() => setRenaming({ id: style.id, name: style.name })}>{T.stylesRename}</button>
-            <button type="button" className="v3-button v3-small" onClick={() => setDeleting(style)}>{T.stylesDelete}</button>
+            <button type="button" className="v3-button v3-small" data-style-rename={style.id} onClick={() => setRenaming({ id: style.id, name: style.name })}>{T.stylesRename}</button>
+            <button type="button" className="v3-button v3-small" data-style-delete={style.id} onClick={() => setDeleting(style)}>{T.stylesDelete}</button>
           </span>
         )}
         {renaming?.id === style.id && (
-          <form className="v3-tool-row" onSubmit={(e) => {
+          <form className="v3-tool-row" onKeyDown={escapeTo(() => cancelRename(style.id))} onSubmit={(e) => {
             e.preventDefault();
             const list = renameMyStyle(mine, style.id, renaming.name);
-            if (list) { keepMine(list); setRenaming(null); }
+            if (list) { keepMine(list); cancelRename(style.id); }
           }}>
             <input className="v3-input" aria-label={T.stylesName} value={renaming.name} maxLength={40} autoFocus
               onChange={(e) => setRenaming({ id: style.id, name: e.target.value })} />
             <button type="submit" className="v3-button v3-small">{T.stylesRename}</button>
-            <button type="button" className="v3-button v3-small" onClick={() => setRenaming(null)}>{T.stylesCancel}</button>
+            <button type="button" className="v3-button v3-small" onClick={() => cancelRename(style.id)}>{T.stylesCancel}</button>
           </form>
         )}
       </li>
@@ -206,12 +230,19 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
       <p className="v3-muted v3-tool-hint">{T.stylesPreviewNote}</p>
 
       {deleting && (
-        <div className="v3-tool-confirm" role="group" aria-label={say('stylesDeleteAsk', { name: deleting.name })}>
+        <div className="v3-tool-confirm" role="group" aria-label={say('stylesDeleteAsk', { name: deleting.name })}
+          onKeyDown={escapeTo(() => cancelDelete(deleting.id))} data-testid="v3-style-delete-ask">
           <p><b>{say('stylesDeleteAsk', { name: deleting.name })}</b></p>
           <div className="v3-tool-row">
             <button type="button" className="v3-button v3-small" autoFocus
-              onClick={() => { keepMine(removeMyStyle(mine, deleting.id)); setDeleting(null); }}>{T.stylesDelete}</button>
-            <button type="button" className="v3-button v3-small" onClick={() => setDeleting(null)}>{T.stylesCancel}</button>
+              onClick={() => {
+                // Focus goes to the next of your styles, else Import (the deleted row's buttons are gone).
+                const left = removeMyStyle(mine, deleting.id);
+                const next = left[Math.min(mine.findIndex((m) => m.id === deleting.id), left.length - 1)];
+                keepMine(left); setDeleting(null);
+                setFocusTo(next ? `[data-style-id="${next.id}"]` : '[data-testid="v3-style-import"]');
+              }}>{T.stylesDelete}</button>
+            <button type="button" className="v3-button v3-small" onClick={() => cancelDelete(deleting.id)}>{T.stylesCancel}</button>
           </div>
         </div>
       )}
