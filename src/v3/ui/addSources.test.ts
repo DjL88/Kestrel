@@ -1,0 +1,47 @@
+/** Add › "Add your photos" (owner's wireframe, 1 Dec): every way in, the one used last first; drives read only. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addWays, DRIVES, driveRows, LAST_WAY_KEY, readLastWay, saveLastWay } from './addSources';
+import { source } from '../../i18n/areas/v3/source';
+
+test('with no drive connected: Add photos and Open folder; a phone that cannot pick folders gets Add photos only', () => {
+  assert.deepEqual(addWays({ canPickFolders: true, connected: [], lastUsed: null }), ['photos', 'folder']);
+  assert.deepEqual(addWays({ canPickFolders: false, connected: [], lastUsed: null }), ['photos']);
+});
+
+test('each connected drive gets a button, in the Settings order', () => {
+  assert.deepEqual(addWays({ canPickFolders: true, connected: ['onedrive', 'dropbox'], lastUsed: null }), ['photos', 'folder', 'dropbox', 'onedrive']);
+});
+
+test('the way used last comes first and is the main button; one no longer offered is skipped', () => {
+  assert.deepEqual(addWays({ canPickFolders: true, connected: ['dropbox'], lastUsed: 'dropbox' }), ['dropbox', 'photos', 'folder']);
+  assert.deepEqual(addWays({ canPickFolders: true, connected: [], lastUsed: 'folder' }), ['folder', 'photos']);
+  // Disconnected since, or a phone that cannot pick folders: Add photos stays first.
+  assert.deepEqual(addWays({ canPickFolders: true, connected: [], lastUsed: 'dropbox' }), ['photos', 'folder']);
+  assert.deepEqual(addWays({ canPickFolders: false, connected: [], lastUsed: 'folder' }), ['photos']);
+  assert.deepEqual(addWays({ canPickFolders: true, connected: [], lastUsed: 'nonsense' }), ['photos', 'folder']);
+});
+
+test('the last-used way is kept on this device, and blocked storage never breaks Add', () => {
+  const kept = new Map<string, string>();
+  const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } };
+  assert.equal(readLastWay(store), null);
+  saveLastWay('onedrive', store);
+  assert.equal(kept.get(LAST_WAY_KEY), 'onedrive');
+  assert.equal(readLastWay(store), 'onedrive');
+  const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+  assert.equal(readLastWay(blocked), null);
+  assert.doesNotThrow(() => saveLastWay('photos', blocked));
+  assert.equal(readLastWay(null), null);
+});
+
+test('Drives in Settings: Connect when signed out, Disconnect when connected, and plain words (no button) where it cannot work here', () => {
+  assert.deepEqual(DRIVES, ['dropbox', 'onedrive']);
+  const rows = driveRows({ dropbox: 'signedIn', onedrive: 'signedOut' });
+  assert.deepEqual(rows.map((row) => [row.kind, row.action, row.note]), [['dropbox', 'disconnect', 'driveConnected'], ['onedrive', 'connect', 'driveNotConnected']]);
+  const blocked = driveRows({ dropbox: 'unregistered', onedrive: 'phoneApp' });
+  assert.deepEqual(blocked.map((row) => row.action), [null, null]);
+  assert.match(source[blocked[0].note], /not set up in this copy/);
+  assert.match(source[blocked[1].note], /phone app/);
+  for (const row of [...rows, ...blocked]) assert.ok(row.note in source, row.note);
+});

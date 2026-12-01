@@ -104,15 +104,17 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   await addEditPhotos(page, 1);
   await expect.poll(() => place(page)).toBe('choose');
 
-  // Add, offline: Dropbox and OneDrive say they need a connection, and adding from this device still works.
+  // Add, offline: connecting a drive (Settings › Drives) waits and says so, and adding from this device still works.
   await placeButton(page, 'Add').click();
-  for (const source of await page.getByTestId('v3-source').all()) {
-    const signIn = source.getByTestId('v3-source-cloud');
-    if (await signIn.count()) {
-      await expect(signIn).toBeDisabled();
-      await expect(source).toContainText('offline');
+  await page.getByTestId('v3-add-connect').click();
+  for (const drive of await page.getByTestId('v3-drive').all()) {
+    const connect = drive.getByTestId('v3-drive-connect');
+    if (await connect.count() && (await drive.getAttribute('data-drive')) !== 'nas') {
+      await expect(connect).toBeDisabled();
+      await expect(drive).toContainText('offline');
     }
   }
+  await page.keyboard.press('Escape');
   await addMore(page, 2);
   await expect.poll(() => place(page)).toBe('choose');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });

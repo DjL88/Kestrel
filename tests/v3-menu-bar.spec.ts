@@ -58,7 +58,7 @@ test('the menu bar\'s Photo, Edit and View items act on the photos on screen, wh
   await menu(page, ['view.compare']);
   await expect(page.getByTestId('v3-compare-range')).toHaveCount(0);
 
-  // Settings › Your own AI… opens Settings at that part; Settings › Cloud drives and storage… goes to Add's sources.
+  // Settings › Your own AI… opens Settings at that part; Settings › Cloud drives and storage… opens Settings › Drives.
   await menu(page, ['app.ownAi']);
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await expect(page.getByTestId('v3-own-ai')).toBeInViewport({ timeout: 5_000 });
@@ -66,8 +66,8 @@ test('the menu bar\'s Photo, Edit and View items act on the photos on screen, wh
   expect(settingsWords).not.toMatch(noVersionNames);
   expect(settingsWords).toContain('Use a game controller');
   await menu(page, ['app.storage']);
-  await expect(page.getByTestId('v3-settings')).toBeHidden();
-  await expect(page.getByTestId('v3-sources')).toBeInViewport({ timeout: 5_000 });
+  await expect(page.getByTestId('v3-settings')).toBeVisible();
+  await expect(page.getByTestId('v3-drives')).toBeInViewport({ timeout: 5_000 });
 
   expect(errors, 'no uncaught page errors').toEqual([]);
 });

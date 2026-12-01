@@ -274,8 +274,8 @@ export default function App({ engine }: { engine: V3Engine }) {
       // The desktop menu's Settings › Your own AI… and Macro pad and shortcuts…: Settings, at that part.
       case 'app.ownAi': setSheet('settings'); scrollToSoon('v3-set-own-ai'); break;
       case 'app.controls': setSheet('settings'); scrollToSoon('v3-set-controls'); break;
-      // Settings › Cloud drives and storage…: where they are added, Add's sources (Dropbox, OneDrive, a NAS).
-      case 'app.storage': setSheet(null); setPlace('add'); scrollToSoon('v3-sources-title'); break;
+      // Settings › Cloud drives and storage…: where drives are connected, Settings › Drives (Google Drive, a NAS, Dropbox, OneDrive).
+      case 'app.storage': setSheet('settings'); scrollToSoon('v3-set-drives'); break;
       case 'panel.dockCycle': docks.cycle(); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
         const steps = { 'slider.up': 1, 'slider.down': -1, 'slider.upMore': 10, 'slider.downMore': -10 }[id];
@@ -383,6 +383,10 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onAddLinked={addFiles}
+                      onConnectDrive={() => {
+                        setSheet('settings');
+                        setTimeout(() => document.getElementById('v3-set-drives')?.scrollIntoView({ block: 'start' }), 50);
+                      }}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}

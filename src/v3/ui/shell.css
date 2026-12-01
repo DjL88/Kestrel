@@ -502,10 +502,12 @@
 .v3-shell[data-layout="phone"] .v3-home-logo img { height: 48px; }
 .v3-carry-on-text { display: flex; flex-direction: column; gap: 2px; }
 .v3-carry-on-text strong { overflow-wrap: anywhere; }
-.v3-sources { display: flex; flex-direction: column; gap: 8px; }
-.v3-sources-note { font-size: 13px; }
-.v3-source-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
-.v3-source {
+/* Add your photos: the way used last first (bigger); a small "last used" word, never colour alone. */
+.v3-add-way-mark { width: 20px; height: 20px; }
+.v3-add-way-last { font-size: 12px; font-weight: 500; opacity: 0.85; padding-left: 6px; border-left: 1px solid currentColor; }
+/* Settings › Bring your own › Drives: one row per drive, its state in words. */
+.v3-drive-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.v3-drive {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px;
   border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface);
 }
@@ -513,10 +515,6 @@
 .v3-source-mark { width: 22px; height: 22px; }
 .v3-source-text { display: flex; flex-direction: column; gap: 1px; font-size: 13px; min-width: 0; }
 .v3-source-text strong { font-size: 14px; }
-.v3-source-not-yet { font-size: 12px; }
-.v3-shell[data-layout="phone"] .v3-source-list { grid-template-columns: 1fr; }
-.v3-shell[data-layout="phone"] .v3-source { grid-template-columns: auto minmax(0, 1fr); }
-.v3-shell[data-layout="phone"] .v3-source > .v3-button { grid-column: 1 / -1; justify-self: stretch; }
 
 /* Hybrid pipeline: Settings › Cloud processing stage list, the offline badge, Jobs › Where work ran. */
 .v3-cloud-stages { border: 0; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--v3-line, currentColor); display: grid; gap: 4px; }
@@ -528,9 +526,6 @@
 .v3-stage-consent p { margin: 0; }
 
 /* Add › Dropbox and OneDrive: sign in, then look through folders and choose photos (CloudBrowser.tsx). */
-.v3-source-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.v3-shell[data-layout="phone"] .v3-source > .v3-source-buttons { grid-column: 1 / -1; }
-.v3-shell[data-layout="phone"] .v3-source-buttons > .v3-button { flex: 1 1 auto; }
 .v3-cloud-browser { display: flex; flex-direction: column; gap: 10px; }
 .v3-cloud-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .v3-cloud-crumbs li + li::before { content: "/"; padding: 0 4px; color: var(--text-secondary); }

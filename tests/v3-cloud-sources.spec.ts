@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 /**
- * Add › Dropbox: sign in through the real pop-up and callback page, look through folders, choose photos and open them
- * where they are. Dropbox itself is a stand-in answered here (the build carries a test registration, playwright.config.ts):
- * every call is recorded, and only sign-in, listing, metadata and download calls may be made. Nothing is uploaded, moved
- * or deleted. OneDrive is not registered in this build, and its card says so instead of offering a sign-in.
+ * Settings › Bring your own › Drives, then Add › "Add your photos" › Open Dropbox: connect through the real pop-up and
+ * callback page, look through folders, choose photos and open them where they are. Dropbox itself is a stand-in answered
+ * here (the build carries a test registration, playwright.config.ts): every call is recorded, and only sign-in, listing,
+ * metadata and download calls may be made. Nothing is uploaded, moved or deleted. OneDrive is not registered in this
+ * build, and its row says so instead of offering a sign-in.
  */
 const PHOTOS = [
   { name: 'Puffin.jpg', bytes: readFileSync('tests/fixtures/exif-photo.jpg') },
@@ -61,25 +62,42 @@ async function fakeDropbox(page: Page) {
   return calls;
 }
 
-test('Add › Dropbox: sign in, look through folders, choose photos, and they open where they are (read only)', async ({ page }) => {
+test('Drives › Dropbox: connect in Settings, then Add › Open Dropbox adds photos where they are (read only), and comes first next time', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const calls = await fakeDropbox(page);
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
-  const dropbox = page.locator('[data-source="dropbox"]');
+  // No drive connected: Add photos comes first and there is no drive button; "Connect a drive" opens Settings › Drives.
+  const ways = page.getByTestId('v3-add-ways');
+  await expect(ways).toContainText('Add your photos');
+  await expect(ways).toHaveAttribute('data-first', 'photos');
+  await expect(page.getByTestId('v3-add-drive')).toHaveCount(0);
+  await page.getByTestId('v3-add-connect').click();
+  const drives = page.getByTestId('v3-drives');
+  await expect(drives).toBeVisible();
+  await expect(drives).toContainText('Read only');
+  const dropbox = drives.locator('[data-drive="dropbox"]');
   await expect(dropbox).toHaveAttribute('data-state', 'signedOut');
-  await expect(dropbox).toContainText('Read only: nothing in Dropbox is changed.');
   // OneDrive is not registered in this build: no sign-in that leads nowhere, and it says so.
-  const onedrive = page.locator('[data-source="onedrive"]');
+  const onedrive = drives.locator('[data-drive="onedrive"]');
   await expect(onedrive).toContainText('Signing in to OneDrive is not set up in this copy of InFlight yet.');
-  await expect(onedrive.getByTestId('v3-source-cloud')).toHaveCount(0);
+  await expect(onedrive.getByRole('button')).toHaveCount(0);
 
   const popup = page.waitForEvent('popup');
-  await dropbox.getByTestId('v3-source-cloud').click();
+  await dropbox.getByTestId('v3-drive-connect').click();
   await (await popup).waitForEvent('close', { timeout: 15_000 }).catch(() => undefined);
+  await expect(dropbox).toHaveAttribute('data-state', 'signedIn', { timeout: 15_000 });
+  await expect(dropbox).toContainText('Connected on this device.');
+  await page.keyboard.press('Escape');
+  await expect(drives).toBeHidden();
 
+  // Add now has Open Dropbox.
+  const open = page.getByTestId('v3-add-drive');
+  await expect(open).toContainText('Open Dropbox');
+  await expect(page.getByTestId('v3-add-connect')).toContainText('Connect another drive');
+  await open.click();
   const sheet = page.getByTestId('v3-cloud-browser');
   await expect(sheet).toBeVisible({ timeout: 15_000 });
   await expect(sheet).toContainText('Originals stay in Dropbox.');
@@ -108,19 +126,23 @@ test('Add › Dropbox: sign in, look through folders, choose photos, and they op
   expect(downloads.every((call) => / rev:rev[01]$/.test(call))).toBe(true);
   expect(calls.every((call) => /^(authorize |\/oauth2\/token$|\/2\/files\/(list_folder|get_metadata)$|\/2\/files\/download )/.test(call))).toBe(true);
 
-  // The sign-in is kept on this device: Add now offers Choose photos, and Sign out forgets it.
+  // Back on Add, the way used last comes first and is the main button, and says so in words.
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Add/ }).click();
-  await expect(dropbox).toHaveAttribute('data-state', 'signedIn');
-  await expect(dropbox).toContainText('Signed in on this device.');
-  await dropbox.getByTestId('v3-source-cloud').click();
-  await expect(sheet).toBeVisible();
-  await page.getByTestId('v3-cloud-sign-out').click();
-  await expect(sheet).toBeHidden();
+  await expect(ways).toHaveAttribute('data-first', 'dropbox');
+  await expect(open).toHaveClass(/v3-primary/);
+  await expect(open).toContainText('last used');
+
+  // Disconnect in Settings forgets the sign-in here; the button leaves Add and Add photos comes first again.
+  await page.getByTestId('v3-add-connect').click();
+  await dropbox.getByTestId('v3-drive-disconnect').click();
   await expect(dropbox).toHaveAttribute('data-state', 'signedOut');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-add-drive')).toHaveCount(0);
+  await expect(ways).toHaveAttribute('data-first', 'photos');
   expect(errors).toEqual([]);
 });
 
-test('Add › Dropbox: a refused sign-in says so calmly and changes nothing', async ({ page }) => {
+test('Drives › Dropbox: a refused sign-in says so calmly and changes nothing', async ({ page }) => {
   await page.context().route('https://www.dropbox.com/oauth2/authorize**', async (route) => {
     const url = new URL(route.request().url());
     const back = new URL(url.searchParams.get('redirect_uri')!);
@@ -130,9 +152,23 @@ test('Add › Dropbox: a refused sign-in says so calmly and changes nothing', as
   });
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  const dropbox = page.locator('[data-source="dropbox"]');
-  await dropbox.getByTestId('v3-source-cloud').click();
+  await page.getByTestId('v3-add-connect').click();
+  const dropbox = page.getByTestId('v3-drives').locator('[data-drive="dropbox"]');
+  await dropbox.getByTestId('v3-drive-connect').click();
   await expect(dropbox).toContainText('Signing in to Dropbox did not finish. Nothing was changed.', { timeout: 15_000 });
   await expect(dropbox).toHaveAttribute('data-state', 'signedOut');
-  await expect(page.getByTestId('v3-cloud-browser')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-add-drive')).toHaveCount(0);
+});
+
+test('Drives: offline, Connect waits and says so', async ({ page, context }) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('v3-add-connect').click();
+  await context.setOffline(true);
+  const dropbox = page.getByTestId('v3-drives').locator('[data-drive="dropbox"]');
+  await expect(dropbox.getByTestId('v3-drive-connect')).toBeDisabled();
+  await expect(dropbox).toContainText("You're offline. Connect Dropbox when you're back online.");
+  await context.setOffline(false);
+  await expect(dropbox.getByTestId('v3-drive-connect')).toBeEnabled();
 });

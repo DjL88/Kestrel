@@ -27,6 +27,7 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { drives } from './drives';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -428,4 +429,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Add › Add your photos (every way in, last used first) and Settings › Bring your own › Drives.
+  ...drives,
 };

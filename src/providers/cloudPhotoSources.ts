@@ -31,14 +31,33 @@ export function photoSourceBlock(kind: PhotoSourceKind): SourceBlock | null {
 
 export const isSignedIn = (kind: PhotoSourceKind) => hasTokens(photoSourceConnectionId(kind));
 
+/** Where a source stands on this device: blocked here, or signed in or out. */
+export type PhotoSourceState = SourceBlock | 'signedOut' | 'signedIn';
+export const photoSourceState = (kind: PhotoSourceKind): PhotoSourceState => photoSourceBlock(kind) ?? (isSignedIn(kind) ? 'signedIn' : 'signedOut');
+
+/** Told whenever a source is signed in or out here, so Settings › Bring your own and Add always agree. */
+const listeners = new Set<() => void>();
+let version = 0;
+export function subscribePhotoSources(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+/** Changes whenever a source is signed in or out (for useSyncExternalStore). */
+export const photoSourcesVersion = () => version;
+function changed() { version += 1; for (const listener of [...listeners]) listener(); }
+
 /** Opens the service's own sign-in (the system browser on the desktop app, a pop-up on the web). Call from a click. */
 export async function signInToPhotoSource(kind: PhotoSourceKind): Promise<void> {
   const tokens = await signInWith(PHOTO_SOURCES[kind], clientId(kind) ?? '', undefined);
   rememberTokens(photoSourceConnectionId(kind), tokens);
+  changed();
 }
 
 /** Forgets the sign-in on this device. Photos already added stay; reading their originals then asks to sign in again. */
-export const signOutOfPhotoSource = (kind: PhotoSourceKind) => forgetTokens(photoSourceConnectionId(kind));
+export function signOutOfPhotoSource(kind: PhotoSourceKind): void {
+  forgetTokens(photoSourceConnectionId(kind));
+  changed();
+}
 
 /** The desktop app's own HTTP client has no cross-origin limits; the browser's fetch is used on the web. */
 const plainFetch: FetchLike = async (input, init) => (isDesktopApp() ? ((await import('@tauri-apps/plugin-http')).fetch as FetchLike)(input, init) : fetch(input, init));
