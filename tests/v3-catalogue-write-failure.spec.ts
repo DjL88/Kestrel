@@ -51,6 +51,9 @@ test('a failed photo transaction never says Saved; retry saves the newest edit f
   await exposure.press('End');
   await expect(exposure).toHaveValue('5');
   await expect(retry).toBeVisible();
+  if (test.info().project.name === 'desktop') {
+    await expect(page.getByTestId('v3-jobs-bar').getByTestId('v3-photo-save-retry')).toBeVisible();
+  }
   await expect(status).toHaveCount(0);
   expect(await storedExposure()).toBe(previous);
 

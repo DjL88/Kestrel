@@ -5,7 +5,7 @@
  * that needs a person: never a silent failure. Work keeps going whichever place is on screen. On a phone the bar is one
  * line above the tab bar, and the list opens as a sheet.
  */
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { batchUndone, bulkVersion, canUndoBatch, subscribeBulk, undoBatch, undoneWordsOf } from './bulk';
 import type { V3Engine } from '../contract';
 import type { MessageState } from './messageQueue';
@@ -165,7 +165,7 @@ function DoneCard({ receipt }: { receipt: Receipt }) {
   );
 }
 
-export function JobsBar({ view, messages, engine, open, onToggle, compact, marker }: {
+export function JobsBar({ view, messages, engine, open, onToggle, compact, marker, desktopPhotoSave }: {
   view: JobsView;
   messages: MessageState;
   engine: Pick<V3Engine, 'stopJob' | 'pauseJob'>;
@@ -174,6 +174,8 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
   /** Phone: one line, and the list opens as a sheet (the shell renders it). */
   compact: boolean;
   marker: 'done' | 'failed' | null;
+  /** Persistent local photo-save feedback belongs in the desktop status bar, not among the header actions. */
+  desktopPhotoSave?: ReactNode;
 }) {
   const latest = view.receipts[0];
   if (compact) {
@@ -227,6 +229,7 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
             {latest.notes[0] && <span className="v3-muted">· {latest.notes[0]}</span>}
           </span>
         )}
+        {desktopPhotoSave && <div className="v3-jobs-photo-save">{desktopPhotoSave}</div>}
         <button type="button" className="v3-shell-button" aria-expanded={open} aria-controls="v3-jobs-panel" onClick={onToggle}
           title={T.jobsTipOpen} data-testid="v3-jobs-toggle">
           <span>{open ? T.jobsHideList : T.jobsShowList}</span>

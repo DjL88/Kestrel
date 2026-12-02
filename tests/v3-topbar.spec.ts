@@ -15,6 +15,12 @@ async function openEditAt(page: Page, width: number) {
   await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-edit-position')).toBeVisible();
+  // Measure after real photo save feedback appears; it must not steal space from desktop header actions.
+  if (width >= 1100) {
+    const notice = page.getByTestId('v3-jobs-bar').getByTestId('v3-photo-save-state');
+    await expect(notice).toHaveAttribute('data-state', 'saved');
+    await expect(notice).toBeVisible();
+  }
 }
 
 const parts = (page: Page) => page.evaluate(() => {
