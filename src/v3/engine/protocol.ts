@@ -203,6 +203,12 @@ export interface NativeStageAsk {
 /** The page's answer to a `NativeStageAsk`: the staged samples (handed over), or a plain error; the worker then stages in TypeScript. */
 export interface NativeStageAnswer { type: 'native-staged'; ask: number; buffer?: ArrayBuffer; width?: number; height?: number; error?: string }
 
+/**
+ * Sent to each edit worker before any job where it cannot start its own tone helpers (the app shells): the page has
+ * started them and hands over one end of a channel to each (tonePool.ts `portHelper`). Never queued or answered.
+ */
+export interface EditHelperPorts { type: 'helper-ports'; ports: MessagePort[] }
+
 export type EditJob = AnalyseJob | AdoptJob | OutlineJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =

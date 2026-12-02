@@ -41,6 +41,9 @@ export const round2 = {
   cmTipEdit: "Open this photo in Edit.",
   cmTipLarge: "See this photo large.",
   cmTipSelect: "Tick this photo to choose several.",
+  cmDecide: "Decide",
+  cmTipUndecided: "Neither kept nor set aside, so it waits for you.",
+  cmTipBurst: "See the burst's best three side by side at 100%.",
   cmAddedToPicks: "Added to picks. Opening Edit.",
   cmCannotEdit: "This file could not be opened, so it cannot be edited.",
   // Jobs: running, then Done
