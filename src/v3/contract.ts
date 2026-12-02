@@ -646,6 +646,13 @@ export interface V3DetailProgress {
   message?: string | null;
 }
 
+/**
+ * The job id for editing your best as a whole, for Stop and Pause on the editing Jobs works out from the photos (when no
+ * engine job is reported for it): `stopJob(EDITING_ALL_JOB)` takes every queued pick out of the queue, and
+ * `pauseJob(EDITING_ALL_JOB, paused)` holds the background editing, whatever started it.
+ */
+export const EDITING_ALL_JOB = 'editing-all';
+
 export interface V3Snapshot {
   photos: V3Photo[];
   /** Counts for headers and the summary. */
@@ -658,6 +665,8 @@ export interface V3Snapshot {
   canDecodeHeic: boolean | null;
   /** Jobs, newest first (import receipts, editing your best, exports). */
   jobs: V3Job[];
+  /** Background editing of picks is paused (Pause on Editing your best). */
+  editingPaused?: boolean;
   /** Pre-warm: the likely picks being got ready before the person chooses (absent when none are, or it is off). */
   prewarm?: { done: number; total: number };
   /**
