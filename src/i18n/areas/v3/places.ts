@@ -29,9 +29,9 @@ export const places = {
   skipToMain: "Skip to the photos",
   shootCounts: "{count} photos · {picks} picked",
   actionsLabel: "Actions",
-  savedAll: "All changes saved",
-  savedSaving: "Saving…",
-  savedFailed: "Not saved: retry",
+  savedAll: "Photo changes saved",
+  savedSaving: "Saving photo changes…",
+  savedFailed: "Photo changes not saved: retry",
 
   // Messages that wait
   messagesLabel: "Messages",

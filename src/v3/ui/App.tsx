@@ -35,7 +35,7 @@ import { canCopyOriginals } from '../../providers/copyOriginals';
 import { withLiveShoot } from './liveShootJob';
 import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
-import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
+import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps } from './Places';
 import { setPlaceBack } from '../../providers/overlayBack';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
@@ -94,12 +94,6 @@ function useLayout(): ShellLayout {
     window.addEventListener('resize', listener);
     return () => window.removeEventListener('resize', listener);
   }, read, () => 'desktop' as ShellLayout);
-}
-
-/** The engine's save state, once the engine reports one (package P1); until then the saved line is not shown. */
-function saveStateOf(snapshot: V3Snapshot): SaveState | null {
-  const value = (snapshot as V3Snapshot & { saveState?: unknown }).saveState;
-  return value === 'saved' || value === 'saving' || value === 'failed' ? value : null;
 }
 
 export default function App({ engine }: { engine: V3Engine }) {
@@ -464,6 +458,7 @@ export default function App({ engine }: { engine: V3Engine }) {
 
   const phone = layout === 'phone';
   const phoneEditTop = phone && place === 'edit';
+  const retryPhotoSave = engine.retryPhotoSave ? () => { void engine.retryPhotoSave?.(); } : undefined;
   const style = { '--v3-text-scale': String(settings.textScale) } as CSSProperties;
   return (
     <ShellContext.Provider value={shell}>
@@ -491,7 +486,8 @@ export default function App({ engine }: { engine: V3Engine }) {
             project={openProjectName}
             onBack={phone && backPlace(place) ? back : null}
             backLabel={T.back}
-            saveState={saveStateOf(snapshot)}
+            saveState={snapshot.saveState ?? null}
+            onRetrySave={retryPhotoSave}
             // Phone Edit (owner, 1 Dec): Undo, Redo and Share move up into the top bar, so the photo gets the thumb row's room.
             undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
@@ -499,6 +495,9 @@ export default function App({ engine }: { engine: V3Engine }) {
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
             menu={menu}
           />
+          {phone && snapshot.saveState && <div className="v3-phone-photo-save">
+            <SavedLine state={snapshot.saveState} onRetry={retryPhotoSave} />
+          </div>}
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (

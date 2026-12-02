@@ -131,9 +131,10 @@ export type SaveState = 'saved' | 'saving' | 'failed';
 export function SavedLine({ state, onRetry }: { state: SaveState | null; onRetry?: () => void }) {
   if (!state) return null;
   if (state === 'failed') {
-    return <button type="button" className="v3-saved is-failed" onClick={onRetry}><ShellIcon name="warning" size={16} />{T.savedFailed}</button>;
+    return <span role="alert"><button type="button" className="v3-saved is-failed" onClick={onRetry}
+      data-testid="v3-photo-save-retry"><ShellIcon name="warning" size={16} />{T.savedFailed}</button></span>;
   }
-  return <span className="v3-saved" role="status"><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
+  return <span className="v3-saved" role="status" data-testid="v3-photo-save-state" data-state={state}><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
 }
 
 export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, menu, toolSlot }: {

@@ -655,6 +655,8 @@ export const EDITING_ALL_JOB = 'editing-all';
 
 export interface V3Snapshot {
   photos: V3Photo[];
+  /** Local photo edits and choices only (not export, project locations or account sync). */
+  saveState?: 'saved' | 'saving' | 'failed';
   /** Counts for headers and the summary. */
   counts: { total: number; measured: number; arriving: number; unreadable: number; picks: number; edited: number };
   importing: boolean;
@@ -710,6 +712,8 @@ export interface V3Engine {
   snapshot(): V3Snapshot;
   /** Subscribe to changes; returns an unsubscribe function. */
   subscribe(listener: () => void): () => void;
+  /** Retry the pending local photo changes without reapplying or rerendering them. */
+  retryPhotoSave?(): Promise<void>;
 
   /** Add files (from a picker or a drop). Starts measuring at once; previews appear as they are ready. */
   addFiles(files: readonly (File | V3LinkedFile)[]): void;
