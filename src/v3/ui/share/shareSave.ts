@@ -152,8 +152,7 @@ export function startShareSave(
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
-  let jobId = '';
-  jobId = engine.startTask({
+  const jobId: string = engine.startTask({
     kind: 'share',
     name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
     total: outputs.length,
@@ -299,8 +298,7 @@ export function startShareSave(
 
 /** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
 export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number, zip = false): string {
-  let jobId = '';
-  jobId = engine.startTask({
+  const jobId: string = engine.startTask({
     kind: 'export',
     name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
     total: panels.length,
