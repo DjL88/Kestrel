@@ -152,29 +152,65 @@ const FILES_STORE = 'projects';
  * `inflight-v3-share` or the browser's kept file handles in `inflight-v3-handles`), or null where the page has no
  * IndexedDB. Each call fails soft.
  */
-export function indexedDbBackend(dbName = FILES_DB, storeName = FILES_STORE): KeyValueBackend | null {
+export function indexedDbBackend(dbName = FILES_DB, storeName = FILES_STORE, strictWrites = false): KeyValueBackend | null {
   if (typeof indexedDB === 'undefined') return null;
   let db: Promise<IDBDatabase | null> | null = null;
-  const open = () => db ??= new Promise<IDBDatabase | null>((resolve) => {
-    try {
-      const req = indexedDB.open(dbName, 1);
-      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName); };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-  const run = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> => {
+  const open = (): Promise<IDBDatabase | null> => {
+    if (db) return db;
+    const opening = new Promise<IDBDatabase | null>((resolve) => {
+      try {
+        const req = indexedDB.open(dbName, 1);
+        let blocked = false;
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName); };
+        req.onsuccess = () => {
+          const database = req.result;
+          if (blocked) { database.close(); return; }
+          const release = () => { if (db === opening) db = null; };
+          database.onversionchange = () => { database.close(); release(); };
+          database.onclose = release;
+          resolve(database);
+        };
+        req.onerror = () => resolve(null);
+        req.onblocked = () => { blocked = true; resolve(null); };
+      } catch { resolve(null); }
+    });
+    db = opening;
+    void opening.then((result) => { if (!result && db === opening) db = null; });
+    return opening;
+  };
+  const get = async (key: string): Promise<unknown> => {
     const database = await open();
     if (!database) return undefined;
-    try { return await request(act(database.transaction(storeName, mode).objectStore(storeName))); } catch { return undefined; }
+    try { return await request(database.transaction(storeName, 'readonly').objectStore(storeName).get(key)); }
+    catch { return undefined; }
+  };
+  const write = async (act: (store: IDBObjectStore) => IDBRequest): Promise<void> => {
+    const handle = open();
+    const database = await handle;
+    if (!database) {
+      if (strictWrites) throw new Error('Project storage unavailable');
+      return;
+    }
+    try {
+      const tx = strictWrites
+        ? database.transaction(storeName, 'readwrite', { durability: 'strict' })
+        : database.transaction(storeName, 'readwrite');
+      const committed = new Promise<boolean>((resolve) => {
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = () => resolve(false);
+      });
+      try { act(tx.objectStore(storeName)); }
+      catch { tx.abort(); }
+      if (!await committed) throw new Error('Storage transaction did not commit');
+    } catch (error) {
+      if (db === handle) { db = null; database.close(); }
+      if (strictWrites) throw error;
+    }
   };
   return {
-    get: (key) => run('readonly', (store) => store.get(key)),
-    put: async (key, value) => { await run('readwrite', (store) => store.put(value, key)); },
-    remove: async (key) => { await run('readwrite', (store) => store.delete(key)); },
+    get,
+    put: (key, value) => write((store) => store.put(value, key)),
+    remove: (key) => write((store) => store.delete(key)),
   };
 }
 
@@ -187,7 +223,7 @@ export interface LocationStore {
   remove(projectId: string): Promise<void>;
 }
 
-export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend()): LocationStore {
+export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend(FILES_DB, FILES_STORE, true)): LocationStore {
   const pending = new Map<string, V3ProjectFiles>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   // Serialize all writes and removals, including batches already taken out of pending.
@@ -200,11 +236,17 @@ export function openLocationStore(backend: KeyValueBackend | null = indexedDbBac
   const flush = (): Promise<void> => {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = [...pending.entries()];
-    pending.clear();
-    if (!backend || !batch.length) return operations;
+    if (!backend) { pending.clear(); return operations; }
+    if (!batch.length) return operations;
     return enqueue(async () => {
       for (const [id, entry] of batch) {
-        try { await backend.put(id, entry); } catch { /* storage refused: the project just does not remember where */ }
+        if (pending.get(id) !== entry) continue;
+        try {
+          await backend.put(id, entry);
+          if (pending.get(id) === entry) pending.delete(id);
+        } catch {
+          // Keep the newest location list in this session and retry on a later flush.
+        }
       }
     });
   };
