@@ -69,3 +69,17 @@ test('names load only when a species is named', () => {
   assert.equal(hasSpeciesGuess({ found: { species: 'unknown' } } as unknown as V3Photo), false);
   assert.equal(hasSpeciesGuess({} as V3Photo), false);
 });
+
+test('a tile shows a known name only: a model\'s marked as a suggestion, "Not sure" below the sure share, never the bare kind', async () => {
+  const { tileSubject } = await import('./Tile');
+  const sure = tileSubject(puffin(0.95), undefined);
+  assert.equal(sure?.name, 'Atlantic Puffin');
+  assert.equal(sure?.mark, 'suggested', 'a model\'s name is a suggestion even at 0.95');
+  assert.match(sure?.title ?? '', /Atlantic Puffin/);
+  assert.equal(tileSubject(puffin(SPECIES_SURE_SHARE - 0.2), undefined)?.mark, 'not-sure');
+  const typed = { found: puffin(0.95).found, subjectName: { name: 'Puffin on the cliff', sure: true, source: 'person' } } as unknown as V3Photo;
+  assert.deepEqual(tileSubject(typed, undefined), { name: 'Puffin on the cliff', mark: null, title: 'Puffin on the cliff' }, 'the person\'s own name is plain');
+  const kindOnly = { found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null } } as unknown as V3Photo;
+  assert.equal(tileSubject(kindOnly, undefined), null, 'no name: nothing, not "Birds" on every tile');
+  assert.equal(tileSubject({ found: undefined }, undefined), null);
+});
