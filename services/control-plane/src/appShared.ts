@@ -158,6 +158,12 @@ export interface AppOptions {
    * values (src/core/credits.ts readCreditRules; defaults when absent). Absent: `/v1/me/credits` answers 503.
    */
   credits?: { months: import('./creditAllowance.ts').CreditMonths; rules?: unknown };
+  /**
+   * Cloud-run tickets for the processing service (routesRuns.ts, src/core/runTicket.ts): reservations, the month's measured
+   * service time, the secret the service signs its usage reports with, and the price of one instance-second in pounds
+   * (europe-west2, 2 vCPU / 8 GiB: 0.0000726, Cloud Billing catalogue 1 Dec 2026). Absent: the run routes answer 503.
+   */
+  runs?: { reservations: import('./runLedger.ts').RunReservations; meter: import('./runLedger.ts').ProcessingMeter; usageSecret: string; poundsPerInstanceSecond?: number };
   /** The person's data download and account deletion (accountErasure.ts). Absent: those routes answer 503. */
   accountErasure?: import('./accountErasure.ts').AccountErasure;
   /** Merging two accounts the person owns (accountMerge.ts). Absent: the merge routes answer 503. */
