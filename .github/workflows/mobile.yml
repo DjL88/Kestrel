@@ -5,11 +5,22 @@ name: Phone and tablet test builds
 # key made inside this job (never stored, never a store key), so it can only be side-loaded for testing, and Android
 # will not update it over a store build. The same as scripts/android/Build-Kestrel.ps1 on the laptop, but optimised
 # (release) Rust, because a debug build is far too slow for RAW photos on a phone.
-# iOS: the Rust library is compiled for iPhone and the simulator; installing on an iPhone needs the owner's Apple
-# signing certificate and profile, which this repository does not hold.
+# iOS: the Rust library is compiled for iPhone and the simulator. An installable iPhone build (.ipa, never uploaded) is
+# made only once the owner adds three repository secrets (Settings > Secrets and variables > Actions):
+#   IOS_CERTIFICATE           base64 of an Apple Development or Distribution certificate exported as .p12
+#   IOS_CERTIFICATE_PASSWORD  that .p12's password
+#   IOS_MOBILE_PROVISION      base64 of a provisioning profile for app.kestrel.photo (team G53UPS2B95) that lists the
+#                             test iPhones (development or ad hoc)
+# Without them a one-second Linux check skips it, so no Mac minutes are spent. Nothing is sent to TestFlight.
 
 on:
   workflow_dispatch:
+    inputs:
+      ios_export:
+        description: 'iPhone build type (only with the signing secrets): debugging = development profile, release-testing = ad hoc profile'
+        type: choice
+        options: [debugging, release-testing]
+        default: debugging
   pull_request:
     paths: ['.github/workflows/mobile.yml']
 
@@ -101,3 +112,59 @@ jobs:
         run: |
           cargo build --release --lib --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios
           cargo build --release --lib --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim
+
+  ios-signing:
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          CERT: ${{ secrets.IOS_CERTIFICATE }}
+          PROFILE: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$PROFILE" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::No iPhone signing secrets yet, so no .ipa is built (see the top of mobile.yml)."; fi
+
+  ios-ipa:
+    needs: ios-signing
+    if: needs.ios-signing.outputs.ready == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ios-ipa
+      - run: npm ci --no-audit --no-fund
+      - name: Build the iPhone app (optimised, signed with the owner's certificate; not uploaded)
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: npx --no-install tauri ios build --target aarch64 --export-method "${{ inputs.ios_export || 'debugging' }}"
+      - name: Name the .ipa after the version and commit
+        id: ipa
+        shell: bash
+        run: |
+          set -euo pipefail
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -n 1)
+          test -n "$ipa" || { echo "No .ipa was produced."; exit 1; }
+          version=$(node -p "require('./package.json').version")
+          out="InFlight-$version-ios-${GITHUB_SHA::12}-test.ipa"
+          cp "$ipa" "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+          ls -l "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-ipa
+          path: ${{ steps.ipa.outputs.file }}
+          retention-days: 14
