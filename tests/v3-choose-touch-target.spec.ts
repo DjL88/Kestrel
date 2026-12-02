@@ -8,6 +8,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.addInitScript((value) => localStorage.setItem('inflight.v3.settings', JSON.stringify({ theme: value })), theme);
     await page.goto('/v3.html');
     await expect(page.getByTestId('v3-heading')).toBeVisible();
+    await expect(page.locator('.v3-shell')).toHaveAttribute('data-v2-theme', theme);
     await addEditPhotos(page, 2, { width: 320, height: 240 });
     const show = page.getByRole('combobox', { name: 'Show', exact: true });
     await expect(show).toHaveValue('all');
@@ -25,5 +26,12 @@ for (const theme of ['dark', 'light'] as const) {
     }
     await show.selectOption('kept');
     await expect(show).toHaveValue('kept');
+    // Search shares the scrolling row: it stays large enough to type into, rather than shrinking to an icon.
+    const search = page.getByTestId('v3-choose-search');
+    await search.scrollIntoViewIfNeeded();
+    await expect(search).toBeInViewport({ ratio: 0.95 });
+    await expect.poll(async () => (await search.boundingBox())?.width).toBeGreaterThanOrEqual(96);
+    await search.fill('edit-1');
+    await expect(search).toHaveValue('edit-1');
   });
 }

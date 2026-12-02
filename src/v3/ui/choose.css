@@ -250,8 +250,8 @@
 }
 .v3-choose-filter select:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
 /* On a phone this row scrolls sideways. Let it scroll before squeezing Show into a narrow arrow. */
-.v3-choose.is-phone .v3-choose-filter { min-width: min-content; }
-.v3-choose.is-phone .v3-choose-filter select { min-width: 7rem; min-height: 44px; font-size: 16px; }
+.v3-choose.is-phone .v3-choose-filter { flex: none; }
+.v3-choose.is-phone .v3-choose-filter select { width: 9rem; min-height: 44px; font-size: 16px; }
 
 /* The photo's menu (right-click, long press, Shift+F10): fixed, kept in the window, Edit first and in bold. */
 .v3-choose-menu {
@@ -268,7 +268,7 @@
   min-height: var(--v3-target, 44px); width: 13rem; max-width: 100%; padding: 4px 12px; font: inherit; font-size: 13px; color: inherit;
   background: var(--bg-surface); border: 2px solid var(--border-default); border-radius: 999px;
 }
-.v3-choose.is-phone .v3-choose-search { flex: 1 1 10rem; width: auto; min-width: 0; }
+.v3-choose.is-phone .v3-choose-search { flex: 1 1 10rem; width: auto; min-width: 7rem; }
 .v3-search-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; }
 .v3-choose.is-phone .v3-search-note { margin: 0 12px; }
 .v3-more-menu .v3-check { padding: 6px 12px; border-top: 1px solid var(--border-subtle); margin-top: 4px; justify-content: flex-start; }
