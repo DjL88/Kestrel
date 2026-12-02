@@ -74,7 +74,7 @@ import type {
 import { editStageRust, rustStageEnabled } from '../../providers/editStage';
 import { WORKING_COPY_MADE } from './protocol';
 import { foregroundReserve, PIPELINE_BESIDE_PREVIEW } from '../../core/workPriority';
-import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToDetail, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
@@ -2130,9 +2130,8 @@ export function createV3Engine(): V3Engine {
     if (!gate.ok) return Math.max(50, gate.waitMs);
     if (editPaused) return 250;
     if (exportsActive > 0) return 100;
-    // A photo looked at closely: its full detail goes first, and the Jobs bar says editing your best waits for it. Not
-    // once it has failed: the person may stay zoomed in on the review picture (a failed detail is not tried again on
-    // every pan), and the batch used to wait behind it for ever (2 Dec: stopped at 8 of 20 after a timed-out stage).
+    // Prepare the visible detail first. Once ready, a measured multi-slot pool may continue batch work beside it;
+    // the heavy lock still accounts for the retained detail stage. A one-slot device keeps its existing pause.
     if (detailLooked()) return 250;
     // The photo on screen goes first (#2064): the batch waits while its new picture is on its way, bounded by
     // FOCUS_YIELD_MAX_MS from when this photo first asked, so a render that never lands cannot stop the batch.
@@ -2990,8 +2989,9 @@ export function createV3Engine(): V3Engine {
     }
     throw new Error('msgDetailFailed');
   };
-  /** Someone is looking closely at a photo whose full detail has not failed: the batch waits for it (startWait). */
-  const detailLooked = () => detailActive !== null && !(detail?.id === detailActive && detail.state === 'failed');
+  /** Whether detail currently blocks background picks; also used by the Jobs receipt. */
+  const detailLooked = () => yieldToDetail(detailActive !== null, detail?.id === detailActive ? detail?.state : undefined,
+    developPool?.memoryFrom === 'measured' ? heavy.slots() : 1);
   /** The photo being looked at closely (DetailTiles on screen, or Share drawing from the full develop). */
   let detailActive: string | null = null;
   let detailSeq = 0;
@@ -3136,7 +3136,7 @@ export function createV3Engine(): V3Engine {
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
     const seq = (detailSeq += 1);
-    // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
+    // Looking closely: foreground detail takes priority; background work may resume once ready with room in the pool.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
     // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
