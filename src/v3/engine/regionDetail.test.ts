@@ -5,7 +5,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 
 const Z8 = { width: 8256, height: 5504 };
 
-test('the region is the tiles and the subject, each with 30% either side, plus the edit\'s context', () => {
+test('the region is the tiles and a nearby subject, each with 30% either side, plus the edit\'s context', () => {
   const tiles = [{ x: 3072, y: 2048, width: 512, height: 512 }, { x: 3584, y: 2048, width: 512, height: 512 }];
   // Tiles alone: their 1024 x 512 extent, padded 30% each side (307 and 154 px), then the edit's context margin.
   const m = regionMargin(Z8);
@@ -14,9 +14,9 @@ test('the region is the tiles and the subject, each with 30% either side, plus t
   assert.deepEqual([r.x, r.y], [Math.floor(3072 - 307.2) - m, Math.floor(2048 - 153.6) - m]);
   assert.deepEqual([r.x + r.width, r.y + r.height], [Math.ceil(4096 + 307.2) + m, Math.ceil(2560 + 153.6) + m]);
   assert.ok(regionCovers(r, tiles, Z8));
-  // With a subject off to the right, the region reaches it too.
-  const withSubject = regionFor(tiles, { x: 0.7, y: 0.4, w: 0.1, h: 0.1 }, Z8)!;
-  assert.ok(withSubject.x + withSubject.width >= Math.round(0.8 * 8256 + 0.1 * 8256 * 0.3), 'the padded subject is inside');
+  // With a nearby subject off to the right, the region reaches it too.
+  const withSubject = regionFor(tiles, { x: 0.55, y: 0.4, w: 0.1, h: 0.1 }, Z8)!;
+  assert.ok(withSubject.x + withSubject.width >= Math.round(0.65 * 8256 + 0.1 * 8256 * 0.3), 'the padded subject is inside');
   // A small viewport of a 45 MP frame is a fraction of it.
   const area = (withSubject.width * withSubject.height) / (Z8.width * Z8.height);
   assert.ok(area < 0.35, `region is ${Math.round(area * 100)}% of the frame`);
@@ -58,4 +58,26 @@ test('the desktop region (areaSafe): own denoise, healing and highlights back ar
   assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, heal: [{ id: 'h1', x: 0.5, y: 0.5, sx: 0.4, sy: 0.4, r: 0.02, mode: 'heal' }] } as PhotoEdit), true, 'healing runs on the whole picture first');
   assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, denoiseZones: { shadows: 0.5 } }), false, 'denoise zones keep the whole stage');
   assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, vignette: { amount: -0.4 } } as PhotoEdit), false, 'a whole-frame finish keeps the whole stage');
+});
+
+test('a far-away subject cannot turn a small viewport into a full-frame develop', () => {
+  const tiles = [{ x: 0, y: 0, width: 1024, height: 1024 }];
+  const visible = regionFor(tiles, null, Z8)!;
+  const distant = { x: 0.85, y: 0.8, w: 0.12, h: 0.15 };
+  const planned = regionFor(tiles, distant, Z8)!;
+  assert.deepEqual(planned, visible);
+  assert.ok(regionCovers(planned, tiles, Z8));
+  assert.ok(planned.width * planned.height < Z8.width * Z8.height / 10);
+  // When the subject is requested in its own right, it is still developed.
+  const subjectOnly = regionFor([], distant, Z8)!;
+  assert.ok(regionCovers(subjectOnly, [{ x: 7200, y: 4600, width: 512, height: 512 }], Z8));
+});
+
+test('an overlapping subject can still be prefetched without increasing the region excessively', () => {
+  const tiles = [{ x: 3072, y: 2048, width: 1024, height: 1024 }];
+  const visible = regionFor(tiles, null, Z8)!;
+  const planned = regionFor(tiles, { x: 0.45, y: 0.4, w: 0.08, h: 0.1 }, Z8)!;
+  assert.ok(regionCovers(planned, tiles, Z8));
+  assert.ok(regionCovers(planned, [{ x: 3800, y: 2300, width: 500, height: 400 }], Z8));
+  assert.ok(planned.width * planned.height <= 2 * visible.width * visible.height);
 });
