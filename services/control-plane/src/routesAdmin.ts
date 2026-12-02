@@ -1,9 +1,7 @@
 /** The admin console routes (/v1/admin/*): allow-listed staff only. */
 import type { Route } from './http.ts';
 import { pencePerServiceMs } from '../../../src/core/runTicket.ts';
-import { netTakingsOf, spendAlertFor } from './spendAlert.ts';
-/** Cloud Run europe-west2, 2 vCPU / 8 GiB, request-based (Cloud Billing catalogue, 1 Dec 2026). */
-const DEFAULT_POUNDS_PER_INSTANCE_SECOND = 0.0000726;
+import { DEFAULT_POUNDS_PER_INSTANCE_SECOND, monthSpendAlert } from './routesSpendAlert.ts';
 import crypto from 'node:crypto';
 import { SWITCHABLE_FEATURES, defaultOn, switchableFeature } from '../../../src/core/featureSwitches.ts';
 import { parseFlagSet, MAX_GRANT_FLAGS } from '../../../src/core/featureFlags.ts';
@@ -409,19 +407,12 @@ export function adminRoutes(ctx: AppContext): Route[] {
       const t = now();
       const month = new Date(t).toISOString().slice(0, 7);
       const sp = options.spend;
-      const p = options.payments;
-      const [proSubscribers, spentPence, monthSales] = await Promise.all([
+      const [proSubscribers, spentPence, spendAlert] = await Promise.all([
         options.proSubscriberCounts ? options.proSubscriberCounts().catch(() => null) : Promise.resolve(null),
         sp ? sp.guard.spent(t).catch(() => null) : Promise.resolve(null),
-        !p ? Promise.resolve(null) : (p.listTransactionsForMonth
-          ? p.listTransactionsForMonth(month)
-          : p.listTransactions(1000).then((all) => all.filter((x) => x.supplyDate.startsWith(month)))).catch(() => null),
+        // The owner's alert (spendAlert.ts, routesSpendAlert.ts): never a stop. The cost model's figure; Money can use Google's bill.
+        monthSpendAlert(ctx, month, t).catch(() => null),
       ]);
-      // The owner's alert (spendAlert.ts): never a stop. Here the cost is the cost model's; /Admin › Money can use Google's bill.
-      const takings = monthSales ? netTakingsOf(monthSales) : null;
-      const processingPence = await processingPenceFor(month).catch(() => null);
-      const costPence = spentPence === null && processingPence === null ? null : (spentPence ?? 0) + (processingPence ?? 0);
-      const spendAlert = takings && costPence !== null ? { month, ...spendAlertFor(takings.pence, costPence, 'cost-model', takings.otherCurrency) } : null;
       return adminDone(claims, 'overview', '', {
         ...(await store.counts()),
         aiDisabled: (await store.getSetting('ai_disabled')) === '1',
