@@ -63,6 +63,9 @@ export interface CanvasToolbarProps {
   onZoomEye?: () => void;
   /** "This photo" from the picture (where it comes from, its size, full detail): first in the View panel. */
   about?: ReactNode;
+  /** What the zoom item says it will do for this photo ("Zoom to eye", "to focus", "to subject", "to centre"). */
+  zoomWord?: string;
+  zoomTarget?: 'eye' | 'focus' | 'subject' | 'centre';
 }
 
 export function CanvasToolbar(props: CanvasToolbarProps) {
@@ -76,7 +79,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <div className="v3-canvas-zoom" role="group" aria-label={say('zoomLevel', { value: percent })}>
           <button type="button" className="v3-canvas-tool is-icon" title={T.zoomOutTip} aria-label={T.zoomOut} aria-keyshortcuts="-" disabled={fitted}
             onClick={() => props.onStep(-1)} data-testid="v3-zoom-out"><Icon name="minus" /></button>
-          <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} onZoomEye={props.onZoomEye} />
+          <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} onZoomEye={props.onZoomEye} zoomWord={props.zoomWord} zoomTarget={props.zoomTarget} />
           <button type="button" className="v3-canvas-tool is-icon" title={T.zoomInTip} aria-label={T.zoomIn} aria-keyshortcuts="+"
             onClick={() => props.onStep(1)} data-testid="v3-zoom-in"><Icon name="add" /></button>
         </div>
@@ -155,8 +158,9 @@ function ViewMenu({ children }: { children: ReactNode }) {
 }
 
 /** V2's "%" button: the zoom in true percent, and a small menu of Fit, 100% and 200%. */
-function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye }: {
+function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye, zoomWord = T.zoomEye, zoomTarget }: {
   percent: number; fitted: boolean; onFit: () => void; onPercent: (fraction: number) => void; onZoomEye?: () => void;
+  zoomWord?: string; zoomTarget?: 'eye' | 'focus' | 'subject' | 'centre';
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -201,8 +205,8 @@ function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye }: {
             </button>
           ))}
           {onZoomEye && (
-            <button type="button" role="menuitem" aria-keyshortcuts="E" data-testid="v3-zoom-eye-item" onClick={() => { onZoomEye(); close(true); }}>
-              <span>{T.zoomEye}</span><kbd aria-hidden="true">E</kbd>
+            <button type="button" role="menuitem" aria-keyshortcuts="E" data-testid="v3-zoom-eye-item" data-target={zoomTarget} onClick={() => { onZoomEye(); close(true); }}>
+              <span>{zoomWord}</span><kbd aria-hidden="true">E</kbd>
             </button>
           )}
         </div>
