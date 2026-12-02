@@ -64,7 +64,8 @@ function PlaceButton({ place, props, className }: { place: Place; props: PlaceNa
     >
       <ShellIcon name={words.icon} size={22} />
       <span className="v3-place-word">{T[words.label]}</span>
-      {badge && <span className="v3-place-badge" aria-hidden="true">{badge.text}</span>}
+      {/* The side rail shows no counts (owner, 2 Dec): the top bar says them, and screen readers hear them below. */}
+      {badge && className !== 'v3-rail-button' && <span className="v3-place-badge" aria-hidden="true">{badge.text}</span>}
     </button>
     {/* Outside the button, so it describes the place without changing its name. */}
     {described && <span className="v3-sr-only" id={describedId}>{described}</span>}

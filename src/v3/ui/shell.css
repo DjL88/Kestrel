@@ -755,3 +755,11 @@ button.v3-project-name { text-decoration: underline; text-decoration-style: dott
 .v3-job-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [data-testid="v3-jobs-sheet"] .v3-job-actions { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
 [data-testid="v3-jobs-sheet"] .v3-job-actions .v3-button { min-height: 48px; }
+
+/* The side rail's current place (owner, 2 Dec: "the ring around the selected menu. Maybe we just colour/fill the icon
+   and text"): no block or ring behind the icon; the icon and its word take the accent, the icon's lines are heavier and
+   the word is bold, so it never rests on colour alone. Hover still lights a faint block. */
+.v3-rail-button[aria-current="page"] { color: var(--brand-accent); }
+.v3-rail-button[aria-current="page"] > svg { background: transparent; box-shadow: none; color: var(--brand-accent); stroke-width: 2.4; }
+.v3-rail-button[aria-current="page"]:hover > svg { background: var(--bg-surface-hover); }
+@media (forced-colors: active) { .v3-rail-button[aria-current="page"] .v3-place-word { text-decoration: underline; text-underline-offset: 3px; } }
