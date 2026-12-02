@@ -34,6 +34,9 @@ export function regionSafe(recipe: PhotoEdit): boolean {
   // The region develop is the default develop: with the highlights brought back (highlightRecovery.ts) the 100% view
   // develops the whole picture with them instead, so it matches the editing copy and the export.
   if (recoveryEvOf(recipe) !== undefined) return false;
+  // Geometric lens correction fits the entire image and may sample beyond this region. The regional browser path
+  // cannot reproduce either part; desktop area staging corrects the full frame first and can still use a region.
+  if (recipe.lens?.distortion || recipe.lens?.profile?.distortion) return false;
   if (ownDenoiseStrength(recipe) > 0) return false;
   if (recipe.heal && recipe.heal.length > 0) return false;
   if (hasDenoiseZones(recipe.denoiseZones)) return false;
