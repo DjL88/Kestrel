@@ -23,6 +23,7 @@ import {
   parseMyStyles, parseStylesPack, previewRecipe, removeMyStyle, renameMyStyle, saveMyStyle, serialiseMyStyles, stillApplied,
   styledPatch, type AppliedStyle, type Style, type StylesPack,
 } from '../../../core/styles';
+import { saveOneFile } from '../../../providers/v3Save';
 import { CommitSlider } from '../CommitSlider';
 import type { EditTabSlotProps } from '../editTabSlots';
 import { cachedLibrary } from '../styleLibraryClient';
@@ -162,13 +163,11 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
     setName('');
   };
 
+  // Through V3's own saving (providers/v3Save.ts): a download in a browser, the system's Save dialog in the desktop and
+  // phone apps, whose web views have no download manager (an `<a download>` there saved nothing).
   const exportFile = () => {
     const blob = new Blob([exportMyStyles(mine)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'kestrel-styles.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveOneFile(blob, 'kestrel-styles.json').catch(() => setNote(T.savedNothing));
   };
 
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {

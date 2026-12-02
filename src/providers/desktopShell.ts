@@ -48,19 +48,23 @@ const extensionOf = (name: string) => name.includes('.') ? name.slice(name.lastI
 export async function saveWithDialog(blob: Blob, name: string, requireMatchingExtension = false, signal?: AbortSignal, options: { startInExports?: boolean; onSaved?: (path: string) => void } = {}): Promise<boolean> {
   const [{ save }, { open, remove }] = await Promise.all([import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs')]);
   const extension = extensionOf(name);
+  // Phone and tablet apps: the system's Save dialog chooses the place and hands back an opaque link (content:// on
+  // Android, a security-scoped file URL on iOS), so there is no folder to start in or to remember, no name to check in
+  // the link, and no Finder or Explorer to show it in.
+  const mobile = isMobileShell();
   // An export starts where the last export went, else Pictures\InFlight Exports, else Pictures: never in whichever
   // folder the system last browsed, which was often the originals' own (Dave, 27 Nov: a ZIP offered D:\Photos\...).
-  const start = options.startInExports ? await exportStartFolder() : undefined;
+  const start = options.startInExports && !mobile ? await exportStartFolder() : undefined;
   const defaultPath = start ? await import('@tauri-apps/api/path').then(({ join }) => join(start, name)).catch(() => name) : name;
   const path = await save({ defaultPath, filters: extension ? [{ name: extension.toUpperCase(), extensions: [extension] }] : undefined });
   signal?.throwIfAborted();
   if (!path) return false;
-  if (options.startInExports) {
+  if (options.startInExports && !mobile) {
     const { parentFolder, rememberExportFolder } = await import('../core/exportFolderChoice');
     const folder = parentFolder(path);
     if (folder) rememberExportFolder(typeof localStorage === 'undefined' ? null : localStorage, folder);
   }
-  if (requireMatchingExtension && extensionOf(path.split(/[\\/]/).at(-1) ?? '') !== extension) {
+  if (requireMatchingExtension && !mobile && extensionOf(path.split(/[\\/]/).at(-1) ?? '') !== extension) {
     throw new Error(`Choose a filename ending in .${extension}.`);
   }
   // Never overwrite an existing photograph or export, even when the save
@@ -68,11 +72,12 @@ export async function saveWithDialog(blob: Blob, name: string, requireMatchingEx
   // Stream large TIFFs instead of allocating another full-size byte array.
   // Mobile pickers can reserve an empty file. Inspect the opened handle before
   // writing, so a provider returning an existing photograph cannot truncate it.
-  const openOutput = async () => isMobileShell()
+  const openOutput = async () => mobile
     ? requireEmptyExportHandle(await open(path, { write: true }))
     : open(path, { write: true, createNew: true });
   await writeExclusiveBlob(blob, openOutput, () => remove(path), signal);
   options.onSaved?.(path);
+  if (mobile) return true;
   // Show the saved file in Finder or Explorer. Saving has still worked if this fails.
   try {
     const { revealItemInDir } = await import('@tauri-apps/plugin-opener');

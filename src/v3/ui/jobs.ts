@@ -9,6 +9,7 @@
  * you to look at, photos left as shot and photos that could not be edited. Nothing is ever quietly dropped.
  */
 import type { V3CloudTally, V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import { unnamedPlaceWords } from '../../providers/v3Save';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
@@ -219,13 +220,14 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed
       : raw.kind === 'share' ? T.msgShareCouldNotDraw : raw.kind === 'learn-style' ? T.styleErrFailed : T.receiptCouldNotEdit;
-    // A save says "saved" only for files really written (desktop) or handed to the browser (web), and where. A save
+    // A save says "saved" only for files really written (apps) or handed to the browser (web), and where. A save
     // job that ended without saving anything says so plainly, and is not a tick (D1: the desktop app once said
     // "✓ Share · 1 photos" with no file written).
     const saves = raw.kind === 'export' || raw.kind === 'video' || raw.kind === 'share';
     const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
     const savedNothing = saves && !saved && raw.status !== 'stopped';
-    const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
+    // No folder to name: a browser's downloads, or (phone and tablet apps) wherever the person chose in each Save dialog.
+    const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T[unnamedPlaceWords()]) : null;
     const cloud = raw.cloud;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind !== 'video' || failed.length === 0) ? T.savedNothing : engineSummary(raw),

@@ -5,20 +5,20 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { version as appVersion } from '../../../package.json';
-import { saveOneFile } from '../../providers/v3Save';
+import { saveOneFile, unnamedPlaceWords } from '../../providers/v3Save';
 import { clearHistory, exportHistoryJson, historyKeys, loadHistory, setLearningSwitches, useEditHistory } from './editHistory';
 import { resetEditStyle } from '../../v2/engineClient/editStyleStore';
 import { setSharing, sharingSwitchedOn, startSharing } from './editLearningShare';
 import { T, say } from './text';
 
 /**
- * Through the same saving as V3's other files (providers/v3Save.ts): the desktop app's Save dialog, browser downloads on
- * the web. Says it was saved only when it was: the Save dialog can be cancelled.
+ * Through the same saving as V3's other files (providers/v3Save.ts): the apps' Save dialog, browser downloads on the
+ * web. Says it was saved only when it was: the Save dialog can be cancelled.
  */
 async function saveText(name: string, text: string): Promise<string | null> {
   const result = await saveOneFile(new Blob([text], { type: 'application/json' }), name);
   if (!result.saved) return T.savedNothing;
-  return result.where ? say('savedIn', { place: result.where }) : T.savedToDownloads;
+  return result.where ? say('savedIn', { place: result.where }) : T[unnamedPlaceWords()];
 }
 
 export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: boolean; onSignIn: () => void; onDone: (text: string) => void }) {

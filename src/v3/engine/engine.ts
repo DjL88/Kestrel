@@ -56,7 +56,7 @@ import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { placeFor } from './placeNames';
 import { withPlaceXmp } from './placeXmp';
-import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
+import { startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { withCameraDetails } from './cameraDetails';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
@@ -3235,6 +3235,8 @@ export function createV3Engine(): V3Engine {
       try {
         saving = request.saveTo ?? await startSavingFiles();
         if (!saving) stopExport?.(); // The folder question was cancelled: the export ends as stopped, with nothing made.
+        // Phone and tablet apps ask where each file goes: a cancelled Save dialog stops the export the same way.
+        else if (!request.saveTo && stopExport) saving = stoppingOnDecline(saving, stopExport);
       } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
     }
 

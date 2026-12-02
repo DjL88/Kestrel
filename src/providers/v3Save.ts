@@ -1,8 +1,12 @@
 /**
  * Where InFlight V3 saves what it makes (exports, share files, videos). Originals are never written.
- *  - In a browser, and in the phone and tablet shells: an ordinary download through an `<a download>` link, as always.
+ *  - In a browser: an ordinary download through an `<a download>` link, as always.
  *  - In the desktop app: the system's own Save dialog for one file; for several, one folder question, then each file is
  *    written into a new run folder inside it ("InFlight Exports/<run>", as V2 does), never replacing an existing file.
+ *  - In the phone and tablet apps (iOS, Android): the system's own Save dialog for every file (Files on iPhone and iPad,
+ *    "Save to" on Android). Their web views have no download manager (Tauri registers no download handler, and Android's
+ *    WebView ignores `<a download>`), so a download link there saved nothing while the receipt said it had. Cancelling
+ *    one Save dialog stops asking: the rest of that save is listed as cancelled, never saved somewhere unasked.
  */
 import { safeExportName, unusedExportName } from '../core/exportPlace';
 import { chooseDesktopExportFolder, isDesktopApp, isMobileShell, saveWithDialog } from './desktopShell';
@@ -10,7 +14,21 @@ import { chooseDesktopExportFolder, isDesktopApp, isMobileShell, saveWithDialog 
 /** How long a download's object URL is kept before it is let go (the browser has copied it by then). */
 const REVOKE_AFTER_MS = 60_000;
 
-const desktopSaves = () => isDesktopApp() && !isMobileShell();
+/**
+ * How this device saves: `downloads` in a browser, `folder` in the desktop app (one folder question for several files),
+ * `each` in the phone and tablet apps (the system's Save dialog for every file).
+ */
+export type SaveRoute = 'downloads' | 'folder' | 'each';
+export const saveRoute = (): SaveRoute => (!isDesktopApp() ? 'downloads' : isMobileShell() ? 'each' : 'folder');
+
+const desktopSaves = () => saveRoute() === 'folder';
+
+/**
+ * The receipt's words for a save that has no folder to name: a browser's downloads, or, in the phone and tablet apps,
+ * the places the person chose in the system's Save dialog (the page is given an opaque link there, not a folder name).
+ */
+export const unnamedPlaceWords = (): 'savedToDownloads' | 'savedWhereChosen' =>
+  (saveRoute() === 'each' ? 'savedWhereChosen' : 'savedToDownloads');
 
 function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
@@ -36,10 +54,12 @@ export type SavedWhere = string | null;
 
 /** Save one file. `saved: false` when the person cancelled the desktop Save dialog (nothing was written). */
 export async function saveOneFile(blob: Blob, fileName: string): Promise<{ saved: false } | { saved: true; where: SavedWhere }> {
-  if (!desktopSaves()) {
+  const route = saveRoute();
+  if (route === 'downloads') {
     download(blob, fileName);
     return { saved: true, where: null };
   }
+  if (route === 'each') return await saveWithDialog(blob, safeExportName(fileName)) ? { saved: true, where: null } : { saved: false };
   let where: SavedWhere = null;
   const saved = await saveWithDialog(blob, fileName, false, undefined, { startInExports: true, onSaved: (path) => { where = path; } });
   return saved ? { saved: true, where } : { saved: false };
@@ -48,11 +68,54 @@ export async function saveOneFile(blob: Blob, fileName: string): Promise<{ saved
 export interface SavingFiles {
   /** Save one file of the run. Resolves only once it was written (desktop) or handed to the browser; rejects in plain words when it could not be written. */
   save(blob: Blob, fileName: string): Promise<void>;
-  /** The folder the files are written into on the desktop; null for browser downloads. */
+  /** The folder the files are written into on the desktop; null for browser downloads and for the phone apps' own Save dialogs. */
   readonly where: SavedWhere;
+  /** True once the person cancelled a Save dialog (phone and tablet apps): the caller stops making the rest. */
+  declined?(): boolean;
 }
 
 const downloads: SavingFiles = { save: async (blob, fileName) => { download(blob, fileName); }, where: null };
+
+/**
+ * Phone and tablet apps: each file through the system's own Save dialog, opened as a new, empty file (never over one
+ * already there: `saveWithDialog`). Once the person cancels a dialog, no more are opened: every later file rejects as
+ * cancelled, and `declined()` tells the caller to stop making them.
+ */
+function eachChosen(): SavingFiles {
+  let declined = false;
+  return {
+    where: null,
+    declined: () => declined,
+    async save(blob, fileName) {
+      if (declined) throw new Error('msgExportCancelled');
+      if (!await saveWithDialog(blob, safeExportName(fileName))) {
+        declined = true;
+        throw new Error('msgExportCancelled');
+      }
+    },
+  };
+}
+
+/**
+ * The same save, but once the person cancels a Save dialog (phone and tablet apps) `stop` is called, so the job stops
+ * making files nobody will be asked to place. A save that cannot be declined is returned as it is.
+ */
+export function stoppingOnDecline(saving: SavingFiles, stop: () => void): SavingFiles {
+  const { declined } = saving;
+  if (!declined) return saving;
+  return {
+    where: saving.where,
+    declined,
+    async save(blob, fileName) {
+      try {
+        await saving.save(blob, fileName);
+      } catch (error) {
+        if (declined()) stop();
+        throw error;
+      }
+    },
+  };
+}
 
 /** True where a saved file or folder can be shown in Finder or Explorer (the desktop app). */
 export const canShowSaved = () => desktopSaves();
@@ -74,7 +137,9 @@ export async function showSaved(path: string): Promise<boolean> {
  * question (nothing will be written). In a browser each file is a download, with nothing asked.
  */
 export async function startSavingFiles(): Promise<SavingFiles | null> {
-  if (!desktopSaves()) return downloads;
+  const route = saveRoute();
+  if (route === 'downloads') return downloads;
+  if (route === 'each') return eachChosen();
   const destination = await chooseDesktopExportFolder();
   if (!destination) return null;
   const used = new Set<string>();

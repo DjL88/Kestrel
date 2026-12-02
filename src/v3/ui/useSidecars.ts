@@ -19,9 +19,11 @@ async function saveBlob(blob: Blob, name: string): Promise<boolean> {
   if (isMobileShell()) {
     const shared = { files: [new File([blob], name, { type: blob.type })] };
     if (navigator.canShare?.(shared)) { await navigator.share(shared); return true; }
-  } else if (isDesktopApp()) {
-    return saveWithDialog(blob, name, true);
+    // Android's web view has no share sheet and no download manager: the system's Save dialog instead (a download
+    // link there saved nothing and still said it had).
+    return saveWithDialog(blob, name);
   }
+  if (isDesktopApp()) return saveWithDialog(blob, name, true);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
