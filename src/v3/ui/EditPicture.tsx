@@ -24,7 +24,7 @@ import {
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
+import { detailAlert, detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -165,7 +165,10 @@ export function EditPicture({
   const aboutInPanel = typeof tools === 'function' && !touchFirst;
   const sourceSaid = sourceWords(photo);
   const sourceInBar = !edit.fromSensor && photo.kind === 'raw';
-  const renderBusy = Boolean(detailSaid && !before) || render.state !== 'exact';
+  // Not full detail on screen (it failed, is being made or waits, or the picture is enlarged past the review picture):
+  // short words that always fit, first in the row, the full explanation as the tooltip.
+  const alert = before ? null : detailAlert(detailProgress, clock, screenSaid, Boolean(screenSaid) && !(detail && covered));
+  const renderBusy = alert !== null || render.state !== 'exact';
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
   const legend = overlayLegend(overlay, checks);
   const holdKeys = (on: boolean) => (event: React.KeyboardEvent) => {
@@ -193,8 +196,9 @@ export function EditPicture({
 
   const sourceEl = sourceSaid ? <span data-testid="v3-source" title={sourceSaid}>{sourceSaid}</span> : null;
   const renderEl = (after || draft) ? (
-    <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-      {detailSaid && !before ? detailSaid.word : render.word}
+    <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}
+      data-alert={alert ? (alert.failed ? 'failed' : 'not-full') : undefined} title={alert?.long}>
+      {alert ? <><Icon name={alert.failed ? 'warning' : 'waiting'} size={13} /><span>{alert.short}</span></> : render.word}
     </span>
   ) : null;
   const screenEl = screenSaid ? <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span> : null;
