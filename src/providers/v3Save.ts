@@ -67,12 +67,15 @@ export async function saveOneFile(blob: Blob, fileName: string): Promise<{ saved
 
 export interface SavingFiles {
   /** Save one file of the run. Resolves only once it was written (desktop) or handed to the browser; rejects in plain words when it could not be written. */
-  save(blob: Blob, fileName: string): Promise<void>;
+  save(blob: Blob, fileName: string, entryKey?: string): Promise<void>;
   /** The folder the files are written into on the desktop; null for browser downloads and for the phone apps' own Save dialogs. */
   readonly where: SavedWhere;
   /** True once the person cancelled a Save dialog (phone and tablet apps): the caller stops making the rest. */
   declined?(): boolean;
 }
+
+/** A job-local export identity: independent of names, delivery order and archive boundaries. */
+export const engineSaveKey = (photoId: string, format: string): string => JSON.stringify(['engine', photoId, format]);
 
 const downloads: SavingFiles = { save: async (blob, fileName) => { download(blob, fileName); }, where: null };
 
@@ -106,9 +109,9 @@ export function stoppingOnDecline(saving: SavingFiles, stop: () => void): Saving
   return {
     where: saving.where,
     declined,
-    async save(blob, fileName) {
+    async save(blob, fileName, entryKey) {
       try {
-        await saving.save(blob, fileName);
+        await saving.save(blob, fileName, entryKey);
       } catch (error) {
         if (declined()) stop();
         throw error;

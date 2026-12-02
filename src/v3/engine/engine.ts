@@ -57,7 +57,7 @@ import { openPhotoStore, type PhotoSaveState } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { placeFor } from './placeNames';
 import { withPlaceXmp } from './placeXmp';
-import { startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../providers/v3Save';
+import { engineSaveKey, startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { withCameraDetails } from './cameraDetails';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
@@ -3531,7 +3531,7 @@ export function createV3Engine(): V3Engine {
             // The place goes in only when the person turned it on (Settings › Place names; off by default). Camera details
             // are added after it, so the Exif block sits ahead of the XMP one, where Exif readers look for it.
             const placed = await withPlaceXmp(out.file, rec.photo);
-            await saving.save(request.cameraDetails ? await withCameraDetails(placed, rec.photo.exif) : placed, name);
+            await saving.save(request.cameraDetails ? await withCameraDetails(placed, rec.photo.exif) : placed, name, engineSaveKey(rec.photo.id, out.format));
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -3606,7 +3606,7 @@ export function createV3Engine(): V3Engine {
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
         const made = await withPlaceXmp(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), rec.photo);
-        await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
+        await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name, engineSaveKey(rec.photo.id, 'full'));
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
         progress.done += 1;

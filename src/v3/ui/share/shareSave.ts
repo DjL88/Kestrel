@@ -32,7 +32,7 @@ import { platformFit, shareFileName, type ShareShape } from '../../../core/share
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
-import { saveOneFile, startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../../providers/v3Save';
+import { engineSaveKey, saveOneFile, startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselView';
 import { sharePlace } from '../placeWords';
@@ -106,12 +106,12 @@ function atPlatformSize(canvas: HTMLCanvasElement, shape: ShareShape): HTMLCanva
  * Close a ZIP save: write what is left, count as saved only the files inside ZIPs that were written, and name any
  * ZIP that could not be written.
  */
-async function closeZip(zipped: ZipSaving | null, made: unknown[], failed: Failed[]): Promise<void> {
-  if (!zipped) return;
+async function closeZip(zipped: ZipSaving | null, failed: Failed[]) {
+  if (!zipped) return null;
   const got = await zipped.close();
-  if (got.written < made.length) made.length = got.written;
   for (const name of got.failedParts) failed.push({ id: '', name, message: 'msgExportFailed' });
   for (const name of got.cancelledParts) failed.push({ id: '', name, message: 'msgExportCancelled' });
+  return got;
 }
 
 /** How many files a save makes. */
@@ -120,6 +120,18 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
 }
 
 type Failed = { id: string; name: string; message: string };
+
+/** One stable key per requested Share result, shared by its write and final receipt. */
+export function shareReceiptKey(doc: ShareDoc, out: ShareOutput): string {
+  return isEngineFile(out.shape, photoShare(doc, out.photoId), out.overlay)
+    ? engineSaveKey(out.photoId, 'full')
+    : JSON.stringify(['drawn', out.photoId, out.shape.id, out.overlay]);
+}
+
+export function savedZipShareOutputs(doc: ShareDoc, made: readonly ShareOutput[], writtenKeys: readonly string[]): ShareOutput[] {
+  const written = new Set(writtenKeys);
+  return made.filter((out) => written.has(shareReceiptKey(doc, out)));
+}
 
 /**
  * Where a save's files go: downloads in a browser; in the desktop app, one folder question for the whole save (shared
@@ -170,12 +182,13 @@ export function startShareSave(
       let cloud: V3CloudTally | undefined;
       let zipped: ZipSaving | null = null;
       const finish = async () => {
-        await closeZip(zipped, made, failed);
-        const tally = tallyOutputs(made, shapeName);
+        const archive = await closeZip(zipped, failed);
+        const savedOutputs = archive ? savedZipShareOutputs(doc, made, archive.writtenKeys) : made;
+        const tally = tallyOutputs(savedOutputs, shapeName);
         onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
         // The receipt says whether camera details went in, and into how many files (full-size JPEGs only; never location).
         const detailed = options.cameraDetails === true && options.file === 'jpeg'
-          ? made.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).length : 0;
+          ? savedOutputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).length : 0;
         const detailsLine = tally.files === 0 ? [] : [detailed > 0 ? say('receiptCameraDetailsIn', { count: detailed }) : T.receiptCameraDetailsOut];
         return { failed, notes: [...formatLines(tally), ...detailsLine], ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
       };
@@ -277,7 +290,7 @@ export function startShareSave(
               const file = options.platformSize ? atPlatformSize(canvas, out.shape) : canvas;
               const blob = await encode(file, options.quality);
               release(file);
-              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used), shareReceiptKey(doc, out));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
@@ -314,7 +327,6 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       }
       const zipped = zip ? zipSaving(place.saving, zipName('carousel')) : null;
       const saving = zipped ?? place.saving;
-      const made: number[] = [];
       let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
         for (let index = 0; index < panels.length; index += 1) {
@@ -359,7 +371,6 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             used.add(name);
             await saving.save(await withPlaceXmp(blob, photo), name);
             count += 1;
-            made.push(index);
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
             failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -369,7 +380,8 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       } finally {
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
-      if (zipped) { await closeZip(zipped, made, failed); count = made.length; }
+      const archive = await closeZip(zipped, failed);
+      if (archive) count = archive.written;
       return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });

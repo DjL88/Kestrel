@@ -181,7 +181,7 @@ test('Save as ZIP: every file goes in one ZIP, named by date, written where the 
   await zipped.save(new Blob(['x']), 'a.jpg');
   await zipped.save(new Blob(['y']), 'b.jpg');
   assert.equal(saved.length, 0, 'nothing is written until the ZIP closes');
-  assert.deepEqual(await zipped.close(), { written: 2, failedParts: [], cancelledParts: [] });
+  assert.deepEqual(await zipped.close(), { written: 2, writtenKeys: [], failedParts: [], cancelledParts: [] });
   assert.deepEqual(saved, [{ name: 'inflight-share-2026-12-01.zip', files: ['a.jpg', 'b.jpg'] }]);
   assert.equal(zipName('carousel', new Date(2026, 11, 1)), 'inflight-carousel-2026-12-01.zip');
 });
@@ -198,7 +198,7 @@ test('a large ZIP save is split into parts as it goes (memory stays bounded); a 
   fail = true;
   await zipped.save(new Blob(['123456']), 'c.jpg');
   const end = await zipped.close();
-  assert.deepEqual(end, { written: 1, failedParts: ['inflight-share-2026-12-01-2.zip', 'inflight-share-2026-12-01-3.zip'], cancelledParts: [] });
+  assert.deepEqual(end, { written: 1, writtenKeys: [], failedParts: ['inflight-share-2026-12-01-2.zip', 'inflight-share-2026-12-01-3.zip'], cancelledParts: [] });
 });
 
 test('cancelling a later ZIP part keeps written files and rejects current and queued saves as cancelled', async () => {
@@ -226,7 +226,7 @@ test('cancelling a later ZIP part keeps written files and rejects current and qu
     assert.rejects(current, /msgExportCancelled/),
     assert.rejects(queued, /msgExportCancelled/),
   ]);
-  assert.deepEqual(await zipped.close(), { written: 1, failedParts: [], cancelledParts: ['inflight-share-2.zip'] });
+  assert.deepEqual(await zipped.close(), { written: 1, writtenKeys: [], failedParts: [], cancelledParts: ['inflight-share-2.zip'] });
   assert.deepEqual(packed, [['a.jpg'], ['b.jpg']], 'no more archives are made after cancellation');
   assert.deepEqual(asked, ['inflight-share.zip', 'inflight-share-2.zip']);
 });
@@ -239,7 +239,7 @@ test('cancelling the first and only ZIP Save dialog writes nothing without repor
     async save() { declined = true; throw new Error('msgExportCancelled'); },
   }, 'inflight-carousel.zip', { archive: async () => new Blob() });
   await zipped.save(new Blob(['one']), 'slide.jpg');
-  assert.deepEqual(await zipped.close(), { written: 0, failedParts: [], cancelledParts: ['inflight-carousel.zip'] });
+  assert.deepEqual(await zipped.close(), { written: 0, writtenKeys: [], failedParts: [], cancelledParts: ['inflight-carousel.zip'] });
 });
 
 // ---------------------------------------------------------------- item 3: each platform's size
@@ -291,4 +291,22 @@ test("At each platform's size is the platform's exact pixels, the rounded ratio 
       assert.ok(source.width >= target.width && source.height >= target.height, `${preset.id}: never enlarged`);
     }
   }
+});
+
+test('ZIP reports the exact written entry even when the earlier part fails and names are identical', async () => {
+  const names: string[] = [];
+  const zipped = zipSaving({
+    where: null,
+    async save(_blob, name) {
+      names.push(name);
+      if (names.length === 1) throw new Error('first part could not be written');
+    },
+  }, 'inflight-share.zip', { partBytes: 5, archive: async () => new Blob(['zip']) });
+  await zipped.save(new Blob(['four']), 'same.jpg', 'first-output');
+  await zipped.save(new Blob(['four']), 'same.jpg', 'second-output');
+  const result = await zipped.close();
+  assert.deepEqual(names, ['inflight-share.zip', 'inflight-share-2.zip']);
+  assert.deepEqual(result.failedParts, ['inflight-share.zip']);
+  assert.equal(result.written, 1);
+  assert.deepEqual(result.writtenKeys, ['second-output']);
 });
