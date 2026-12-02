@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, exportLaneFor, FOCUS_YIELD_MAX_MS, idleDrag, LaneQueue, laneFor, prefetchOrder, yieldToFocus } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, exportLaneFor, FOCUS_YIELD_MAX_MS, idleDrag, LaneQueue, laneFor, prefetchOrder, yieldToDetail, yieldToFocus } from './scheduler';
 
 test('a render is never served behind an analyse or an export, and an export goes before the pick queue\'s analyses', () => {
   const q = new LaneQueue<string>();
@@ -107,4 +107,15 @@ test('an export file goes to the idle lane when the background lane is still edi
   // The photo on screen is being drawn: its renders are never put behind an export.
   assert.equal(exportLaneFor(['render'], ['analyse']), 'background');
   assert.equal(exportLaneFor(['adopt', 'tile'], ['export']), 'background');
+});
+
+test('background picks can run beside ready detail only with a measured spare-slot budget', () => {
+  for (const slots of [1, 2, 4]) {
+    assert.equal(yieldToDetail(false, undefined, slots), false);
+    assert.equal(yieldToDetail(true, undefined, slots), true, 'new detail request has priority');
+    assert.equal(yieldToDetail(true, 'waiting', slots), true);
+    assert.equal(yieldToDetail(true, 'making', slots), true);
+    assert.equal(yieldToDetail(true, 'failed', slots), false, 'failed detail cannot stall the batch');
+    assert.equal(yieldToDetail(true, 'ready', slots), slots === 1);
+  }
 });

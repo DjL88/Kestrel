@@ -167,3 +167,11 @@ export function prefetchOrder(focus: string | null, neighbours: readonly string[
   }
   return out;
 }
+
+/** Detail preparation takes priority; ready detail only holds back batch work on a one-slot device.
+ * The caller passes one slot if available memory has not been measured. The heavy lock still enforces capacity.
+ */
+export function yieldToDetail(active: boolean, state: 'waiting' | 'making' | 'ready' | 'failed' | undefined, slots: number): boolean {
+  if (!active || state === 'failed') return false;
+  return state !== 'ready' || slots < 2;
+}
