@@ -14,6 +14,9 @@ on:
     # Draft PRs do not run (marking one ready for review starts it); run a draft by hand with workflow_dispatch.
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE*', '.github/ISSUE_TEMPLATE/**']
+  # The merge queue on main (owner, 2 Dec 2026): `unit` is the required check, so it must also run on the queue's
+  # temporary merge commit, or a queued pull request would wait for ever. A merge group has no paths filter.
+  merge_group:
   workflow_dispatch:
 # A new push to a PR cancels that PR's older run. On main every commit gets its own group (its SHA), so no merge ever
 # replaces or cancels another merge's run. With one group for main, GitHub kept a single waiting run and each merge

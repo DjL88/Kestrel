@@ -8,6 +8,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ANALYSE_MAX_HEADER_BYTES, ANALYSE_MAX_IMAGE_BYTES, decodeAnalyseRequest } from '../../../src/core/analyseWire';
 import { AnalyseRefusal, type Analyser } from './analyse';
+import { isRefusal, photoDigest, type Admission, type Refusal, type TicketGate } from './runTickets';
+import type { CreditStage } from '../../../src/core/credits';
 
 export const KEPT_COPY_HEADER = 'x-inflight-kept-copy';
 const LIMIT = 8 + ANALYSE_MAX_HEADER_BYTES + ANALYSE_MAX_IMAGE_BYTES;
@@ -15,6 +17,9 @@ const LIMIT = 8 + ANALYSE_MAX_HEADER_BYTES + ANALYSE_MAX_IMAGE_BYTES;
 export interface AnalyseRouteDeps {
   analyser: Analyser;
   authorised(req: IncomingMessage): boolean;
+  /** The shared token or a cloud-run ticket (runTickets.ts); absent: the token only. */
+  admitted?(req: IncomingMessage, stages: readonly CreditStage[]): Promise<Admission | Refusal>;
+  tickets?: TicketGate | null;
   readBody(req: IncomingMessage, limit: number): Promise<Uint8Array | null>;
 }
 
@@ -30,7 +35,9 @@ export async function handleAnalyse(req: IncomingMessage, res: ServerResponse, d
   const close = { connection: 'close' };
   if (req.method === 'GET') { send(res, 200, await deps.analyser.about()); return; }
   if (req.method !== 'POST') { refuse(res, 405, 'METHOD', 'Use POST.', { allow: 'GET, POST' }); return; }
-  if (!deps.authorised(req)) { refuse(res, 401, 'UNAUTHORISED', 'This app is not allowed to use this service.', close); dropAfter(req, res); return; }
+  const admission: Admission | Refusal = deps.admitted ? await deps.admitted(req, ['analyse'])
+    : deps.authorised(req) ? { kind: 'token' } : { status: 401, code: 'UNAUTHORISED', message: 'This app is not allowed to use this service.' };
+  if (isRefusal(admission)) { refuse(res, admission.status, admission.code, admission.message, close); dropAfter(req, res); return; }
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > LIMIT) { refuse(res, 413, 'TOO_LARGE', 'Send the small preview, not the photo.', close); dropAfter(req, res); return; }
   const leave = deps.analyser.admit();
@@ -44,9 +51,19 @@ export async function handleAnalyse(req: IncomingMessage, res: ServerResponse, d
       refuse(res, 400, 'BAD_REQUEST', error instanceof Error ? error.message : 'Not an InFlight analysis request.');
       return;
     }
+    // One photo per preview: its model calls (boxes, labels, outline, species) are one photo against the ticket.
+    const photo = admission.kind === 'ticket' ? photoDigest(request.image) : '';
+    if (admission.kind === 'ticket' && !deps.tickets!.claim(admission, photo)) {
+      refuse(res, 402, 'TICKET_USED', 'This cloud-run ticket is used up. Ask for a new one.');
+      return;
+    }
+    const finish = deps.tickets?.begin(admission, photo) ?? (() => undefined);
     try {
-      send(res, 200, await deps.analyser.analyse(request.header, request.image));
+      const answer = await deps.analyser.analyse(request.header, request.image);
+      finish(true);
+      send(res, 200, answer);
     } catch (error) {
+      finish(false);
       if (error instanceof AnalyseRefusal) refuse(res, error.status, error.code, error.message);
       else refuse(res, 500, 'FAILED', 'The service could not analyse this preview.');
     }

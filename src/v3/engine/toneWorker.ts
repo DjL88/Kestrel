@@ -6,20 +6,34 @@
  */
 import { applyToneRgb16 } from '../../core/master16';
 import { runTileTask } from '../../core/ownDenoiseImage';
-import type { HelperRequest, ToneReply } from './tonePool';
+import type { HelperPort, HelperRequest, ToneReply } from './tonePool';
 
-self.onmessage = (event: MessageEvent<HelperRequest>) => {
-  const request = event.data;
-  let reply: ToneReply;
+function answer(request: HelperRequest): ToneReply {
   try {
-    if ('probe' in request) reply = { job: request.job, buffer: new ArrayBuffer(0) };
-    else if ('tile' in request) reply = { job: request.job, buffer: runTileTask(request.tile).buffer as ArrayBuffer };
-    else {
-      applyToneRgb16(new Uint16Array(request.buffer), request.edit);
-      reply = { job: request.job, buffer: request.buffer };
-    }
+    if ('probe' in request) return { job: request.job, buffer: new ArrayBuffer(0) };
+    if ('tile' in request) return { job: request.job, buffer: runTileTask(request.tile).buffer as ArrayBuffer };
+    applyToneRgb16(new Uint16Array(request.buffer), request.edit);
+    return { job: request.job, buffer: request.buffer };
   } catch (error) {
-    reply = { job: request.job, error: error instanceof Error ? error.message : 'helper failed' };
+    return { job: request.job, error: error instanceof Error ? error.message : 'helper failed' };
   }
+}
+
+/**
+ * Asked by the edit worker itself (a worker it started), or, in the app shells where a worker cannot start one, by the
+ * page: it then hands this helper one end of a channel (`HelperPort`) and the edit worker the other, and the work comes
+ * and goes on that port.
+ */
+self.onmessage = (event: MessageEvent<HelperRequest | HelperPort>) => {
+  const data = event.data;
+  if ('port' in data) {
+    const { port } = data;
+    port.onmessage = (asked: MessageEvent<HelperRequest>) => {
+      const reply = answer(asked.data);
+      port.postMessage(reply, 'buffer' in reply ? [reply.buffer] : []);
+    };
+    return;
+  }
+  const reply = answer(data);
   self.postMessage(reply, 'buffer' in reply ? [reply.buffer] : []);
 };
