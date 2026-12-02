@@ -17,7 +17,9 @@ for (const size of [{ name: 'phone', w: 390, h: 844 }, { name: 'tablet upright',
       await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
       const sheet = page.getByTestId('v3-edit-sheet');
       await expect(sheet).toHaveAttribute('data-sheet', 'peek');
-      const message = page.getByTestId('v3-message').first();
+      // Messages hide by themselves after 3 to 5 s (owner, 2 Dec), so the walk raises one now: Copy edit says "Edit copied."
+      await page.keyboard.press('Control+Shift+C');
+      const message = page.getByTestId('v3-message').filter({ hasText: 'Edit copied.' });
       await expect(message).toBeVisible();
       const m = (await message.boundingBox())!;
       const tabs = (await sheet.getByRole('tablist').boundingBox())!;
