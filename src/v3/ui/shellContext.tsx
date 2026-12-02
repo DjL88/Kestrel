@@ -6,7 +6,7 @@
  * - `<PlacePrimary>`: the place's one primary button, put in the top bar on a computer and in the thumb row (the bottom
  *   third, above the tab bar) on a phone;
  * - `<PlaceTitle>`: words for the top bar (the shoot name, "3 of 32");
- * - `useSay()`: a message that waits (errors stay until dismissed; others at least 6 s, paused while read);
+ * - `useSay()`: a message that hides by itself after 3 to 5 s (paused while read), and stays in Recent messages;
  * - the dock registry, so Ctrl/Cmd+Shift+D moves the panel of the place on screen.
  */
 import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';

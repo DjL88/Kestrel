@@ -4,7 +4,7 @@ import {
   DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock, usesSheet,
 } from './dock/dockRules';
 import {
-  EMPTY_MESSAGES, MIN_MESSAGE_MS, addMessage, dismissMessage, expireMessages, messageDuration, nextExpiry, setPaused,
+  EMPTY_MESSAGES, MAX_MESSAGE_MS, MIN_MESSAGE_MS, addMessage, dismissMessage, expireMessages, messageDuration, nextExpiry, setPaused,
 } from './messageQueue';
 import {
   DEFAULT_CONTROLS, canLearn, commandForSlot, sanitiseControls, slotForChord, withButtonCommand, withLearntChord,
@@ -67,34 +67,42 @@ test('docking: a floating panel never leaves the window (V2 numbers), starts whe
 
 // ---------------------------------------------------------------- messages that wait
 
-test('messages: an error stays until dismissed, however long it is shown', () => {
+test('messages: an error hides after 5 s like the rest, and stays in Recent messages (owner, 2 Dec 2026)', () => {
   let state = addMessage(EMPTY_MESSAGES, 'error', 'Could not save DSC_1.NEF', 0);
-  state = expireMessages(state, 10 * 60_000);
-  assert.equal(state.showing.length, 1);
-  assert.equal(nextExpiry(state, 0), null);
-  state = dismissMessage(state, state.showing[0].id);
+  assert.equal(messageDuration('error', 'x'), MAX_MESSAGE_MS);
+  assert.equal(expireMessages(state, 4999).showing.length, 1);
+  assert.equal(nextExpiry(state, 0), 5000);
+  state = expireMessages(state, 5000);
   assert.equal(state.showing.length, 0);
   assert.equal(state.recent.length, 1, 'still in Recent messages');
+  // The close button still dismisses one at once.
+  state = addMessage(EMPTY_MESSAGES, 'error', 'Could not save DSC_2.NEF', 0);
+  state = dismissMessage(state, state.showing[0].id);
+  assert.equal(state.showing.length, 0);
+  assert.equal(state.recent.length, 1);
 });
 
-test('messages: anything else stays at least 6 s, longer for a long sentence', () => {
-  assert.equal(messageDuration('info', 'Short'), MIN_MESSAGE_MS);
-  assert.ok(messageDuration('info', 'x'.repeat(200)) > MIN_MESSAGE_MS);
+test('messages: every message hides after 3 to 5 s: 3 s for a few words, more for a long sentence, never over 5 s', () => {
+  assert.equal(MIN_MESSAGE_MS, 3000);
+  assert.equal(MAX_MESSAGE_MS, 5000);
+  assert.equal(messageDuration('info', 'Short'), 3000);
+  assert.equal(messageDuration('done', 'x'.repeat(80)), 4000);
+  assert.equal(messageDuration('info', 'x'.repeat(400)), 5000);
   let state = addMessage(EMPTY_MESSAGES, 'info', 'Panel docked on the left.', 1000);
-  assert.equal(expireMessages(state, 1000 + 5999).showing.length, 1);
-  state = expireMessages(state, 1000 + 6000);
+  assert.equal(expireMessages(state, 1000 + 2999).showing.length, 1);
+  state = expireMessages(state, 1000 + 3000);
   assert.equal(state.showing.length, 0);
 });
 
 test('messages: the clock stops while the pointer is over them or focus is inside', () => {
   let state = addMessage(EMPTY_MESSAGES, 'done', 'Saved 21 files.', 0);
-  state = setPaused(state, true, 4000);
+  state = setPaused(state, true, 2000);
   state = expireMessages(state, 60_000);
   assert.equal(state.showing.length, 1, 'paused for a minute and still there');
   state = setPaused(state, false, 60_000);
-  assert.equal(nextExpiry(state, 60_000), 2000, 'two seconds left of its six');
-  assert.equal(expireMessages(state, 61_999).showing.length, 1);
-  assert.equal(expireMessages(state, 62_000).showing.length, 0);
+  assert.equal(nextExpiry(state, 60_000), 1000, 'one second left of its three');
+  assert.equal(expireMessages(state, 60_999).showing.length, 1);
+  assert.equal(expireMessages(state, 61_000).showing.length, 0);
 });
 
 test('messages: the same words twice in a row are one message; errors are never pushed out by newer ones', () => {

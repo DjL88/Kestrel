@@ -1,8 +1,8 @@
 /**
  * Messages that wait (neurodivergent review): pure rules, tested without a browser.
- * - An error stays until the person dismisses it.
- * - Anything else stays for at least 6 seconds, longer for a long sentence, and its clock stops while the pointer is
- *   over the messages or focus is inside them.
+ * - Every message hides by itself after 3 to 5 seconds (owner, 2 Dec 2026): 3 s for a few words, up to 5 s for a long
+ *   sentence, and an error gets the full 5 s. Its clock stops while the pointer is over the messages or focus is
+ *   inside them, and the close button still dismisses it at once.
  * - Every message also goes into Recent messages (newest first), so one that has gone can be read again.
  * - The same words twice in a row within 2 seconds are one message, so a repeated event never stacks up.
  */
@@ -14,7 +14,7 @@ export interface ShellMessage {
   text: string;
   /** When it was added (ms). */
   at: number;
-  /** How long it stays when nobody is reading it; Infinity for errors. */
+  /** How long it stays when nobody is reading it (3 to 5 s). */
   duration: number;
   /** Time already counted before the last pause. */
   elapsed: number;
@@ -29,18 +29,22 @@ export interface MessageState {
   nextId: number;
 }
 
-export const MIN_MESSAGE_MS = 6000;
-export const MS_PER_CHARACTER = 60;
+export const MIN_MESSAGE_MS = 3000;
+export const MAX_MESSAGE_MS = 5000;
+export const MS_PER_CHARACTER = 50;
 export const MAX_SHOWING = 3;
 export const MAX_RECENT = 20;
 export const REPEAT_WINDOW_MS = 2000;
 
 export const EMPTY_MESSAGES: MessageState = { showing: [], recent: [], paused: false, nextId: 1 };
 
-/** At least 6 s; a long sentence gets time to be read (about 60 ms a character). Errors never time out. */
+/**
+ * 3 s at least and 5 s at most: a long sentence gets more of that time (about 50 ms a character), and an error the
+ * whole 5 s. Nothing stays over the work for longer; every message is still in Recent messages (Jobs).
+ */
 export function messageDuration(kind: MessageKind, text: string): number {
-  if (kind === 'error') return Number.POSITIVE_INFINITY;
-  return Math.max(MIN_MESSAGE_MS, text.length * MS_PER_CHARACTER);
+  if (kind === 'error') return MAX_MESSAGE_MS;
+  return Math.min(MAX_MESSAGE_MS, Math.max(MIN_MESSAGE_MS, text.length * MS_PER_CHARACTER));
 }
 
 export function addMessage(state: MessageState, kind: MessageKind, text: string, now: number): MessageState {
