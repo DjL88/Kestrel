@@ -5,6 +5,7 @@
  * allowed again before it reads the project's photos, the card says so first and offers Allow (the browser's own
  * question follows), or choosing the folder again.
  */
+import { useId } from 'react';
 import { Icon } from './Icons';
 import type { RelinkQuestion, V3FileLocation } from '../engine/locations';
 import type { RelinkView } from './useRelink';
@@ -13,6 +14,20 @@ import { T, say } from './text';
 
 const SHOWN = 12;
 const keyOf = (file: V3FileLocation) => file.path || `${file.name}|${file.size}|${file.lastModified}`;
+
+function RelinkCandidate({ file, onUse }: { file: V3FileLocation; onUse: () => void }) {
+  const id = useId();
+  const button = `${id}-use`;
+  const path = `${id}-path`;
+  return (
+    <li>
+      <span id={path} className="v3-muted">{shownPath(file.path)}</span>{' '}
+      <button id={button} type="button" className="v3-button v3-small" aria-labelledby={`${button} ${path}`} onClick={onUse}>
+        {T.relinkUseThis}
+      </button>
+    </li>
+  );
+}
 
 export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide, canFind = true }: {
   view: RelinkView;
@@ -54,10 +69,7 @@ export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide, canFind 
           <p>{say(question.reason === 'time' ? 'relinkAskTime' : 'relinkAskSeveral', { name: question.missing.name })}</p>
           <ul className="v3-plain-list">
             {question.candidates.map((file) => (
-              <li key={file.path}>
-                <span className="v3-muted">{shownPath(file.path)}</span>{' '}
-                <button type="button" className="v3-button v3-small" onClick={() => onAnswer(question, file)}>{T.relinkUseThis}</button>
-              </li>
+              <RelinkCandidate key={file.path} file={file} onUse={() => onAnswer(question, file)} />
             ))}
           </ul>
           <button type="button" className="v3-button v3-quiet" onClick={() => onAnswer(question, null)}>{T.relinkSkip}</button>
