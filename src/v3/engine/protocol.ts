@@ -174,7 +174,34 @@ export interface ThreadsJob { type: 'threads'; toneHelpers: number }
  * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
  * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
  */
-export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
+export interface EditHostMessage {
+  type: 'host';
+  nestedWorkers: boolean;
+  /**
+   * The page can make a working copy's stage with the Rust edit stage on every core (`NativeStageAsk`): the desktop app
+   * with the 'rust-stage' flag on (src/providers/editStage.ts). Off or absent: the TypeScript stage, as before.
+   */
+  nativeStage?: boolean;
+}
+
+/**
+ * Not a reply to a job: the edit worker asks the page for a working copy's stage (lens, fringes, healing, own denoise,
+ * colour and luminance noise) from the Rust edit stage, which only the page can reach (the desktop app's command
+ * `edit_stage_rgb16`). The same samples as the TypeScript stage within 1 in 65535 (crates/kestrel-edit/tests/parity.rs).
+ * `buffer` is the picture's samples (width x height x 3, u16), handed over.
+ */
+export interface NativeStageAsk {
+  type: 'native-stage';
+  ask: number;
+  width: number;
+  height: number;
+  buffer: ArrayBuffer;
+  recipe: PhotoEdit;
+  lens?: { x: number; y: number; r?: number };
+}
+
+/** The page's answer to a `NativeStageAsk`: the staged samples (handed over), or a plain error; the worker then stages in TypeScript. */
+export interface NativeStageAnswer { type: 'native-staged'; ask: number; buffer?: ArrayBuffer; width?: number; height?: number; error?: string }
 
 export type EditJob = AnalyseJob | AdoptJob | OutlineJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 

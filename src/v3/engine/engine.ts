@@ -46,7 +46,7 @@ import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../pro
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
 import { nativeMachine } from '../../providers/nativeResourceSample';
-import { canNestWorkers } from '../../providers/desktopShell';
+import { canNestWorkers, hasNativeRaw } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, developTimeoutMs, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
@@ -66,7 +66,10 @@ import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts,
 import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
-import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
+import type {
+  EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, NativeStageAnswer, NativeStageAsk, ScreenJob, ScreenReply, ThreadsJob,
+} from './protocol';
+import { editStageRust, rustStageEnabled } from '../../providers/editStage';
 import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -1534,12 +1537,36 @@ export function createV3Engine(): V3Engine {
     if (lane === 'foreground' && detail?.state === 'ready') dropDetail();
   };
 
+  /**
+   * The Rust edit stage for the edit workers' working copies (src/providers/editStage.ts): the desktop app's command on
+   * every core, behind the 'rust-stage' flag (off by default). Read once, when the engine starts.
+   */
+  const nativeStageOn = hasNativeRaw() && rustStageEnabled();
+  /** A worker's `NativeStageAsk`, answered with the staged samples or a plain error (the worker then stages in TypeScript). */
+  const answerNativeStage = async (worker: Worker, ask: NativeStageAsk) => {
+    const startedAt = now();
+    let answer: NativeStageAnswer;
+    try {
+      const staged = await editStageRust({ width: ask.width, height: ask.height, data: new Uint16Array(ask.buffer) }, ask.recipe, ask.lens);
+      // The decoder's layout keeps an 8-byte header in front of the samples: hand over the samples alone.
+      const whole = staged.data.byteOffset === 0 && staged.data.byteLength === staged.data.buffer.byteLength;
+      const buffer = (whole ? staged.data : staged.data.slice()).buffer as ArrayBuffer;
+      answer = { type: 'native-staged', ask: ask.ask, buffer, width: staged.width, height: staged.height };
+    } catch (error) {
+      answer = { type: 'native-staged', ask: ask.ask, error: keyOf(error, 'The edit could not be made.') };
+    }
+    // Which engine made the stage, and how long it took (the TypeScript stage is the fallback on an error).
+    measureSince('v3:stage', startedAt, { engine: answer.buffer ? 'rust-native' : 'typescript', width: ask.width, height: ask.height, error: answer.error ?? null });
+    worker.postMessage(answer, answer.buffer ? [answer.buffer] : []);
+  };
+
   const ensureLane = (lane: Lane): Worker => {
     const state = lanes[lane];
     if (state.worker) return state.worker;
     const worker = new Worker(new URL('./editWorker.ts', import.meta.url), { type: 'module', name: `inflight-v3-${lane}` });
-    worker.postMessage({ type: 'host', nestedWorkers: canNestWorkers() } satisfies EditHostMessage);
-    worker.onmessage = (event: MessageEvent<EditReply>) => {
+    worker.postMessage({ type: 'host', nestedWorkers: canNestWorkers(), nativeStage: nativeStageOn } satisfies EditHostMessage);
+    worker.onmessage = (event: MessageEvent<EditReply | NativeStageAsk>) => {
+      if (event.data.type === 'native-stage') { void answerNativeStage(worker, event.data); return; }
       const reply = event.data;
       const wait = state.waiting.get(reply.job);
       if (!wait) return;
