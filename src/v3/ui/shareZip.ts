@@ -13,8 +13,8 @@ import type { SavingFiles } from '../../providers/v3Save';
 export const ZIP_PART_BYTES = 500_000_000;
 
 export interface ZipSaving extends SavingFiles {
-  /** Write what is left. `written`: files inside ZIPs that were written; `failedParts`: ZIP names that could not be. */
-  close(): Promise<{ written: number; failedParts: string[] }>;
+  /** Write what is left and distinguish unwritten ZIP parts from a declined Save dialog. */
+  close(): Promise<{ written: number; failedParts: string[]; cancelledParts: string[] }>;
 }
 
 /** "inflight-share-2026-12-01.zip", in the person's own time zone. */
@@ -34,6 +34,11 @@ export function zipSaving(
   let part = 1;
   let written = 0;
   const failedParts: string[] = [];
+  const cancelledParts: string[] = [];
+  let pending: Promise<void> = Promise.resolve();
+  const requireDestination = () => {
+    if (inner.declined?.()) throw new Error('msgExportCancelled');
+  };
   const partName = (n: number) => (n === 1 ? name : name.replace(/\.zip$/i, `-${n}.zip`));
   /** Write the files gathered so far as one ZIP (a failure is recorded, not thrown: the save goes on). */
   const flush = async () => {
@@ -45,20 +50,30 @@ export function zipSaving(
       await inner.save(await archive(batch), label);
       written += batch.length;
     } catch {
-      failedParts.push(label);
+      if (inner.declined?.()) cancelledParts.push(label);
+      else failedParts.push(label);
     }
   };
   return {
     where: inner.where,
-    async save(blob, fileName) {
-      // A part that would pass the limit is written first; a single file larger than the limit gets a part of its own.
-      if (files.length && bytes + blob.size > partBytes) await flush();
-      files.push(new File([blob], fileName, { type: blob.type, lastModified: Date.now() }));
-      bytes += blob.size;
+    declined: inner.declined,
+    save(blob, fileName) {
+      // Cloud and device exports can finish together. Finish any in-flight part before another entry can be added.
+      const saved = pending.then(async () => {
+        requireDestination();
+        // A part that would pass the limit is written first; a single file larger than the limit gets a part of its own.
+        if (files.length && bytes + blob.size > partBytes) await flush();
+        requireDestination();
+        files.push(new File([blob], fileName, { type: blob.type, lastModified: Date.now() }));
+        bytes += blob.size;
+      });
+      pending = saved.catch(() => undefined);
+      return saved;
     },
     async close() {
-      await flush();
-      return { written, failedParts: [...failedParts] };
+      await pending;
+      if (!inner.declined?.()) await flush();
+      return { written, failedParts: [...failedParts], cancelledParts: [...cancelledParts] };
     },
   };
 }
