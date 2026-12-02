@@ -107,9 +107,18 @@
   background: var(--bg-surface-raised); border: 2px dashed var(--border-default);
 }
 
-/* Phone: three square columns, chips in one sideways row, the decisions under the photo, primary in thumb reach */
-.v3-choose-thumbrow { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: space-between; }
-.v3-choose-thumbrow .v3-edit-best { min-height: 48px; flex: 1; justify-content: center; }
+/* Give the pick controls their own width. The Edit action may start a second row rather than pushing
+   the stepper off the leading edge, including at narrow widths or with longer translated labels. */
+.v3-shell[data-place="choose"] .v3-thumbrow .v3-primary-slot { min-width: 0; flex-basis: 100%; }
+.v3-choose-thumbrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 1; min-width: 0; }
+.v3-choose-thumbrow .v3-stepper { flex: none; }
+.v3-choose-thumbrow .v3-auto-all { flex: 1 0 92px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.v3-choose-thumbrow .v3-auto-all :is(input, svg) { flex: none; }
+.v3-choose-thumbrow .v3-edit-best {
+  min-height: 48px; max-width: 100%; flex: 1 0 auto; justify-content: center;
+  text-align: center; white-space: normal; overflow-wrap: anywhere;
+}
+/* Phone: three square columns, chips in one sideways row and decisions under the photo. */
 .v3-choose.is-phone { padding: 8px 0 0; gap: 6px; }
 .v3-choose.is-phone .v3-choose-head, .v3-choose.is-phone .v3-groupbar, .v3-choose.is-phone .v3-selection-bar { margin: 0 12px; }
 .v3-choose.is-phone .v3-groupbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -228,9 +237,10 @@
 .v3-choose.is-places:not(.is-phone) .v3-source-line, .v3-choose.is-places:not(.is-phone) .v3-yours { font-size: 12px; }
 .v3-choose.is-places:not(.is-phone) .v3-keys { font-size: 11px; }
 
-/* Edit my best: one slim row, 56 px at most; the hint gives way (its words are in its tooltip). */
+/* Compact when it fits, with the hint giving way first. On a narrow window the controls wrap
+   instead of hiding Edit picks off the right edge. The bar's measured height includes both rows. */
 .v3-choose.is-places:not(.is-phone) .v3-pickbar {
-  flex-wrap: nowrap; gap: 14px; padding: 6px 16px; margin: 0 -16px; max-height: 56px; overflow: hidden; white-space: nowrap;
+  flex: none; flex-wrap: wrap; gap: 6px 14px; padding: 6px 16px; margin: 0 -16px; white-space: nowrap;
 }
 .v3-choose.is-places:not(.is-phone) .v3-pickbar-title { font-size: 13px; flex: none; }
 .v3-choose.is-places:not(.is-phone) .v3-pickbar .v3-pickbar-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
