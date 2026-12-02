@@ -137,3 +137,34 @@ test('Edit: the Zoom item names one of four (eye, focus, subject, centre) and th
   }
   expect(Object.keys(seen).sort()).toEqual([...names].sort());
 });
+
+test('Edit: the zoom menu keeps the longest Zoom label on one line (the Irish draft) at 1280×800', async ({ page }, testInfo) => {
+  // The menu hangs from a small button: without its own width it sat at its 160 px minimum and the longest drafts
+  // wrapped (UI designer, 2 Dec). The longest label of any language is put in the item, then every row is measured.
+  test.skip(testInfo.project.name === 'phone', 'the phone has no zoom menu (its bar has the Fit/100% toggle)');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openEdit(page, 1);
+  await page.getByTestId('v3-zoom-percent').click();
+  const item = page.getByTestId('v3-zoom-eye-item');
+  await expect(item).toBeVisible();
+  const rows = await page.evaluate(() => {
+    const zoom = document.querySelector<HTMLElement>('[data-testid="v3-zoom-eye-item"]')!;
+    zoom.querySelector('span')!.textContent = 'Súmáil go dtí an t-ábhar';
+    const menu = zoom.parentElement!;
+    const buttons = [...menu.querySelectorAll<HTMLElement>('button')];
+    // A row's words, not the row: every row is at least 44 px tall, which would hide a label wrapped onto two lines.
+    const words = buttons.map((b) => b.querySelector('span')).filter((w): w is HTMLSpanElement => !!w);
+    return {
+      lines: words.map((w) => Math.round(w.getBoundingClientRect().height)),
+      heights: buttons.map((b) => Math.round(b.getBoundingClientRect().height)),
+      overflow: buttons.some((b) => b.scrollWidth > b.clientWidth + 1),
+      menuRight: menu.getBoundingClientRect().right,
+      menuLeft: menu.getBoundingClientRect().left,
+    };
+  });
+  expect(new Set(rows.lines).size, `every label one line high: ${rows.lines.join(', ')}`).toBe(1);
+  expect(new Set(rows.heights).size, `every row the same height: ${rows.heights.join(', ')}`).toBe(1);
+  expect(rows.overflow, 'no row\'s words spill past it').toBe(false);
+  expect(rows.menuLeft).toBeGreaterThanOrEqual(0);
+  expect(rows.menuRight).toBeLessThanOrEqual(1280);
+});

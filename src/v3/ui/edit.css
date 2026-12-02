@@ -331,6 +331,9 @@
   background: var(--bg-surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-popover);
 }
 .v3-zoom-menu { bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+/* Its own width, not the small button it hangs from, so the longest Zoom item ("Súmáil go dtí an t-ábhar") stays one line. */
+.v3-zoom-menu { width: max-content; max-width: min(320px, calc(100vw - 32px)); }
+.v3-zoom-menu button { white-space: nowrap; }
 .v3-edit-menu { top: calc(100% + 6px); left: 0; min-width: 260px; }
 .v3-zoom-menu button, .v3-edit-menu button {
   display: flex; align-items: center; gap: 8px; justify-content: space-between; min-height: var(--v3-target, 44px); padding: 0 10px;
@@ -350,11 +353,6 @@
   .v3-canvas-tool:is([data-testid="v3-zoom-out"], [data-testid="v3-zoom-in"], [data-testid="v3-zoom-fit"], [data-testid="v3-focus-mode"], [data-testid="v3-full-screen"]) {
     width: var(--v3-target, 44px); padding: 0;
   }
-}
-/* Zoom to eye's own button only where the row has room; a narrow row keeps the photo its space and offers it in the zoom
-   menu (and on E). The phone's short row keeps the button: it has no zoom menu. */
-@container v3-photo-row (max-width: 1099px) {
-  .v3-edit-place:not([data-sheet]) [data-testid="v3-zoom-eye"] { display: none; }
 }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row [data-testid="v3-before"] { padding: 0 10px; }
 
