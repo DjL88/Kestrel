@@ -105,6 +105,36 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 }
 
+/** Keep only the newest entries. Walk one value at a time, retaining just keys and timestamps (not the thumbnails).
+ *  Count, scan and delete in a single transaction so a concurrent refresh cannot be evicted using its old timestamp.
+ */
+export function trimMeasureCache(database: IDBDatabase, maxEntries = MAX_ENTRIES): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const tx = database.transaction(STORE, 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('Measure cache trim aborted'));
+    const store = tx.objectStore(STORE);
+    const count = store.count();
+    count.onsuccess = () => {
+      const excess = count.result - maxEntries;
+      if (excess <= 0) return;
+      const order: { key: IDBValidKey; usedAt: number }[] = [];
+      const scan = store.openCursor();
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (cursor) {
+          const at = (cursor.value as { usedAt?: unknown } | null)?.usedAt;
+          order.push({ key: cursor.primaryKey, usedAt: finite(at) ? at : 0 });
+          cursor.continue();
+          return;
+        }
+        order.sort((a, b) => a.usedAt - b.usedAt);
+        for (const { key } of order.slice(0, excess)) store.delete(key);
+      };
+    };
+  });
+}
+
 export function openMeasureCache(): MeasureCache {
   let db: Promise<IDBDatabase | null> | null = null;
   const pending = new Map<string, MeasureEntry>();
@@ -126,22 +156,6 @@ export function openMeasureCache(): MeasureCache {
     return db;
   };
 
-  /** Keep at most MAX_ENTRIES: the oldest measured go. Runs now and then, after writes. */
-  const trim = async (database: IDBDatabase) => {
-    try {
-      const store = database.transaction(STORE, 'readonly').objectStore(STORE);
-      const count = await request(store.count());
-      if (count <= MAX_ENTRIES) return;
-      const keys = await request(store.getAllKeys()) as string[];
-      const values = await request(store.getAll()) as unknown[];
-      const order = keys.map((key, i) => ({ key, usedAt: finite((values[i] as { usedAt?: unknown })?.usedAt) ? (values[i] as { usedAt: number }).usedAt : 0 }))
-        .sort((x, y) => x.usedAt - y.usedAt);
-      const drop = order.slice(0, count - MAX_ENTRIES);
-      const tx = database.transaction(STORE, 'readwrite');
-      for (const { key } of drop) tx.objectStore(STORE).delete(key);
-    } catch { /* trimmed next time */ }
-  };
-
   const flush = async () => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (!pending.size) return;
@@ -155,7 +169,7 @@ export function openMeasureCache(): MeasureCache {
       await new Promise<void>((resolve) => { tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve(); });
     } catch { /* storage refused (quota): measured again next time */ }
     writesSinceTrim += batch.length;
-    if (writesSinceTrim >= 500) { writesSinceTrim = 0; void trim(database); }
+    if (writesSinceTrim >= 500) { writesSinceTrim = 0; void trimMeasureCache(database).catch(() => undefined); }
   };
 
   return {
