@@ -19,7 +19,7 @@
 import type { V3Readiness, V3StageState } from '../contract';
 import { livingSubjectFrom } from '../../core/analyseWire';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
-import { kindOfLabels } from '../../core/subjectKinds';
+import { kindOfLabels, labelsTheSubjectAllows } from '../../core/subjectKinds';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
 } from './pipelineScheduler';
@@ -192,6 +192,12 @@ export interface PipelineOptions {
   /** Bound bridge/cache checks and preview reads before inference; tests may shorten these waits. */
   preflightTimeoutMs?: number;
   pictureTimeoutMs?: number;
+  /**
+   * The longest one model run may take once it has started (default RUN_TIMEOUT_MS). Past it the photo gets the classical
+   * answer, and that model is not asked again in this session: a run that never answers would otherwise hold its photo on
+   * "Finding subject", and every photo queued behind it on the same model, for ever.
+   */
+  runTimeoutMs?: number;
   /** A photo's readiness changed. */
   onChange?: (id: string) => void;
 }
@@ -202,6 +208,16 @@ export const NOT_STARTED: V3Readiness = {
 
 const PREFLIGHT_TIMEOUT_MS = 15_000;
 const PICTURE_TIMEOUT_MS = 60_000;
+/**
+ * Longer than any run measured on a slow laptop, loading included (the largest, BioCLIP 2, loads in tens of seconds
+ * natively), and longer than the WebAssembly worker's own load and run limits together (offThreadSession.ts: 120 s + 180 s).
+ */
+const RUN_TIMEOUT_MS = 330_000;
+
+/** A model run that went past its limit (pipeline `runTimeoutMs`). */
+class ModelRunTimedOut extends Error {
+  constructor(readonly modelId: string, ms: number) { super(`The ${modelId} model did not answer within ${Math.round(ms / 1000)} s.`); this.name = 'ModelRunTimedOut'; }
+}
 
 /** A bridge or cache may never settle. Use the safe answer without losing a late-created bitmap. */
 function settleWithin<T>(work: () => Promise<T>, ms: number, fallback: T, late?: (value: T) => void): Promise<T> {
@@ -267,6 +283,9 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const cache = options.cache ?? memoryCache();
   const preflightMs = options.preflightTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
   const pictureMs = options.pictureTimeoutMs ?? PICTURE_TIMEOUT_MS;
+  const runMs = options.runTimeoutMs ?? RUN_TIMEOUT_MS;
+  /** Models that went silent past their limit in this session: the classical answer from then on (never a long wait again). */
+  const silent = new Set<string>();
   const scheduler = new PipelineScheduler<unknown>(options.plan, (task, signal) => (task as WorkTask).work(signal));
   const entries = new Map<string, Entry>();
   let focused: string | null = null;
@@ -324,7 +343,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       apply(value, fromModel);
       set(entry, stage, fromModel ? 'done' : 'classical');
     };
-    if (!run || !model) { done(classical(), false); return; }
+    if (!run || !model || silent.has(model.id)) { done(classical(), false); return; }
     // Usable first (licence gate, owner kill switch, the person's "Use" switch, installed), and only then the cache: a
     // cached answer is never shown for a model the person or the owner has switched off since it was made.
     const usable = runners.usable?.[runnerKey];
@@ -354,7 +373,19 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         signal.throwIfAborted?.();
         // The runner learns which photo this is (the cloud's per-batch consent names photos); the picture itself is shared.
         picture.photoId ??= entry.photo.id;
-        return run(picture, signal);
+        // Asked again here: a photo queued behind a run that went silent is not sent to the same model.
+        if (silent.has(model.id)) return null;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ModelRunTimedOut(model.id, runMs)), runMs); });
+        try {
+          return await Promise.race([run(picture, signal), limit]);
+        } catch (error) {
+          // A slow cloud run falls back to this device inside its runner; only a run on this device marks the model silent.
+          if (error instanceof ModelRunTimedOut && !viaCloud) silent.add(model.id);
+          throw error;
+        } finally {
+          clearTimeout(timer);
+        }
       }, viaCloud ? undefined : model.memoryMB, viaCloud ? 'cloud' : 'device') as Placed<T> | undefined;
       const where: RanIn = answer instanceof RanInCloud ? 'cloud' : 'device';
       const value = answer instanceof RanInCloud ? answer.value as T | null : answer;
@@ -403,7 +434,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       {
         const hints = { subject: entry.results.subject };
         const run = runners.labels ? (picture: PipelinePicture, signal: AbortSignal) => runners.labels!(picture, signal, hints) : null;
-        return modelStage<Label[]>(entry, 'labels', 'labels', run, () => [], (labels) => { entry.results.labels = labels; });
+        // A whole-frame label the subject finder contradicts (the river behind a boxed bird, a car nobody boxed) is unknown.
+        return modelStage<Label[]>(entry, 'labels', 'labels', run, () => [], (labels) => {
+          entry.results.labels = labelsTheSubjectAllows(labels, entry.results.subject, entry.state.subject === 'done');
+        });
       }
       case 'species': {
         const box = entry.results.subject?.box ?? null;
