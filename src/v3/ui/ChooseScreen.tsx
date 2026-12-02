@@ -28,13 +28,16 @@ import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
 import { ChoiceUndo } from './choiceUndo';
-import { BulkActions } from './BulkActions';
+import { BulkActions, type BulkAsk } from './BulkActions';
+import { copiedEdit, setCopiedEdit } from './editClipboard';
+import { applyEditsToPhotos } from './bulk';
+import { DEFAULT_EDIT_PARTS } from '../engine/editParts';
 import { CombineActions } from './CombineActions';
 import { useV3Settings } from './settings';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
-import { ChooseMenu, type ChooseMenuAction } from './ChooseMenu';
+import { ChooseMenu, commonValue, type ChooseMenuAction, type ChooseMenuSeveral } from './ChooseMenu';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
 } from './chooseGroups';
@@ -167,6 +170,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const [focusOpen, setFocusOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  /** The photo menu asked the selection bar to open one of its forms (Paste only…, Set subject…). */
+  const [bulkAsk, setBulkAsk] = useState<BulkAsk | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -362,18 +367,45 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     const id = menu?.id;
     setMenu(null);
     if (!id) return;
+    // Right-clicked on one of several ticked photos: the menu's choice is for all of them.
+    const on = checked.size > 1 && checked.has(id) ? [...checked] : [id];
     switch (action.type) {
       case 'edit': openInEdit(id); return;
       case 'large': setSelectedId(id); setLarge(true); return;
       // Only from the person's click on Keep, Set aside or Undecided in the menu; each is one Undo step.
-      case 'decision': cull.setDecision(id, action.value); break;
-      case 'rating': cull.setRating(id, action.value); break;
+      case 'decision': cull.group(() => { for (const one of on) cull.setDecision(one, action.value); }); break;
+      case 'rating': cull.group(() => { for (const one of on) cull.setRating(one, action.value); }); break;
+      case 'copyEdit': setCopiedEdit(id); tell('info', T.msgEditCopied); break;
+      case 'pasteEdit': {
+        const from = copiedEdit();
+        if (!from) break;
+        const result = applyEditsToPhotos(engine, from, on, DEFAULT_EDIT_PARTS);
+        tell(result.count ? 'done' : 'info', result.count ? say('bulkApplyDone', { count: result.count }) : T.bulkNothingChanged);
+        break;
+      }
+      case 'pasteOnly': setBulkAsk((now) => ({ form: 'edits', n: (now?.n ?? 0) + 1, from: copiedEdit() })); return;
+      case 'subject': setBulkAsk((now) => ({ form: 'subject', n: (now?.n ?? 0) + 1, from: null })); return;
+      case 'clear': clearSelection(); break;
       case 'burst': toggleBurst(); return;
       case 'select': setSelecting(true); toggleCheck(id); break;
       default: break;
     }
     focusGrid();
-  }, [menu, openInEdit, cull, toggleCheck, focusGrid, toggleBurst]);
+  }, [menu, openInEdit, cull, toggleCheck, focusGrid, toggleBurst, checked, engine, tell, clearSelection]);
+
+  /** The menu for several ticked photos: what they share, and the edit copied to paste. */
+  const several = useMemo((): ChooseMenuSeveral | null => {
+    if (!menu || checked.size < 2 || !checked.has(menu.id)) return null;
+    const photos = [...checked].map((one) => byId.get(one)).filter((p): p is V3Photo => Boolean(p));
+    const from = copiedEdit();
+    const source = from ? byId.get(from) : undefined;
+    return {
+      count: checked.size,
+      decision: commonValue(photos.map((p) => p.decision)),
+      rating: commonValue(photos.map((p) => Math.round(p.rating || 0))),
+      pasteFrom: source?.edit.recipe ? { id: source.id, name: source.name } : null,
+    };
+  }, [menu, checked, byId]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
@@ -503,7 +535,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {focusOpen && selected && <FocusCheck engine={cull} photo={selected} onClose={closeFocus} />}
       {compare && <BurstCompare engine={cull} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
       {menu && byId.get(menu.id) && (
-        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} />
+        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} several={several} />
       )}
     </div>
   );
@@ -695,7 +727,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, 'reject'); })}><Icon name="reject" /><span>{T.chSetAside}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, null); })}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
-          <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} />
+          <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} ask={bulkAsk} />
           {combinePhotos && <CombineActions engine={engine} ids={[...checked]} photos={snapshot.photos} />}
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>

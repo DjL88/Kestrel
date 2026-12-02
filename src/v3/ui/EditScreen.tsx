@@ -11,6 +11,7 @@
  * exact picture (one Undo step per release) and the view swaps to it ("Exact").
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { copiedEdit, setCopiedEdit } from './editClipboard';
 import { skyClipFromPreview, burstSharpness, type Rgba } from './checksInput';
 import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
@@ -101,7 +102,6 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [pen, setPen] = useState<PhotoPen | null>(null);
   const [proxy, setProxy] = useState<V3Proxy | null>(null);
-  const copied = useRef<string | null>(null);
   // V2's canvas craft (owner, 30 Nov): the grid cycle, Focus (panels hidden) and full screen of the photo.
   const [lines, setLines] = useState<GridMode>('off');
   const [focusMode, setFocusMode] = useState(false);
@@ -219,7 +219,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const zoomEye = () => { void zoomEyeNow(); };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
-  const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
+  const copyEdit = () => { if (id) { setCopiedEdit(id); tell('info', T.msgEditCopied); } };
   const makeCopy = () => {
     if (!id) return;
     const made = engine.makeCopy(id);
@@ -230,9 +230,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   };
   const pasteEdit = () => {
     if (!id) return;
-    if (!copied.current) { tell('info', say('msgNothingCopied', { keys: chordLabel('Mod+Shift+KeyC', isMacPlatform()) })); return; }
-    if (copied.current === id) return;
-    if (engine.copyEditTo(copied.current, [id]) > 0) tell('info', T.msgEditPasted);
+    const from = copiedEdit();
+    if (!from) { tell('info', say('msgNothingCopied', { keys: chordLabel('Mod+Shift+KeyC', isMacPlatform()) })); return; }
+    if (from === id) return;
+    if (engine.copyEditTo(from, [id]) > 0) tell('info', T.msgEditPasted);
   };
 
   useRegisterCommands({
