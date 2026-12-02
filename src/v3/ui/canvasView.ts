@@ -224,3 +224,16 @@ export function zoomForKept(kept: KeptView, geometry: { frame: Size; content: Si
   if (scale <= 1.001) return { scale: 1, pan: { x: 0, y: 0 } };
   return { scale, pan: panForNavigator(kept.fx, kept.fy, scale, geometry.frame, geometry.content, geometry.ratio) };
 }
+
+/**
+ * The compare line is a share of the viewport (owner, 2 Dec: it stays put while you zoom, and you drag it across the
+ * screen). Where it falls on the fitted picture, as a share of the picture's width (0–100, clamped): a screen point p
+ * from the frame's centre is the picture point (p - pan) / scale from the picture's centre.
+ */
+export function compareOnPicture(percent: number, frameWidth: number, contentWidth: number, scale: number, panX: number): number {
+  if (!(frameWidth > 0) || !(contentWidth > 0)) return percent;
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const fromCentre = (percent / 100 - 0.5) * frameWidth;
+  const onPicture = (fromCentre - panX) / s + contentWidth / 2;
+  return Math.max(0, Math.min(100, (onPicture / contentWidth) * 100));
+}

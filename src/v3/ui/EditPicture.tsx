@@ -19,7 +19,7 @@ import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
   clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileGeneration, tileRects,
-  tileScreenRects, tilesToAsk, truePercent, visibleRect,
+  tileScreenRects, tilesToAsk, truePercent, visibleRect, compareOnPicture,
   type Size,
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
@@ -51,7 +51,7 @@ export function EditPicture({
   photo: V3Photo;
   before: boolean;
   onBefore: (on: boolean) => void;
-  /** The compare line's position in % from the left, or null when it is off. */
+  /** The compare line's position in % of the viewport's width from the left (not the picture's), or null when it is off. */
   compare: number | null;
   onCompare: (value: number) => void;
   zoom: Zoom;
@@ -228,8 +228,8 @@ export function EditPicture({
             <div className="v3-canvas-content" style={contentStyle}>
               {!before && compare !== null && beforeUrl && (
                 <>
-                  <img className="v3-compare-before" src={beforeUrl} alt="" draggable={false} style={{ clipPath: `inset(0 ${100 - compare}% 0 0)` }} />
-                  <span className="v3-compare-rule" style={{ left: `${compare}%` }} aria-hidden="true" />
+                  <img className="v3-compare-before" src={beforeUrl} alt="" draggable={false}
+                    style={{ clipPath: `inset(0 ${100 - compareOnPicture(compare, frame.width, content.width, zoom.scale, zoom.pan.x)}% 0 0)` }} />
                 </>
               )}
               {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
@@ -263,6 +263,22 @@ export function EditPicture({
           <Navigator picture={edit.afterUrl ?? waiting} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
             onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, percentRatio) })}
             onNudge={(key, big) => { const pan = nudgePan(zoom.pan, key, big, frame); if (pan) onZoom({ scale: zoom.scale, pan: clampCanvasPan(pan, zoom.scale, frame, content, percentRatio) }); }} />
+        )}
+        {!before && compare !== null && beforeUrl && (
+          <div className="v3-compare-screen" style={{ ['--v3-compare' as string]: `${compare}%` }}>
+            <span className="v3-compare-rule" aria-hidden="true" />
+            {/* The knob is the slider's thumb: drag it across the viewport, or Left and Right (Shift for 10). Only the
+                knob takes the pointer; the rest of the photo still pans and zooms. */}
+            <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} title={T.compareLine}
+              className="v3-compare-range" data-testid="v3-compare-range"
+              onKeyDown={(event) => {
+                if (!event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+                event.preventDefault();
+                onCompare(Math.max(0, Math.min(100, compare + (event.key === 'ArrowRight' ? 10 : -10))));
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onChange={(event) => onCompare(Number(event.currentTarget.value))} />
+          </div>
         )}
       </div>
 
@@ -301,11 +317,6 @@ export function EditPicture({
         {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
         {shapes && <span className="v3-legend">{T.legendShapes}</span>}
         {live === false && draft && <span className="v3-muted">{T.liveNoGpu}</span>}
-        {/* The compare line's slider sits with the words, so the buttons beside them never move when it comes and goes. */}
-        {compare !== null && (
-          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
-            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
-        )}
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
