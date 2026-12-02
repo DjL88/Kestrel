@@ -12,7 +12,17 @@
 pub const SERVICE: &str = "app.kestrel.desktop";
 
 /// The only names the page may use. Add a name here, and in `SecretName` in `src/providers/secretStore.ts`, together.
-pub const ALLOWED: &[&str] = &["ai.byo.key", "nas.webdav.password"];
+pub const ALLOWED: &[&str] = &[
+    "ai.byo.key",
+    "nas.webdav.password",
+    // Bring your own AI: one key per provider (src/providers/byoSettings.ts).
+    "ai.byo.key.gemini",
+    "ai.byo.key.openai",
+    "ai.byo.key.anthropic",
+    "ai.byo.key.mistral",
+    "ai.byo.key.openrouter",
+    "ai.byo.key.custom",
+];
 
 /// A provider key is a few hundred characters at most; anything far larger is a mistake, not a key.
 pub const MAX_VALUE_BYTES: usize = 8 * 1024;

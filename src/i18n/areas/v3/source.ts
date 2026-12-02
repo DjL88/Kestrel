@@ -9,6 +9,7 @@
  */
 import { brightDetail } from './brightDetail';
 import { drives } from './drives';
+import { byoAi } from './byoAi';
 import { homeWords } from './homeWords';
 import { syncWords } from './syncWords';
 import { plans } from './plans';
@@ -484,6 +485,7 @@ export const source = {
   ...combine,
   ...plans,
   ...drives,
+  ...byoAi,
   // The home screen's Carry on card, Your subjects and Places (owner's board, 1 Dec 2026).
   ...homeWords,
   ...syncWords,

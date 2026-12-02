@@ -75,7 +75,9 @@ export function applyTargets(edit: PhotoEdit, targets: RecipeProposal): PhotoEdi
 }
 
 export function errorWords(error: unknown): string {
-  return t.errors[error instanceof AiReviewError ? error.reason : 'other'];
+  const reason = error instanceof AiReviewError ? error.reason : 'other';
+  // V2 has no words of its own for an account with no credit left (V3's providers move on to the next): said as other.
+  return t.errors[reason === 'credit' ? 'other' : reason];
 }
 
 /** The view the Assist panel shows: whether a provider is set up and agreed to, and the answer for this photo. */

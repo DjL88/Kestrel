@@ -17,6 +17,7 @@ import { AI_REVIEW_SCHEMA, parseAiReview, type AiReview } from '../core/aiReview
 import { offeredProviderKinds } from '../core/onlineHelperAccess';
 import { isDesktopApp } from './desktopShell';
 import { parseControlPlaneUrl } from '../core/licenceOnline';
+import { modelListRequest, parseModelList, PROVIDER_FACTS, type ByoProvider, type LiveModel } from '../core/byoAi';
 
 /**
  * The desktop app's own HTTP client has no cross-origin limits, so a model on this computer (Ollama, LM Studio) answers
@@ -66,7 +67,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 export const AI_REQUEST_TIMEOUT_MS = 45_000;
 
 export class AiReviewError extends Error {
-  constructor(readonly reason: 'setup' | 'key' | 'offline' | 'timeout' | 'refused' | 'unreadable' | 'notInvited' | 'signIn' | 'switchedOff' | 'other', message = '') {
+  constructor(readonly reason: 'setup' | 'key' | 'credit' | 'offline' | 'timeout' | 'refused' | 'unreadable' | 'notInvited' | 'signIn' | 'switchedOff' | 'other', message = '') {
     super(message);
     this.name = 'AiReviewError';
   }
@@ -145,6 +146,18 @@ export function buildAiRequest(settings: AiProviderSettings, prompt: string, jpe
   throw new AiReviewError('setup', 'Claude uses the Anthropic SDK, not a hand-built request.');
 }
 
+/**
+ * True when a provider says the account has no credit or quota left (so the person's next provider may be asked): HTTP 402
+ * (Anthropic's billing_error, OpenRouter, Mistral), OpenAI's 429 `insufficient_quota`, or Gemini's 429 RESOURCE_EXHAUSTED.
+ * A plain rate limit (429 without those) is not: the same provider answers again in a moment.
+ */
+export function noCreditLeft(status: number, body: unknown): boolean {
+  if (status === 402) return true;
+  if (status !== 429) return false;
+  const error = (body as { error?: { code?: unknown; status?: unknown; type?: unknown } } | null)?.error;
+  return error?.code === 'insufficient_quota' || error?.type === 'insufficient_quota' || error?.status === 'RESOURCE_EXHAUSTED';
+}
+
 /** The answer text from a Gemini or OpenAI-compatible reply, or null. */
 export function readAiAnswer(kind: AiProviderKind, body: unknown): string | null {
   const record = body as Record<string, unknown> | null;
@@ -179,18 +192,24 @@ async function send(url: string, init: RequestInit, signal?: AbortSignal, fetche
   }
 }
 
-/** Claude, through Anthropic's own SDK (loaded only when chosen), with structured output and refusal fallback. */
+/** Claude models that take the server-side refusal fallback (the Claude API reference, Nov 2026). */
+export const claudeTakesFallback = (model: string): boolean => /^claude-(fable-5-[12]|opus-5(-5)?|sonnet-5-5)$/.test(model);
+/** `output_config.effort` is refused by Haiku 4.5, Sonnet 4.5 and older Claude models. */
+export const claudeTakesEffort = (model: string): boolean => !/^claude-(haiku-4|sonnet-4-5|opus-4-[01]|3)/.test(model);
+
+/** Claude, through Anthropic's own SDK (loaded only when chosen), with structured output and refusal fallback where the model takes it. */
 async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase64: string, signal: AbortSignal | undefined, fetcher: typeof fetch): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   // The person's own key, used from their own device: there is no InFlight server in between.
   const client = new Anthropic({ apiKey: settings.key.trim(), dangerouslyAllowBrowser: true, timeout: AI_REQUEST_TIMEOUT_MS, maxRetries: 1, fetch: fetcher });
+  const model = settings.model.trim() || DEFAULT_AI_MODEL.anthropic;
   try {
     const response = await client.beta.messages.create({
-      model: settings.model.trim() || DEFAULT_AI_MODEL.anthropic,
+      model,
       max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: AI_REVIEW_SCHEMA as unknown as Record<string, unknown> } },
+      // Only the models that accept them: Haiku has no server-side fallback, and older models refuse `effort`.
+      ...(claudeTakesFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      output_config: { ...(claudeTakesEffort(model) ? { effort: 'low' as const } : {}), format: { type: 'json_schema', schema: AI_REVIEW_SCHEMA as unknown as Record<string, unknown> } },
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
         { type: 'text', text: prompt },
@@ -203,6 +222,8 @@ async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase6
   } catch (error) {
     if (error instanceof AiReviewError || signal?.aborted) throw error;
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) throw new AiReviewError('key');
+    // 402 billing_error: the account has no credit left.
+    if (error instanceof Anthropic.APIError && error.status === 402) throw new AiReviewError('credit');
     if (error instanceof Anthropic.APIConnectionTimeoutError) throw new AiReviewError('timeout');
     if (error instanceof Anthropic.APIConnectionError) throw new AiReviewError(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'other');
     throw new AiReviewError('other', error instanceof Anthropic.APIError ? error.message : '');
@@ -231,6 +252,7 @@ export async function askForReview(settings: AiProviderSettings, consentVersion:
     const { url, init } = buildAiRequest(resolved, prompt, jpegBase64);
     const { status, body } = await send(url, init, signal, fetcher);
     if (status === 401 || status === 403) throw new AiReviewError('key');
+    if (noCreditLeft(status, body)) throw new AiReviewError('credit');
     if (status < 200 || status >= 300) throw new AiReviewError('other', `The provider answered with status ${status}.`);
     text = readAiAnswer(settings.kind, body);
   }
@@ -313,4 +335,20 @@ export async function testAiConnection(settings: AiProviderSettings, signal?: Ab
   const { status } = await send(request.url, { method: 'GET', headers: request.headers }, signal, fetcher);
   if (status === 401 || status === 403) throw new AiReviewError('key');
   if (status < 200 || status >= 300) throw new AiReviewError('other', `The provider answered with status ${status}.`);
+}
+
+/**
+ * The provider's own list of models, read with the person's key. Sends no photo, so it needs no preview agreement.
+ * Throws an AiReviewError in plain categories when it can't (no key, key refused, no credit, offline).
+ */
+export async function listAiModels(provider: ByoProvider, key: string, baseUrl?: string, signal?: AbortSignal, given?: typeof fetch): Promise<LiveModel[]> {
+  if (PROVIDER_FACTS[provider].keyNeeded && !key.trim()) throw new AiReviewError('setup');
+  const address = provider === 'custom' ? normalisedOpenAiBaseUrl(baseUrl ?? '') : undefined;
+  const { url, headers } = modelListRequest(provider, key, address);
+  const fetcher = given ?? await defaultFetch();
+  const { status, body } = await send(url, { method: 'GET', headers }, signal, fetcher);
+  if (status === 401 || status === 403) throw new AiReviewError('key');
+  if (noCreditLeft(status, body)) throw new AiReviewError('credit');
+  if (status < 200 || status >= 300) throw new AiReviewError('other', `The provider answered with status ${status}.`);
+  return parseModelList(provider, body);
 }
