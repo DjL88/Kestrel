@@ -15,6 +15,8 @@ export const settingsTabs = {
   settingsTabAccountNote: "Sign in, what you share, About",
   settingsTabAppearanceNote: "Theme, text size, calm motion, language",
   settingsTabAutoCorrectNote: "Camera and lens names",
+  settingsTabFiles: "Files",
+  settingsTabFilesNote: "Where originals and finished edits go",
   settingsTabShortcutsNote: "Keys, and keys on buttons",
   settingsTabPeripheralsNote: "Gestures and devices",
   settingsTabOwnNote: "Your own AI and models",

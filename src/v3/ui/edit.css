@@ -513,3 +513,8 @@
 .v3-histogram-switch { padding: 0 0 8px; }
 /* The After | Before pair says which is shown, so the separate "After" word beside the status is for screen readers only. */
 .v3-photo-row .v3-view-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Never cut a word (owner's test on a 1366-class laptop): the View panel takes the width its words need, up to the
+   window; its list box shows its longest choice in full. */
+.v3-view-panel { width: max-content; max-width: min(380px, calc(100vw - 32px)); }
+.v3-view-select select { flex: 1 1 auto; min-width: max-content; }
