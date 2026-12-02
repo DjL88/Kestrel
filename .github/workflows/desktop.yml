@@ -3,7 +3,12 @@ name: Desktop app
 # Three operating systems, so this is the most expensive workflow (macOS runners bill at 10x on a private repository).
 # PRs build it only when the native shell changes; web code in src/ is covered by ci.yml's build and browser specs.
 # Run it by hand (workflow_dispatch) for a full desktop build of any branch.
+# Nightly (owner, 2 Dec 2026): an unsigned, optimised build of main on all three systems, kept as a workflow artifact for
+# 7 days. It is BUILD ONLY: no tag, no release, no updater files (createUpdaterArtifacts is false), nothing published.
+# Releases stay in release.yml, from a tag, as a draft (docs/RELEASE-FLOW.md).
 on:
+  schedule:
+    - cron: '30 2 * * *'
   pull_request:
     paths: ['src-tauri/**', 'crates/**', 'Cargo.lock', '.github/workflows/desktop.yml', '.github/workflows/release.yml', 'scripts/macos/**']
   workflow_dispatch:
@@ -134,14 +139,14 @@ jobs:
         shell: bash
         run: node scripts/desktop-packs.mjs --github-env
       - name: Build the desktop app (unsigned, debug)
-        if: ${{ !inputs.release }}
+        if: ${{ !inputs.release && github.event_name != 'schedule' }}
         run: npx tauri build --debug --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Build the desktop app (unsigned, optimised release)
-        if: ${{ inputs.release }}
+        if: ${{ inputs.release || github.event_name == 'schedule' }}
         run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - uses: actions/upload-artifact@v4
         with:
-          name: kestrel-desktop-${{ matrix.os }}
+          name: ${{ github.event_name == 'schedule' && 'inflight-nightly' || 'kestrel-desktop' }}-${{ matrix.os }}
           path: |
             src-tauri/target/debug/bundle/**
             src-tauri/target/release/bundle/**
