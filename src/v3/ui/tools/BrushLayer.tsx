@@ -7,12 +7,18 @@
  * - the eraser end or barrel button of a pen erases.
  * Each finished stroke, drag or tap is handed back once (one Undo step for the caller).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { pressureFromFeel } from '../adjustLogic';
 import type { PhotoPen, PhotoPenPoint } from '../editTabSlots';
 import { contentScreenWidth } from './CanvasLayer';
 
 export type PlaceMode = 'brush' | 'gradient' | 'oval' | 'tap';
+
+interface MaskPenTarget {
+  /** Stable while working on this framed photo and mask; not the identity of a freshly rendered callback. */
+  key: string;
+  complete: (result: PenResult) => void;
+}
 
 export interface StrokePoint { x: number; y: number; pressure: number }
 
@@ -30,11 +36,18 @@ export interface PenResult {
  * photo's width. Returns the stroke being drawn, for the live outline.
  */
 export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMode | null, sizePct: number, erase: boolean,
-  onDone: (result: PenResult) => void): { points: { x: number; y: number }[]; erase: boolean } | null {
+  target: MaskPenTarget): { points: { x: number; y: number }[]; erase: boolean } | null {
   const [live, setLive] = useState<{ points: { x: number; y: number }[]; erase: boolean } | null>(null);
   const points = useRef<StrokePoint[]>([]);
-  const state = useRef({ sizePct, erase, onDone, mode, pen: false, erasing: false, startedAt: 0 });
-  state.current = { ...state.current, sizePct, erase, onDone, mode };
+  const owner = useRef<{ key: string; mode: PlaceMode } | null>(null);
+  const state = useRef({ sizePct, erase, target, mode, pen: false, erasing: false, startedAt: 0 });
+  state.current = { ...state.current, sizePct, erase, target, mode };
+  useLayoutEffect(() => {
+    owner.current = null;
+    points.current = [];
+    setLive(null);
+  }, [target.key, mode]);
+  const ownsStroke = () => owner.current?.key === state.current.target.key && owner.current.mode === state.current.mode;
   useEffect(() => {
     if (!mode) { setPen(null); return undefined; }
     const setSize = () => ({ size: Math.max(4, (state.current.sizePct / 100) * contentScreenWidth()), flow: 1 });
@@ -43,6 +56,9 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
       brush: setSize,
       mousePaints: true,
       onStrokeStart: (p) => {
+        const { target, mode } = state.current;
+        if (!mode) return;
+        owner.current = { key: target.key, mode };
         points.current = [point(p)];
         state.current.pen = p.kind === 'pen';
         state.current.startedAt = Date.now();
@@ -50,7 +66,7 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
         setLive({ points: points.current.map(({ x, y }) => ({ x, y })), erase: state.current.erasing });
       },
       onStrokeMove: (p) => {
-        if (!points.current.length) return;
+        if (!ownsStroke() || !points.current.length) return;
         const next = point(p);
         const last = points.current[points.current.length - 1];
         if (Math.hypot(next.x - last.x, next.y - last.y) < 0.002) return;
@@ -59,12 +75,14 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
         setLive({ points: points.current.map(({ x, y }) => ({ x, y })), erase: state.current.erasing });
       },
       onStrokeEnd: (p) => {
-        if (p && points.current.length) points.current.push(point(p));
+        const complete = ownsStroke() ? owner.current : null;
+        owner.current = null;
+        if (p && complete && points.current.length) points.current.push(point(p));
         const done = points.current;
         points.current = [];
         setLive(null);
-        if (!p || !done.length || !state.current.mode) return;
-        state.current.onDone({ mode: state.current.mode, points: done, erase: state.current.erasing, isPen: state.current.pen, heldMs: Date.now() - state.current.startedAt });
+        if (!p || !complete || !done.length) return;
+        state.current.target.complete({ mode: complete.mode, points: done, erase: state.current.erasing, isPen: state.current.pen, heldMs: Date.now() - state.current.startedAt });
       },
     });
     return () => setPen(null);

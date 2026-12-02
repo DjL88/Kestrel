@@ -232,7 +232,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     select(newId);
   };
 
-  const onPen = (result: PenResult) => {
+  const onPen = { key: JSON.stringify([id, selected?.id ?? null, fk]), complete: completeMaskStroke };
+  function completeMaskStroke(result: PenResult) {
     const [first] = result.points;
     const last = result.points[result.points.length - 1];
     if (result.mode === 'tap') {
@@ -250,7 +251,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
       const strokes = strokesFromPoints(result.points, brushSize / 200, result.erase, Boolean(selected.invert), result.isPen);
       if (strokes.length) change(addStrokes(masks, selected.id, strokes), T.histMaskPainted);
     }
-  };
+  }
   // Tap an area from the keyboard: arrows move the tap point, Enter adds there, Shift+Enter takes away. Taken before
   // Edit's own arrow keys (photo to photo) only while Tap an area is on and the focus is not in a field.
   const tapPointRef = useRef(tapPoint);
