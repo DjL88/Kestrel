@@ -106,6 +106,12 @@ test('real animal eyes pack: Zoom to eye lands on a mammal\'s eye, a bird goes t
       if (i > 0) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.()); await page.keyboard.press('ArrowRight'); }
       await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', /exact|draft|preview/, { timeout: 120_000 });
       const before = aims.length;
+      // The eyes pack looks shortly after a photo opens (owner, 2 Dec 2026: the Zoom item names what is known before a
+      // press, and a press never asks the pack). Let it look first; a bird, or no subject to look in, is never asked.
+      const open = (await page.getByTestId('v3-edit-image').getAttribute('alt')) ?? '';
+      await expect.poll(() => page.evaluate((n) => performance.getEntriesByName('v3-eye-model')
+        .some((m) => ((m as PerformanceMeasure).detail as { photo?: string } | null)?.photo === n), open), { timeout: 60_000 })
+        .toBe(true).catch(() => undefined);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
       await page.keyboard.press('e');
       await expect.poll(async () => (await page.evaluate(() => performance.getEntriesByName('v3:zoom-eye').length)), { timeout: 60_000 }).toBe(before + 1);

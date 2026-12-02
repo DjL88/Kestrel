@@ -14,4 +14,9 @@ export const eyeModel = {
   zoomOnFocus: "100%, centred on the camera's focus area.",
   zoomOnMiddle: "100%, centred on the middle of the picture.",
   zoomOnCropMiddle: "100%, centred on the middle of the crop.",
+  zoomOnSubject: "100%, centred on the subject.",
+  // What the Zoom button says it will do for this photo (owner, 2 Dec 2026): "Zoom to eye" only once an eye is known.
+  zoomToFocus: "Zoom to focus",
+  zoomToSubject: "Zoom to subject",
+  zoomToCentre: "Zoom to centre",
 };

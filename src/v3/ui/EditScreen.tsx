@@ -16,7 +16,7 @@ import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
-import { cropMiddle, eyeModelAsk, eyeZoomAim, type EyeZoomPlace, type EyeZoomWhy } from '../engine/eyeZoomChain';
+import { cropMiddle, eyeModelAsk, eyeZoomAim, zoomSubjectBox, zoomTargetOf, type EyeZoomPlace, type EyeZoomWhy, type ModelEyeAnswer, type ZoomTarget } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
 import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -196,21 +196,37 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     zoomToPoint(1, fx, fy, g, id);
   };
-  // Zoom to eye (E), owner 1 Dec 2026: 100% on a confident eye from the animal eyes pack inside the subject's own box or
-  // outline; else the camera's focus area; else the middle of the crop or picture. A bird goes straight to the focus
-  // area (the pack has no birds). The words say where it went and why. It only moves the view: never "the eye is sharp".
-  const eyePress = useRef(0);
+  // Zoom (E), owner 1 Dec 2026, order of 2 Dec: 100% on a confident eye from the animal eyes pack inside the subject's
+  // own box or outline; else the camera's focus area; else a sure subject; else the middle of the crop or picture. The
+  // button names what a press will do before it is pressed ("Zoom to eye" only once an eye is known), so the eyes pack
+  // looks once per photo shortly after it opens here, at low priority; the press uses that answer and never asks again.
+  // A bird never goes to the pack (it has no birds). The words say where it went and why. Never "the eye is sharp".
+  const [eyeLook, setEyeLook] = useState<{ id: string; answer: ModelEyeAnswer } | null>(null);
+  const lookPixels = current?.edit.pixels ?? null;
+  const lookAspect = lookPixels && lookPixels.width > 0 && lookPixels.height > 0 ? lookPixels.width / lookPixels.height : 1.5;
+  const lookAsk = useMemo(() => (current ? eyeModelAsk(current.edit.auto, current.found ?? null, current.exif.focusBox, lookAspect) : null),
+    [current?.id, current?.edit.auto, current?.found, current?.exif.focusBox, lookAspect]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lookUrl = current ? current.edit.beforeUrl ?? current.edit.afterUrl : null;
+  useEffect(() => {
+    const photo = current;
+    if (!photo || !lookAsk || !('region' in lookAsk) || !lookUrl) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void modelEye(photo, lookUrl, lookAsk.region).then((answer) => { if (live) setEyeLook({ id: photo.id, answer }); });
+    }, EYE_LOOK_DELAY_MS);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [current?.id, lookAsk, lookUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eyeAnswer = current && eyeLook?.id === current.id ? eyeLook.answer : null;
+  const sureSubjectBox = current ? zoomSubjectBox(current.edit.auto, current.found ?? null) : null;
+  const zoomTarget: ZoomTarget = current && lookAsk ? zoomTargetOf(eyeZoomAim(lookAsk, eyeAnswer, current.exif.focusBox, null, sureSubjectBox)) : 'centre';
+  const zoomWord = T[ZOOM_WORD[zoomTarget]];
   const zoomEyeNow = async () => {
     const photo = current;
-    if (!geometry.current || !photo) return;
-    const press = ++eyePress.current;
-    const { width, height } = geometry.current.pixels;
-    const ask = eyeModelAsk(photo.edit.auto, photo.found ?? null, photo.exif.focusBox, width / height);
-    const model = 'region' in ask ? await modelEye(photo, photo.edit.beforeUrl ?? photo.edit.afterUrl, ask.region) : null;
     const g = geometry.current;
-    // Another press, or another photo, since: this answer is no longer wanted.
-    if (press !== eyePress.current || !g || currentIdRef.current !== photo.id) return;
-    const aim = eyeZoomAim(ask, model, photo.exif.focusBox, cropMiddle(photo.edit.framing, width, height));
+    if (!g || !photo || !lookAsk) return;
+    const { width, height } = g.pixels;
+    // Exactly what the label said: the same known answer, never a new look on the press.
+    const aim = eyeZoomAim(lookAsk, eyeAnswer, photo.exif.focusBox, cropMiddle(photo.edit.framing, width, height), sureSubjectBox);
     zoomToPoint(1, aim.x, aim.y, g, photo.id);
     tell('info', aim.why ? `${T[EYE_WHY[aim.why]]} ${T[EYE_PLACE[aim.on]]}` : T[EYE_PLACE[aim.on]]);
     // Where it went and why, for the timing proof (tests/v3-eye-model-real.spec.ts): the file name and the point only.
@@ -377,7 +393,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const photoMenu: ContextMenuItem[] = [
     { id: 'before', label: before ? T.after : T.before, icon: 'eye', keys: '\\', onPick: () => setBefore(!before) },
     { id: 'zoom100', label: T.ctxZoom100, icon: 'zoomIn', keys: '1', onPick: () => zoomPercent(1) },
-    { id: 'zoomEye', label: T.zoomEye, icon: 'eye', keys: 'E', onPick: zoomEye },
+    { id: 'zoomEye', label: zoomWord, icon: zoomTarget === 'eye' ? 'eye' : 'zoomIn', keys: 'E', onPick: zoomEye },
     { id: 'fullScreen', label: fullScreen ? T.fullScreenExit : T.fullScreen, icon: fullScreen ? 'collapse' : 'expand', keys: 'F', onPick: toggleFullScreen },
     { id: 'copyEdit', label: T.ctxCopyEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyC', macKeys), lineBefore: true, onPick: copyEdit },
     { id: 'pasteEdit', label: T.ctxPasteEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyV', macKeys), onPick: pasteEdit },
@@ -435,7 +451,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} zoomWord={zoomWord} zoomTarget={zoomTarget} />
                 </>
               )} />
           </div>
@@ -454,7 +470,11 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 }
 
 /** What Zoom to eye says (eyeZoomChain.ts `eyeZoomAim`): where the view went, and why it is not an eye. */
-const EYE_PLACE = { eye: 'zoomModelEye', focus: 'zoomOnFocus', middle: 'zoomOnMiddle', cropMiddle: 'zoomOnCropMiddle' } as const satisfies Record<EyeZoomPlace, string>;
+const EYE_PLACE = { eye: 'zoomModelEye', focus: 'zoomOnFocus', subject: 'zoomOnSubject', middle: 'zoomOnMiddle', cropMiddle: 'zoomOnCropMiddle' } as const satisfies Record<EyeZoomPlace, string>;
+/** What the Zoom button says it will do for this photo (owner, 2 Dec 2026): eye, focus, subject or centre. */
+const ZOOM_WORD = { eye: 'zoomEye', focus: 'zoomToFocus', subject: 'zoomToSubject', centre: 'zoomToCentre' } as const satisfies Record<ZoomTarget, string>;
+/** How long after a photo opens in Edit the eyes pack looks (low priority: the picture and the sliders come first). */
+const EYE_LOOK_DELAY_MS = 800;
 const EYE_WHY = { noEye: 'zoomWhyNoEye', bird: 'zoomWhyBird', notMammal: 'zoomWhyNotMammal', noPack: 'zoomWhyNoPack', noSubject: 'zoomWhyNoSubject' } as const satisfies Record<EyeZoomWhy, string>;
 
 /** The histogram is open at rest on a computer (any height); phones and tablets start folded. */
