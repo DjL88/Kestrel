@@ -71,7 +71,6 @@
 .v3-exact-layer.is-showing { opacity: 1; }
 .v3-live-preview.is-showing { opacity: 1; }
 .v3-detail-screen { position: absolute; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
-.v3-compare-rule { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .v3-check-overlay { overflow: visible; }
 .v3-mark-line { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
 .v3-mark-line.is-strong { stroke-width: 2.5; }
@@ -103,7 +102,6 @@
 .v3-legend { font-style: italic; }
 .v3-picture-tools, .v3-canvas-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .v3-picture-tools .v3-button, .v3-canvas-bar .v3-button { min-height: var(--v3-target, 44px); padding-left: 10px; padding-right: 10px; }
-.v3-compare-range { flex: 1; min-width: 140px; max-width: 320px; }
 .v3-picture-tools .v3-zoom { display: flex; align-items: center; gap: 4px; }
 .v3-picture-tools .v3-zoom-level { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 .v3-picture-tools .v3-button[aria-pressed="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
@@ -341,7 +339,6 @@
 .v3-zoom-menu button:hover, .v3-edit-menu button:hover:not(:disabled) { background: var(--bg-surface-hover); }
 .v3-zoom-menu button[aria-checked="true"] { font-weight: 800; }
 .v3-photo-row .v3-select select { max-width: 8em; }
-.v3-photo-row .v3-compare-range { flex: none; width: 140px; min-width: 0; }
 /* A narrow row shows the zoom, Focus and Full screen buttons as icons (their words stay in their names and tooltips). */
 @container v3-photo-row (max-width: 1099px) {
   :is([data-testid="v3-zoom-out"], [data-testid="v3-zoom-in"], [data-testid="v3-zoom-fit"], [data-testid="v3-focus-mode"], [data-testid="v3-full-screen"]) .v3-steady {
@@ -527,3 +524,35 @@
   background: var(--bg-surface-raised); box-shadow: inset 0 0 0 1px var(--border-default);
 }
 @media (forced-colors: active) { .v3-edit-tabs [role="tab"][aria-selected="true"] { outline: 2px solid CanvasText; outline-offset: -2px; } }
+
+/* Compare (owner, 2 Dec): a line across the viewport with a round knob at its middle, the same size at every zoom; drag
+   the knob anywhere across the screen. The slider spans the frame plus half a knob each side, so the knob's centre is
+   exactly on the line at 0% and 100%. Only the knob takes the pointer: the photo around it still pans. */
+.v3-compare-screen { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; --v3-knob: 36px; }
+.v3-compare-rule {
+  position: absolute; top: 0; bottom: 0; left: var(--v3-compare); width: 2px; margin-left: -1px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); pointer-events: none;
+}
+.v3-compare-range {
+  position: absolute; top: 50%; left: calc(var(--v3-knob) / -2); width: calc(100% + var(--v3-knob)); height: var(--v3-knob);
+  margin: calc(var(--v3-knob) / -2) 0 0; padding: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none;
+}
+.v3-compare-range::-webkit-slider-runnable-track { height: var(--v3-knob); background: transparent; border: 0; }
+.v3-compare-range::-moz-range-track { height: var(--v3-knob); background: transparent; border: 0; }
+.v3-compare-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: ew-resize; width: var(--v3-knob); height: var(--v3-knob);
+  border-radius: 50%; border: 2px solid #fff; background: rgba(20, 21, 25, 0.78) center / 20px 20px no-repeat
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 7-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.v3-compare-range::-moz-range-thumb {
+  pointer-events: auto; cursor: ew-resize; width: var(--v3-knob); height: var(--v3-knob); box-sizing: border-box;
+  border-radius: 50%; border: 2px solid #fff; background: rgba(20, 21, 25, 0.78) center / 20px 20px no-repeat
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 7-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E");
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.v3-compare-range:focus-visible { outline: none; }
+.v3-compare-range:focus-visible::-webkit-slider-thumb { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.v3-compare-range:focus-visible::-moz-range-thumb { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.v3-shell:is([data-layout="phone"], [data-input="touch"]) .v3-compare-screen { --v3-knob: 44px; }
+@media (forced-colors: active) { .v3-compare-rule { background: CanvasText; } }
