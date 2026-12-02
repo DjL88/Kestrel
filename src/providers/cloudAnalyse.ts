@@ -16,6 +16,8 @@ import { createAboutCache, createLedger, hybridLedger, runHybrid, StageError, ty
 import { fetchServiceAbout } from './processingRunner';
 import { cloudStageSwitches, readMeasuredUplink, readProcessingSettings, readProcessingToken } from './processingSettings';
 import { stageConsents, type StageConsents } from './stageConsent';
+import { runTicketSource, type RunTicketSource } from './runTickets';
+import { RUN_TICKET_HEADER } from '../core/runTicket';
 
 /** A picture to send: its size and its pixels (encoded once per picture, shared by every stage). */
 export interface SendablePicture { width: number; height: number; source: CanvasImageSource; /** The photo, for its per-batch consent. */ photoId?: string }
@@ -60,6 +62,12 @@ export interface CloudAnalyseDeps {
   onScreen?: (photoId: string) => boolean;
   /** How long a photo waits for the person's answer before it runs here (default ANSWER_WAIT_MS). */
   answerWaitMs?: number;
+  /**
+   * Cloud runs (src/providers/runTickets.ts): with a source and a service that takes tickets, each photo goes with a
+   * ticket instead of the shared token; no runs left: the photo is done here ("no cloud runs left" in Jobs).
+   * Default: this window's source, set only while the plans switch is on and someone is signed in.
+   */
+  tickets?: () => RunTicketSource | null;
 }
 
 export interface CloudPlaced<T> { value: T | null; place: 'cloud' | 'device' }
@@ -104,6 +112,19 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
   const about = deps.about ?? createAboutCache(() => settingsOf().endpoint, (at) => fetchServiceAbout(at));
   const fetcher = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const encode = deps.encode ?? jpegOf;
+  const ticketsOf = deps.tickets ?? runTicketSource;
+  /** A name for each photo's preview, so its model calls take one place on a ticket. */
+  const photoNames = new WeakMap<object, string>();
+  let named = 0;
+  const photoName = (picture: SendablePicture) => {
+    if (picture.photoId) return picture.photoId;
+    const key = picture.source as object;
+    let name = photoNames.get(key);
+    if (!name) { name = `preview-${(named += 1)}`; photoNames.set(key, name); }
+    return name;
+  };
+  /** The ticket source to pay with, when the service takes tickets; null: the shared token, as before. */
+  const payingWith = () => (about.get()?.tickets ? ticketsOf() : null);
   /** Per photo (its preview), where its routed model calls ran, until `photoDone`. */
   const photos = new WeakMap<object, { cloud: number; device: number; fellBack: FallbackReason | null }>();
   /** ms per megapixel of preview, per model, measured on this device and on the service (its own run time, not loads or queues). */
@@ -158,6 +179,8 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
   return {
     lanes() {
       const service = about.get();
+      // No runs left for a while: nothing goes wide to the cloud (each photo is done here).
+      if (service?.tickets && ticketsOf()?.blocked('analyse')) return 0;
       return service ? serviceLanes(service) : 0;
     },
     recordDevice(task, ms, megapixels) {
@@ -199,19 +222,25 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
         cloud: async (limit) => {
           const endpoint = settingsOf().endpoint;
           if (!endpoint) throw new StageError('No cloud processing service is set in Settings.', null, false);
+          // Paid with cloud runs when the service takes tickets: a ticket instead of the token, or no runs and done here.
+          const tickets = payingWith();
+          const ticket = tickets ? await tickets.ticketFor('analyse', photoName(picture), Math.max(1, (deps.batch?.() ?? []).length)) : null;
+          if (tickets && !ticket) throw new StageError('No cloud runs left.', 402, false);
           const bytes = await encode(picture);
-          const token = (deps.token ?? readProcessingToken)();
+          const token = ticket ? null : (deps.token ?? readProcessingToken)();
           let response: Response;
           try {
             response = await fetcher(`${endpoint.replace(/\/+$/, '')}${ANALYSE_PATH}`, {
               method: 'POST', signal: limit, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
               body: encodeAnalyseRequest({ ...extra, tasks: [task], image: { format: 'jpeg', width: picture.width, height: picture.height } }, bytes) as BodyInit,
-              headers: { 'content-type': 'application/octet-stream', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+              headers: { 'content-type': 'application/octet-stream', ...(ticket ? { [RUN_TICKET_HEADER]: ticket } : token ? { authorization: `Bearer ${token}` } : {}) },
             });
           } catch (error) {
             if (isAbort(error)) throw error;
             throw new StageError('Could not reach the service.', null, false);
           }
+          // The ticket is used up there (another device, a restart): the next photo gets a new one.
+          if (ticket && response.status === 402) tickets!.spent('analyse', ticket);
           if (!response.ok) throw new StageError('The service did not analyse this preview.', response.status, true);
           const answer = await response.json() as AnalyseAnswer;
           const fact = answer?.models?.[task];

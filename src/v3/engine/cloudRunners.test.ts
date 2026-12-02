@@ -13,6 +13,8 @@ import { foundFrom } from './found';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { createLedger } from '../../providers/hybridPipeline';
 import { createStageConsents } from '../../providers/stageConsent';
+import type { RunTicketSource } from '../../providers/runTickets';
+import { RUN_TICKET_HEADER } from '../../core/runTicket';
 import type { AnalyseAnswer, AnalyseTask } from '../../core/analyseWire';
 import type { ProcessingServiceAbout, PipelineStage } from '../../core/processingTarget';
 import type { PoolPlan } from './pipelineScheduler';
@@ -43,7 +45,7 @@ const service: ProcessingServiceAbout = {
 };
 const allStages = (analyse: boolean): Record<PipelineStage, boolean> => ({ measure: false, cull: false, 'develop-half': false, 'develop-full': true, export: true, analyse });
 
-interface World { onScreen?: string; waitMs?: number; consented: boolean; switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
+interface World { tickets?: RunTicketSource | null; lastHeaders?: Headers; onScreen?: string; waitMs?: number; consented: boolean; switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
 
 function setup(world: Partial<World> = {}) {
   const w: World = { consented: true, switch: true, online: true, service, reply: async () => Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })), posts: 0, failures: [], ...world };
@@ -63,10 +65,12 @@ function setup(world: Partial<World> = {}) {
     about: { get: () => w.service, refresh: () => {} },
     fetch: (async (_url: string, init?: RequestInit) => {
       w.posts += 1;
-      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer tok');
+      w.lastHeaders = new Headers(init?.headers);
+      if (!w.lastHeaders.get(RUN_TICKET_HEADER)) assert.equal(w.lastHeaders.get('authorization'), 'Bearer tok');
       return w.reply();
     }) as unknown as typeof fetch,
     encode: async () => new Uint8Array(20_000),
+    tickets: () => w.tickets ?? null,
     ledger,
   });
   return { w, ledger, cloud, consents };
@@ -283,4 +287,42 @@ test('cloud lanes: many photos falling back from the cloud at once still run thi
   assert.equal(answers.filter((a) => Array.isArray(a)).length, 6, 'every photo answered on this device');
   assert.equal(most, 1, 'never two at once on this device\'s one session');
   PACK_PROVIDERS.labels = async () => deviceLabels;
+});
+
+test('cloud runs: with a service that takes tickets, each photo goes with a ticket and never the shared token', async () => {
+  const asked: string[] = [];
+  const tickets: RunTicketSource = { ticketFor: async (stage, photo) => { asked.push(`${stage}:${photo}`); return 'T-1'; }, spent: () => {}, blocked: () => false, settleAll: async () => {} };
+  const { w, cloud, ledger } = setup({ service: { ...service, tickets: true }, tickets });
+  const out = await runnersWith(cloud).labels!(picture, signal);
+  assert.ok(out instanceof RanInCloud);
+  assert.equal(w.lastHeaders?.get(RUN_TICKET_HEADER), 'T-1');
+  assert.equal(w.lastHeaders?.get('authorization'), null, 'the ticket pays: no shared token');
+  assert.deepEqual(asked, ['analyse:p1']);
+  runnersWith(cloud).modelsDone!(picture);
+  assert.equal(ledger.tally('analyse').cloud, 1);
+});
+
+test('cloud runs: none left, the photo is done here and Jobs says "no cloud runs left"; the service is not marked down', async () => {
+  const tickets: RunTicketSource = { ticketFor: async () => null, spent: () => {}, blocked: () => true, settleAll: async () => {} };
+  const { w, cloud, ledger } = setup({ service: { ...service, tickets: true }, tickets });
+  deviceCalls = 0;
+  const runners = runnersWith(cloud);
+  const out = await runners.labels!(picture, signal);
+  assert.ok(Array.isArray(out), 'answered on this device');
+  assert.equal(deviceCalls, 1);
+  assert.equal(w.posts, 0, 'nothing sent');
+  assert.equal(await cloud.lanes(), 0, 'no cloud lane while blocked');
+  runners.modelsDone!(picture);
+  assert.deepEqual([ledger.tally('analyse').device, ledger.tally('analyse').lastFallback], [1, 'no-runs']);
+  assert.deepEqual(w.failures, ['no-runs'], 'reported as no runs, which never marks the service unreachable');
+});
+
+test('cloud runs: the service says the ticket is used up (402): it is let go and the photo is done here', async () => {
+  let spent = '';
+  const tickets: RunTicketSource = { ticketFor: async () => 'T-9', spent: (_s, t) => { spent = t; }, blocked: () => false, settleAll: async () => {} };
+  const { cloud } = setup({ service: { ...service, tickets: true }, tickets, reply: async () => new Response('{}', { status: 402 }) });
+  deviceCalls = 0;
+  await runnersWith(cloud).labels!(picture, signal);
+  assert.equal(spent, 'T-9');
+  assert.equal(deviceCalls, 1);
 });

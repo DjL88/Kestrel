@@ -121,7 +121,8 @@ export function createConnectivity(options: ConnectivityOptions): Connectivity {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     // A refusal is about one photo (too large, not readable) and a switch-off is the person's: neither says the service
     // is down, so neither stops the next photo from going.
-    reportFailure(why) { if (why !== 'refused' && why !== 'switched-off') markUnreachable(why); },
+    // A refusal (no runs left included) says nothing about the connection: the next photo may still go.
+    reportFailure(why) { if (why !== 'refused' && why !== 'switched-off' && why !== 'no-runs') markUnreachable(why); },
     reportSuccess() { markReachable(); },
     dispose() {
       disposed = true;
@@ -138,6 +139,8 @@ export function failureReason(error: unknown, online = true): FallbackReason {
   if (!online) return 'offline';
   const e = error as { name?: string; status?: number | null; message?: string } | null;
   if (e?.name === 'TimeoutError') return 'timeout';
+  // 402: the person's cloud runs are used up (or the ticket is): the photo is done here, and Jobs says why.
+  if (e?.status === 402) return 'no-runs';
   if (typeof e?.status === 'number') return e.status >= 400 && e.status < 500 ? 'refused' : 'error';
   if (e?.name === 'TypeError' || e?.message === 'Could not reach the service.') return 'offline';
   return 'error';

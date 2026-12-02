@@ -15,7 +15,7 @@ const STAGE_WORD: Record<PipelineStage, keyof typeof T> = {
   measure: 'stageMeasure', cull: 'stageCull', 'develop-half': 'stageDevelopHalf', 'develop-full': 'stageDevelopFull', analyse: 'stageAnalyse', export: 'stageExport',
 };
 export const WHY_WORD: Record<FallbackReason, keyof typeof T> = {
-  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff',
+  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff', 'no-runs': 'hybridWhyNoRuns',
 };
 
 export function stageLine(tally: StageTally): string {

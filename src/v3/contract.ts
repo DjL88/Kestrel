@@ -478,7 +478,7 @@ export interface V3CloudTally {
   /** Photos in the export that ran on this device from the start. */
   onDevice: number;
   /** Why the most recent photo came back to this device (`connection lost`, `took too long`, ...), for the receipt. */
-  lastFallback?: 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
+  lastFallback?: 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off' | 'no-runs';
 }
 
 /** One file saved by an export. */
