@@ -512,6 +512,36 @@ export async function editStageRgb16Threaded(image: Rgb16Image, edit: PhotoEdit,
 }
 
 /**
+ * The stage of one region of a full-size picture, value for value that region of `editStageRgb16(full)` (the desktop
+ * app's 100% view, regionDetail.ts): lens, fringes and healing on the whole picture (they move or read pixels across it);
+ * the own denoise with its noise model and guard read from the whole frame but run only on the tiles touching `area`
+ * (ownDenoiseImage.ts AreaOption); then `area` is cut out and the colour and luminance noise reduction run on it alone,
+ * which `area`'s margin (regionDetail.ts regionMargin) makes the same as on the whole. `full` is not changed.
+ * About 27 of a 45 MP frame's 187 own-denoise tiles for a 2560 x 1440 view, instead of all of them (334 s on one thread).
+ */
+export async function editStageRgb16Area(
+  full: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, threads: DenoiseThreads,
+  area: { x: number; y: number; width: number; height: number },
+): Promise<Rgb16Image> {
+  const image: Rgb16Image = { width: full.width, height: full.height, data: full.data.slice() };
+  stageBeforeOwnDenoise(image, edit, lens);
+  const own = ownDenoiseStrength(edit);
+  if (own > 0) {
+    const pool = await threads();
+    const options = { strength: own, guard: true, only: area };
+    image.data.set((pool ? await ownDenoiseRgb16Parallel(image, { ...options, ...pool }) : ownDenoiseRgb16(image, options)).data);
+  }
+  const cut = new Uint16Array(area.width * area.height * 3);
+  for (let row = 0; row < area.height; row += 1) {
+    const from = ((area.y + row) * image.width + area.x) * 3;
+    cut.set(image.data.subarray(from, from + area.width * 3), row * area.width * 3);
+  }
+  const region: Rgb16Image = { width: area.width, height: area.height, data: cut };
+  stageAfterOwnDenoise(region, edit);
+  return region;
+}
+
+/**
  * Where a picture being staged sits in its whole frame, when it is only part of it (the V3 100% view's region develop,
  * src/v3/engine/regionDetail.ts): its rectangle as fractions of the frame, and the frame's own aspect (height / width).
  * Lens geometry, fringe and heal then work in the whole frame's coordinates.

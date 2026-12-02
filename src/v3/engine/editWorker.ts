@@ -25,9 +25,9 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
-  encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
+  editStageKey, editStageRgb16Area, encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
-import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type StageCache } from './stagedRender';
+import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type OtherStage, type StageCache } from './stagedRender';
 import { portHelper, TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
@@ -41,11 +41,14 @@ import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
-import { regionCovers } from './regionDetail';
+import { regionCovers, regionFor } from './regionDetail';
+import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, NativeStageAnswer,
+  NativeStageAsk, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 import { workingEdgeFor } from './rawSource';
+import { WORKING_COPY_MADE } from './protocol';
 import { pureWhiteShare } from '../../core/highlightRecovery';
 
 const ANALYSIS_EDGE = 1024;
@@ -95,6 +98,25 @@ const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 
 let nestedWorkers = true;
 /** The own denoise's tiles for analyses, renders, the export and the 100% develop go to the tone helpers (tonePool.ts `denoiseTiles`). */
 const denoiseThreads: DenoiseThreads = () => (nestedWorkers || pageHelpers > 0 ? tonePool.denoiseTiles() : Promise.resolve(null));
+
+/**
+ * The Rust edit stage for working copies, through the page (only the page reaches the desktop app's command): on when
+ * the page says it can (EditHostMessage `nativeStage`: desktop, flag 'rust-stage'). Analyses, renders and proxies ask
+ * it first; the 100% view and exports keep the TypeScript stage. Any failure: the TypeScript stage, as before.
+ */
+let nativeStage = false;
+let nextAsk = 0;
+const asked = new Map<number, (answer: NativeStageAnswer) => void>();
+const rustStage: OtherStage = (picture, recipe, lens) => {
+  if (!nativeStage) return Promise.resolve(null);
+  const ask = (nextAsk += 1);
+  const buffer = picture.data.slice().buffer as ArrayBuffer;
+  return new Promise((resolve) => {
+    asked.set(ask, (answer) => resolve(answer.buffer && answer.width === picture.width && answer.height === picture.height
+      ? { width: answer.width, height: answer.height, data: new Uint16Array(answer.buffer) } : null));
+    self.postMessage({ type: 'native-stage', ask, width: picture.width, height: picture.height, buffer, recipe, lens } satisfies NativeStageAsk, [buffer]);
+  });
+};
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -173,7 +195,8 @@ async function analyse(job: AnalyseJob) {
   staged.delete(job.id);
   rendered.delete(job.id);
 
-  post({ type: 'progress', job: job.job, step: 'subject', progress: 0.3 });
+  // The full-size picture is gone (only the working copy is kept): the engine lets this photo's full-size slot go.
+  post({ type: 'progress', job: job.job, step: 'subject', progress: WORKING_COPY_MADE });
   const small = shrinkRgb16(work, ANALYSIS_EDGE);
   const rgba = rgb16ToRgba(small);
   let classical: SubjectFound | null = null;
@@ -213,7 +236,7 @@ async function analyse(job: AnalyseJob) {
   if (job.handOver) {
     // Background lane: render "after" with a stage of its own, then hand the working copy and that stage over. The own
     // denoise (about 17 s of one core on a 45 MP photo's 2560 px copy at ISO 3200) runs its tiles on the lane's helpers.
-    const stage = await stageOfThreaded(new Map(), null, work, recipe, denoiseThreads);
+    const stage = await stageOfThreaded(new Map(), null, work, recipe, denoiseThreads, rustStage);
     if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
     const out: Rgb16Image = { width: stage.picture.width, height: stage.picture.height, data: stage.picture.data.slice() };
     finishStageRgb16(out, recipe);
@@ -229,7 +252,7 @@ async function analyse(job: AnalyseJob) {
   }
   keep(job.id, work);
   // The stage first, its own denoise on the lane's helpers; the render below finds it kept and only finishes it.
-  await stageOfThreaded(staged, job.id, work, recipe, denoiseThreads);
+  await stageOfThreaded(staged, job.id, work, recipe, denoiseThreads, rustStage);
   const after = await renderJpeg(job.id, work, recipe);
   keepIn(rendered, job.id, { rgba: after.rgba, width: after.width, height: after.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(after.rgba, after.width, after.height);
@@ -260,7 +283,7 @@ async function render(job: RenderJob) {
     post({ type: 'rendered', job: job.job, id: job.id, bitmap, width: quick.width, height: quick.height, ms: performance.now() - started, stale: true }, [bitmap]);
     return;
   }
-  const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe), denoiseThreads);
+  const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe), denoiseThreads, rustStage);
   const rgba = rgb16ToRgba(result);
   keepIn(rendered, job.id, { rgba, width: result.width, height: result.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(rgba, result.width, result.height);
@@ -277,7 +300,7 @@ async function encode(job: EncodeJob) {
 async function proxy(job: ProxyJob) {
   const work = working.get(job.id);
   if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
-  const stage = await stageOfThreaded(staged, job.id, work, job.recipe, denoiseThreads);
+  const stage = await stageOfThreaded(staged, job.id, work, job.recipe, denoiseThreads, rustStage);
   const made = makeProxy(stage.picture, job.recipe, job.edge, proxyAlphas.get(job.id));
   keepIn(proxyAlphas, job.id, made.maskAlphas, KEEP_PROXY_ALPHAS);
   const bitmap = await toBitmap(made.rgba, made.width, made.height);
@@ -297,7 +320,42 @@ function roomForUnstaged(picture: Rgb16Image, asked: boolean | undefined): boole
   return asked === true && picture.width * picture.height * 6 <= 420 * 1024 * 1024;
 }
 
+/**
+ * The desktop app's 100% view (DetailOpenJob `area`): the whole develop is kept, unchanged, and only the region around
+ * the tiles on screen is staged from it (master16.ts editStageRgb16Area); a pan past it stages the next region from the
+ * kept develop. Value for value that region of the whole picture's stage.
+ */
+async function detailOpenArea(job: DetailOpenJob & { area: NonNullable<DetailOpenJob['area']> }) {
+  const mine = (opening = { id: job.id, dropped: false });
+  const started = performance.now();
+  let full: Rgb16Image;
+  if (job.source) {
+    detail = null; // one full-size picture at a time
+    detailSource = null;
+    post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
+    full = await openFull(job.source);
+    detailSource = { id: job.id, picture: full };
+  } else {
+    if (!detailSource || detailSource.id !== job.id) { opening = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
+    detail = null;
+    full = detailSource.picture;
+  }
+  post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
+  const size = { width: full.width, height: full.height };
+  const area = regionFor(job.area.rects, job.area.subject, size) ?? { x: 0, y: 0, ...size };
+  const staged = await editStageRgb16Area(full, job.recipe, lensCentre(full.width, full.height, DEFAULT_FRAMING, 0), denoiseThreads, area);
+  opening = null;
+  if (mine.dropped) {
+    if (detailSource?.id === job.id) detailSource = null;
+    post({ type: 'superseded', job: job.job });
+    return;
+  }
+  detail = new DetailSession(job.id, staged, editStageKey(job.recipe), { x: area.x, y: area.y, fullWidth: full.width, fullHeight: full.height });
+  post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
+}
+
 async function detailOpen(job: DetailOpenJob) {
+  if (job.area) { await detailOpenArea({ ...job, area: job.area }); return; }
   const mine = (opening = { id: job.id, dropped: false });
   const started = performance.now();
   let full: Rgb16Image;
@@ -436,11 +494,12 @@ function forget(job: Extract<EditJob, { type: 'forget' }>) {
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage | EditHelperPorts>) => {
+self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage | EditHelperPorts | NativeStageAnswer>) => {
   const job = event.data;
   if (job.type === 'threads') { tonePool.resize(job.toneHelpers); return; }
-  if (job.type === 'host') { nestedWorkers = job.nestedWorkers; return; }
+  if (job.type === 'host') { nestedWorkers = job.nestedWorkers; nativeStage = job.nativeStage === true; return; }
   if (job.type === 'helper-ports') { helperPorts.push(...job.ports); pageHelpers += job.ports.length; return; }
+  if (job.type === 'native-staged') { const answer = asked.get(job.ask); asked.delete(job.ask); answer?.(job); return; }
   if (job.type === 'forget') { forget(job); return; }
   for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
   void pump();

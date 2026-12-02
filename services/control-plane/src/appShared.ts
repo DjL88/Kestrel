@@ -163,6 +163,11 @@ export interface AppOptions {
    * service time, the secret the service signs its usage reports with, and the price of one instance-second in pounds
    * (europe-west2, 2 vCPU / 8 GiB: 0.0000726, Cloud Billing catalogue 1 Dec 2026). Absent: the run routes answer 503.
    */
+  /**
+   * The daily spend-alert email (routesSpendAlert.ts): the Cloud Scheduler service account allowed to call it (by its
+   * Google-signed OIDC token) and the audience it signs for (the control plane's URL). Absent: the check answers 503.
+   */
+  spendAlertCheck?: { caller: string; audience: string };
   runs?: { reservations: import('./runLedger.ts').RunReservations; meter: import('./runLedger.ts').ProcessingMeter; usageSecret: string; poundsPerInstanceSecond?: number };
   /** The person's data download and account deletion (accountErasure.ts). Absent: those routes answer 503. */
   accountErasure?: import('./accountErasure.ts').AccountErasure;

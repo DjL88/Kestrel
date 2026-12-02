@@ -198,6 +198,34 @@ export function nudgePan(pan: Pan, key: string, big: boolean, frame: Size): Pan 
 }
 
 /**
+ * Zoom that carries over to the next photo (owner, 2 Dec 2026: "Can zoom maintain between photos? I think LRc does
+ * that"): the true percentage and the point of the picture in the middle of the frame, as fractions of the picture, so
+ * stepping through a burst at 100% compares the same spot. Null at fit (Fit stays Fit).
+ */
+export interface KeptView { percent: number; fx: number; fy: number }
+
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5);
+
+/** The view to carry from a photo: its percent (scale × ratio) and the picture point at the frame's middle. */
+export function keptViewOf(zoom: { scale: number; pan: Pan }, geometry: { content: Size; ratio: number } | null): KeptView | null {
+  if (!geometry || !ok(zoom.scale) || zoom.scale <= 1.001 || !ok(geometry.ratio)) return null;
+  const { content } = geometry;
+  if (!ok(content.width) || !ok(content.height)) return null;
+  const s = zoom.scale;
+  return { percent: s * geometry.ratio, fx: clamp01(0.5 - zoom.pan.x / (content.width * s)), fy: clamp01(0.5 - zoom.pan.y / (content.height * s)) };
+}
+
+/**
+ * The same view on another photo (another size, shape or crop): the same true percentage, kept between that photo's fit
+ * and the most, and the same relative point in the middle, moved only as far as needed to stay inside the picture.
+ */
+export function zoomForKept(kept: KeptView, geometry: { frame: Size; content: Size; ratio: number }): { scale: number; pan: Pan } {
+  const scale = scaleForPercent(kept.percent, geometry.ratio);
+  if (scale <= 1.001) return { scale: 1, pan: { x: 0, y: 0 } };
+  return { scale, pan: panForNavigator(kept.fx, kept.fy, scale, geometry.frame, geometry.content, geometry.ratio) };
+}
+
+/**
  * The compare line is a share of the viewport (owner, 2 Dec: it stays put while you zoom, and you drag it across the
  * screen). Where it falls on the fitted picture, as a share of the picture's width (0–100, clamped): a screen point p
  * from the frame's centre is the picture point (p - pan) / scale from the picture's centre.

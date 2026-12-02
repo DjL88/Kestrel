@@ -745,3 +745,21 @@ button.v3-project-name { text-decoration: underline; text-decoration-style: dott
 /* Jobs: new results are a small dot beside "Jobs" (the warning sign when one failed); the word is its name. */
 .v3-jobs-new { display: inline-flex; align-items: center; margin-left: 2px; }
 .v3-jobs-new-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+/* Jobs: each running job's buttons (owner, 2 Dec: "can't pause or quit the job"). At the row's right on a computer, in the
+   order Pause/Resume, then Stop a little apart; Pause keeps one width so Resume does not shift the row. Stop asks once in
+   the row. In the phone's Jobs sheet they take a line of their own under the name and progress. */
+.v3-job-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.v3-job-actions .v3-button { min-height: 44px; }
+.v3-job-pause { min-width: 7.5em; justify-content: center; }
+.v3-job-stop { margin-inline-start: 8px; }
+.v3-job-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-testid="v3-jobs-sheet"] .v3-job-actions { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
+[data-testid="v3-jobs-sheet"] .v3-job-actions .v3-button { min-height: 48px; }
+
+/* The side rail's current place (owner, 2 Dec: "the ring around the selected menu. Maybe we just colour/fill the icon
+   and text"): no block or ring behind the icon; the icon and its word take the accent, the icon's lines are heavier and
+   the word is bold, so it never rests on colour alone. Hover still lights a faint block. */
+.v3-rail-button[aria-current="page"] { color: var(--brand-accent); }
+.v3-rail-button[aria-current="page"] > svg { background: transparent; box-shadow: none; color: var(--brand-accent); stroke-width: 2.4; }
+.v3-rail-button[aria-current="page"]:hover > svg { background: var(--bg-surface-hover); }
+@media (forced-colors: active) { .v3-rail-button[aria-current="page"] .v3-place-word { text-decoration: underline; text-underline-offset: 3px; } }

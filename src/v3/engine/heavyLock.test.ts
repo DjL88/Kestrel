@@ -186,3 +186,79 @@ test('a slot count that is not a whole number of at least 1 counts as 1', () => 
   for (const bad of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(createHeavyLock(bad).slots(), 1);
   assert.equal(createHeavyLock(2.7).slots(), 2);
 });
+
+test('a reserved slot: the photo on screen never waits for a running background develop, and nothing else takes it', async () => {
+  const lock = createHeavyLock(1);
+  lock.reserve(1);
+  const log: string[] = [];
+  const background = gate(log, 'background');
+  const a = lock.run(HEAVY.backgroundEdit, background.work);
+  await tick();
+  // Another background pick and an export file wait: the reserve is not theirs.
+  const next = gate(log, 'next pick');
+  const b = lock.run(HEAVY.backgroundEdit, next.work);
+  const exportFile = gate(log, 'export');
+  const c = lock.run(HEAVY.exportFile, exportFile.work);
+  await tick();
+  assert.deepEqual(log, ['background']);
+  // The photo on screen starts at once beside the running pick.
+  const focused = gate(log, 'focused');
+  const d = lock.run(HEAVY.focusedEdit, focused.work);
+  await tick();
+  assert.deepEqual(log, ['background', 'focused']);
+  assert.equal(lock.taken(), 2);
+  // So does the 100% stage while the reserve is taken? No: one reserved slot, and it is in use.
+  const detail = gate(log, 'detail');
+  const e = lock.run(HEAVY.detail, detail.work);
+  await tick();
+  assert.deepEqual(log, ['background', 'focused']);
+  // The pick finishes: its slot goes to the best waiter (100%), never two background jobs beyond the pool's own.
+  background.finish();
+  await a;
+  await tick();
+  assert.deepEqual(log, ['background', 'focused', 'detail']);
+  focused.finish(); await d; await tick();
+  // The focused edit's reserved slot is free again, but the export and the pick may not take it: the pool's slot is 100%'s.
+  assert.deepEqual(log, ['background', 'focused', 'detail']);
+  detail.finish(); await e; await tick();
+  assert.deepEqual(log, ['background', 'focused', 'detail', 'export']);
+  exportFile.finish(); await c; await tick();
+  next.finish(); await b;
+  assert.deepEqual(log, ['background', 'focused', 'detail', 'export', 'next pick']);
+});
+
+test('nudge: a waiter whose getter now says "the photo on screen" takes the reserved slot without waiting for a release', async () => {
+  const lock = createHeavyLock(1);
+  lock.reserve(1);
+  const log: string[] = [];
+  const running = gate(log, 'running');
+  const first = lock.run(HEAVY.backgroundEdit, running.work);
+  await tick();
+  let onScreen = false;
+  const pump = gate(log, 'pump');
+  const second = lock.run(() => (onScreen ? HEAVY.focusedEdit : HEAVY.backgroundEdit), pump.work);
+  await tick();
+  assert.deepEqual(log, ['running']);
+  onScreen = true;
+  lock.nudge();
+  await tick();
+  assert.deepEqual(log, ['running', 'pump']);
+  running.finish(); pump.finish();
+  await Promise.all([first, second]);
+});
+
+test('no reserve (0, the default): exactly as before, one at a time', async () => {
+  const lock = createHeavyLock(1);
+  const log: string[] = [];
+  const running = gate(log, 'background');
+  const a = lock.run(HEAVY.backgroundEdit, running.work);
+  await tick();
+  const focused = gate(log, 'focused');
+  const b = lock.run(HEAVY.focusedEdit, focused.work);
+  lock.nudge();
+  await tick();
+  assert.deepEqual(log, ['background']);
+  running.finish(); await a; await tick();
+  assert.deepEqual(log, ['background', 'focused']);
+  focused.finish(); await b;
+});

@@ -10,14 +10,20 @@
  * New background work waits while a slider or handle is held, and for `DRAG_PAUSE_MS` after it is let go.
  */
 
+import { WORK } from '../../core/workPriority';
+
 export type Lane = 'foreground' | 'background';
 
 /** Every kind of job a lane runs, in the order a lane serves them (lowest first). */
 export type JobClass = 'adopt' | 'render' | 'tile' | 'detail-open' | 'proxy' | 'encode' | 'outline' | 'export' | 'analyse';
 
-/** An export is served before the pick queue's analyses: what the person asked to save goes first (owner, 30 Nov 2026). */
+/**
+ * The order a lane serves its jobs in, from the one order for all work (src/core/workPriority.ts WORK): the change being
+ * made first, then the photo on screen's 100% view, ..., an export before the pick queue's analyses.
+ */
 export const PRIORITY: Readonly<Record<JobClass, number>> = {
-  adopt: 0, render: 1, tile: 2, 'detail-open': 3, proxy: 4, encode: 5, outline: 6, export: 7, analyse: 8,
+  adopt: WORK.adopt.lane, render: WORK.render.lane, tile: WORK.tile.lane, 'detail-open': WORK['detail-open'].lane, proxy: WORK.proxy.lane,
+  encode: WORK.encode.lane, outline: WORK.outline.lane, export: WORK.export.lane, analyse: WORK.analyse.lane,
 };
 
 /** How long new background work waits after the last drag ends. */

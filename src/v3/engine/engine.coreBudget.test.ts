@@ -1,8 +1,9 @@
 /**
  * The core budget in the running engine (src/core/v3LaneBudget.ts), under Node with stand-in workers: the owner's case of a
  * 16-core machine importing many photos while the person edits and exports. Measure replies are held and let through
- * one at a time, so the check sees the engine at every measure boundary: the measure workers busy plus the pipeline's
- * tasks at once never go over the import lane's 10 threads.
+ * one at a time, so the check sees the engine at every measure boundary. Import is last in the one order for all work
+ * (src/core/workPriority.ts): once the person edits, the import keeps a quarter (4 of 16 threads); the measures already
+ * running are never stopped, no new one starts until they are within that quarter, and the pipeline keeps one task.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -79,7 +80,7 @@ interface Readout {
   toneHelpers: { foreground: number; background: number };
 }
 
-test('16 cores, importing while editing and exporting: measuring plus pipeline stay within the import lane\'s 10', async () => {
+test('16 cores, importing while editing and exporting: the import gives way to a quarter, and stays within it', async () => {
   const { createV3Engine } = await import('./engine');
   const engine = createV3Engine();
   const lanes = () => (g.__inflightV3 as { lanes: () => Readout }).lanes();
@@ -91,40 +92,43 @@ test('16 cores, importing while editing and exporting: measuring plus pipeline s
   engine.setFocus(engine.snapshot().photos[0].id);
   let finishVideo: () => void = () => {};
   engine.startTask({ kind: 'video', name: 'Video', total: 1, run: () => new Promise((resolve) => { finishVideo = () => resolve({ failed: [] }); }) });
-  await settle(() => lanes().import === 10);
-  assert.deepEqual([lanes().reserve, lanes().foreground, lanes().import], [2, 4, 10]);
+  await settle(() => lanes().import === 4);
+  assert.deepEqual([lanes().reserve, lanes().foreground, lanes().import], [2, 10, 4]);
 
-  // Each time a measure starts, the pipeline's tasks at once already leave room for it.
+  // A measure starts only within the import's quarter: never while those already running fill it or more.
   const over: string[] = [];
   onMeasureSent = () => {
     const now = lanes();
-    if (held.length + now.pipeline > now.import) over.push(`${held.length} measuring + ${now.pipeline} pipeline > ${now.import}`);
+    if (held.length > now.import) over.push(`a measure started with ${held.length} measuring in an import lane of ${now.import}`);
   };
   let checks = 0;
   for (let measured = 0; measured < PHOTOS; measured += 1) {
     held.shift()!();
-    const busy = Math.min(8, PHOTOS - measured - 1);
+    // The eight started before the edit drain (never stopped); from four, each one done is replaced while photos wait.
+    const remaining = PHOTOS - measured - 1;
+    const busy = Math.max(Math.min(4, remaining), 8 - measured - 1);
     await settle(() => engine.snapshot().counts.measured === measured + 1 && held.length === busy);
     await new Promise((resolve) => realSetTimeout(resolve, 5));
     const now = lanes();
     assert.equal(now.measuring, held.length, 'the readout counts the measure workers busy');
-    assert.ok(held.length + now.pipeline <= now.import, `after ${measured + 1}: ${held.length} measuring + ${now.pipeline} pipeline > ${now.import}`);
+    if (held.length >= now.import) assert.equal(now.pipeline, 1, `after ${measured + 1}: the pipeline keeps one task`);
+    else assert.ok(held.length + now.pipeline <= now.import, `after ${measured + 1}: ${held.length} measuring + ${now.pipeline} pipeline > ${now.import}`);
     assert.ok(now.pipelineRunning <= now.pipeline);
     checks += 1;
   }
   assert.equal(checks, PHOTOS);
-  assert.deepEqual(over, [], 'never over the import lane as a measure starts');
+  assert.deepEqual(over, [], 'no measure starts beyond the import lane');
   onMeasureSent = () => {};
   // The import measured, the pipeline still has work: it gets the measure workers' share back (at most its own cap).
-  assert.equal(lanes().pipeline, Math.min(10, MAX_PIPELINE_WORKERS));
+  assert.equal(lanes().pipeline, Math.min(lanes().import, MAX_PIPELINE_WORKERS));
 
-  // Tone helpers: 4 foreground threads = the two lanes + 2 helpers, one each while the video export runs.
+  // Tone helpers: 10 foreground threads = the two lanes + 8 spare, 3 each (MAX_TONE_HELPERS) while the video export runs.
   const last = (lane: string) => threads.filter((t) => t.lane === lane).at(-1)?.toneHelpers;
-  assert.deepEqual(lanes().toneHelpers, { foreground: 1, background: 1 });
-  if (threads.some((t) => t.lane === 'foreground')) assert.equal(last('foreground'), 1);
+  assert.deepEqual(lanes().toneHelpers, { foreground: 3, background: 3 });
+  if (threads.some((t) => t.lane === 'foreground')) assert.equal(last('foreground'), 3);
   finishVideo();
   await settle(() => lanes().toneHelpers.background === 0);
-  assert.deepEqual(lanes().toneHelpers, { foreground: 2, background: 0 });
+  assert.deepEqual(lanes().toneHelpers, { foreground: 3, background: 0 });
   engine.dispose();
 });
 
@@ -144,8 +148,8 @@ test('the desktop app\'s own core count is used over the web view\'s capped one'
   assert.ok(asked.includes('resource_sample'));
   engine.addFiles([jpeg('mac.jpg')]);
   engine.setFocus(engine.snapshot().photos[0].id);
-  await settle(() => lanes().import === 10);
-  assert.deepEqual([lanes().reserve, lanes().foreground, lanes().import], [2, 4, 10]);
+  await settle(() => lanes().import === 4);
+  assert.deepEqual([lanes().reserve, lanes().foreground, lanes().import], [2, 10, 4]);
   held.splice(0).forEach((release) => release());
   engine.dispose();
   delete g.window;
