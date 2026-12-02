@@ -181,7 +181,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       <div className="v3-tile-picture" style={{ height: width }} data-testid="v3-tile-picture">
         {photo.thumbUrl
           ? <img src={photo.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
-          : <span className="v3-tile-wait">{photo.stage === 'unreadable' ? T.unreadable : T.noPreview}</span>}
+          : <span className={`v3-tile-wait${photo.stage === 'unreadable' ? '' : ' v3-busy'}`}>{photo.stage === 'unreadable' ? T.unreadable : T.noPreview}</span>}
       </div>
       <div className="v3-tile-caption" data-testid="v3-tile-caption">
         <span className="v3-tile-line">
@@ -236,7 +236,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
                 {subject.mark === 'not-sure' && <span className="v3-tile-subject-mark">{T.foundNotSure}</span>}
               </span>
             )}
-            {!compact && photo.kind === 'raw' && <span className="v3-source-mark">{T.chCameraPreview}</span>}
+            {!compact && photo.kind === 'raw' && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
           </span>
         )}
       </div>
