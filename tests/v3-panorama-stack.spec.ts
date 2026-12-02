@@ -103,7 +103,7 @@ async function receipts(page: Page, phone: boolean) {
   const list = phone ? page.getByTestId('v3-jobs-sheet') : page.getByTestId('v3-jobs-list');
   await expect(list).toBeVisible();
   const done = list.getByTestId('v3-jobs-done');
-  if ((await done.getAttribute('open')) === null) await done.locator('summary').click();
+  if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click(); // not a receipt's own summary inside
   return list;
 }
 

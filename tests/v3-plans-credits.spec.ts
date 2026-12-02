@@ -102,8 +102,8 @@ test('Basic, signed out: says so calmly, Upgrade opens Pro, the kite stays on an
   const plan = page.getByTestId('v3-plan-section');
   await expect(plan).toHaveAttribute('data-plan', 'basic');
   await expect(page.getByTestId('v3-plan-name')).toHaveText('Plan: Basic');
-  await expect(plan).toContainText('50 cloud credits a month once you sign in');
-  await expect(page.getByTestId('v3-credits-unknown')).toHaveText('Sign in to get your monthly cloud credits. Nothing on this device needs an account.');
+  await expect(plan).toContainText('50 cloud runs a month once you sign up');
+  await expect(page.getByTestId('v3-credits-unknown')).toHaveText('Sign in to get your monthly cloud runs. Nothing on this device needs an account.');
   await page.getByTestId('v3-plan-upgrade').click();
   // Paddle is never reached signed out: the Pro sheet asks for an account first.
   await expect(page.getByTestId('v3-pro-sheet')).toBeVisible();
@@ -127,11 +127,11 @@ test('Pro, signed in and offline: last answer used, credits in three lines, wate
   await page.keyboard.press('Escape');
   await openSettings(page);
   await expect(page.getByTestId('v3-plan-name')).toHaveText('Plan: Pro');
-  await expect(page.getByTestId('v3-credits-monthly')).toContainText('This month: 1,800 of 2,000 credits left');
+  await expect(page.getByTestId('v3-credits-monthly')).toContainText('This month: 1,800 of 2,000 cloud runs left');
   const graceEnds = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1) + 7 * DAY;
-  if (Date.now() < graceEnds) await expect(page.getByTestId('v3-credits-grace')).toContainText('From last month: 300 credits, used first');
+  if (Date.now() < graceEnds) await expect(page.getByTestId('v3-credits-grace')).toContainText('Rolled over from last month: 300 cloud runs');
   else await expect(page.getByTestId('v3-credits-grace')).toHaveCount(0);
-  await expect(page.getByTestId('v3-credits-topup')).toHaveText('Top-up credits: 5,000. They never expire.');
+  await expect(page.getByTestId('v3-credits-topup')).toHaveText('Top-up runs: 5,000. They never expire.');
   await expect(page.getByTestId('v3-credits-offline')).toContainText('Offline. Last checked');
   await expect(page.getByTestId('v3-plan-upgrade')).toHaveCount(0);
   await expect(page.getByTestId('v3-plan-topup')).toBeVisible();

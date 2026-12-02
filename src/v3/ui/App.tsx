@@ -46,6 +46,7 @@ import { PlanSection } from './PlanSection';
 import { usePlanState } from './plans';
 import { usePlanSync } from './usePlan';
 import { RelinkCard } from './RelinkCard';
+import { AutoCorrectSection } from './AutoCorrectSection';
 import { SettingsSheet } from './SettingsSheet';
 import { SECTION_TAB, type SettingsTab } from './settingsTabs';
 import { UsageSection } from './UsageSection';
@@ -547,6 +548,8 @@ export default function App({ engine }: { engine: V3Engine }) {
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          // Settings › Auto Correct (camera and lens names, #2210): its own tab.
+          autoCorrect={<AutoCorrectSection />}
           // Settings › Files: Copy to (preview, off by default). Only where it can run (the desktop app on a computer), so the
           // tab is not shown empty elsewhere.
           files={canCopyOriginals() ? <CopyToSection /> : null}
