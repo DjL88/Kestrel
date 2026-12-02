@@ -35,6 +35,9 @@ test('Your own AI: off by default, set up, tested without a photo, preview switc
   await section.scrollIntoViewIfNeeded();
   await expect(section.getByTestId('v3-own-ai-off')).toBeVisible();
   await section.getByTestId('v3-own-ai-set-up').click();
+  // First the provider: each with its name in words.
+  await expect(section.getByTestId('v3-own-ai-provider-gemini')).toContainText('Google Gemini');
+  await section.getByTestId('v3-own-ai-provider-custom').click();
   const form = section.getByTestId('v3-own-ai-form');
   await form.getByRole('button', { name: 'Ollama' }).click();
   await expect(form.getByTestId('v3-own-ai-key-place')).toHaveAttribute('data-place', 'session');
@@ -57,12 +60,12 @@ test('Your own AI: off by default, set up, tested without a photo, preview switc
 
   await send.check();
   await expect(send).toBeChecked();
-  const stored = await page.evaluate(() => ({ local: localStorage.getItem('kestrel.ai.v1'), session: sessionStorage.getItem('kestrel.secret.ai.byo.key') }));
+  const stored = await page.evaluate(() => ({ local: localStorage.getItem('inflight.v3.ai.providers.v1'), session: sessionStorage.getItem('kestrel.secret.ai.byo.key.custom') }));
   expect(stored.local).not.toContain('sk-local-test');
-  expect(JSON.parse(stored.local ?? '{}')).toMatchObject({ kind: 'openai', model: 'qwen2.5vl', consent: 'review-1@http://localhost:11434/v1' });
+  expect(JSON.parse(stored.local ?? '{}').entries).toEqual([{ provider: 'custom', model: 'qwen2.5vl', baseUrl: 'http://localhost:11434/v1', consent: 'review-1@http://localhost:11434/v1' }]);
   expect(stored.session).toBe('sk-local-test');
 
   await section.getByTestId('v3-own-ai-forget').click();
   await expect(section.getByTestId('v3-own-ai-off')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => [localStorage.getItem('kestrel.ai.v1'), sessionStorage.getItem('kestrel.secret.ai.byo.key')])).toEqual([null, null]);
+  await expect.poll(() => page.evaluate(() => [JSON.parse(localStorage.getItem('inflight.v3.ai.providers.v1') ?? '{}').entries, sessionStorage.getItem('kestrel.secret.ai.byo.key.custom')])).toEqual([[], null]);
 });

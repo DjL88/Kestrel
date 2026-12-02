@@ -85,11 +85,13 @@ import { drives } from './drives';
 import { drivesDrafts } from './drivesDrafts';
 import { homeWords } from './homeWords';
 import { homeWordsDrafts } from './homeWordsDrafts';
+import { byoAi } from './byoAi';
+import { byoAiDrafts } from './byoAiDrafts';
 import { syncWords } from './syncWords';
 import { syncWordsDrafts } from './syncWordsDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords, driveShareWords, photoBar, usage, shareOverlay, liveShoot, jobControls, copyTo, combine, plans, drives, syncWords, homeWords };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords, driveShareWords, photoBar, usage, shareOverlay, liveShoot, jobControls, copyTo, combine, plans, drives, syncWords, homeWords, byoAi };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -408,4 +410,16 @@ test('Jobs controls words: every language drafts every key with the same {placeh
     }
   }
   assert.equal((v3TextFor('de') as unknown as Record<string, string>).jobStopYes, jobControlsDrafts.de.jobStopYes);
+});
+
+test('Bring your own AI words: every language drafts every key with the same {placeholders}; the free tier says what it costs in privacy', () => {
+  for (const [code, words] of Object.entries(byoAiDrafts)) {
+    for (const [key, source] of Object.entries(byoAi)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.match(byoAi.byoFreeNote, /improve its products/);
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).byoAdd, byoAiDrafts.de.byoAdd);
 });

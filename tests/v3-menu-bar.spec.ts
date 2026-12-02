@@ -84,6 +84,7 @@ test('Edit › Select All in a text field selects its text, not the photos', asy
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await menu(page, ['app.ownAi']);
   await page.getByTestId('v3-own-ai-set-up').click();
+  await page.getByTestId('v3-own-ai-provider-openai').click();
   const field = page.getByTestId('v3-own-ai-key');
   await field.fill('not-a-real-key');
   await field.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));

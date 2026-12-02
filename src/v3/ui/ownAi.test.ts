@@ -43,3 +43,23 @@ test('a suggestion becomes a bounded patch: nine sliders only, one small step, i
   assert.deepEqual(secondOpinionLines(recipe, patch), ['Exposure: +0.20', 'Warmth: +0.05', 'Colour: −0.10', 'Contrast: −0.10']);
   assert.deepEqual(secondOpinionPatch(recipe, {}), {}, 'nothing to change');
 });
+
+test('a provider is ready with its key, model and address; only credit and the key move on; the note names who was asked', async () => {
+  const { entryReady, movedOnBecause, movedOnWords } = await import('./ownAi');
+  const { AiReviewError } = await import('../../providers/aiProviders');
+  assert.equal(entryReady({ provider: 'openai', model: 'gpt-5-nano', consent: null }, ''), false);
+  assert.equal(entryReady({ provider: 'openai', model: 'gpt-5-nano', consent: null }, 'k'), true);
+  assert.equal(entryReady({ provider: 'openai', model: '', consent: null }, 'k'), false);
+  assert.equal(entryReady({ provider: 'gemini', model: '', consent: null }, 'k'), true);
+  assert.equal(entryReady({ provider: 'custom', model: 'q', consent: null }, ''), false);
+  assert.equal(entryReady({ provider: 'custom', model: 'q', baseUrl: 'http://localhost:11434/v1', consent: null }, ''), true);
+  assert.deepEqual(['credit', 'key', 'offline', 'refused', 'timeout'].map((r) => movedOnBecause(new AiReviewError(r as never))), ['credit', 'key', null, null, null]);
+  assert.equal(movedOnBecause(new Error('x')), null);
+  const used = { provider: 'custom' as const, model: 'q', baseUrl: 'http://localhost:11434/v1', consent: 'c' };
+  const words = movedOnWords({ ok: true, value: 1, used, movedOn: [
+    { entry: { provider: 'gemini', model: '', consent: 'c' }, because: 'credit' },
+    { entry: { provider: 'anthropic', model: 'm', consent: 'c' }, because: 'key' },
+  ] });
+  assert.equal(words, 'Google Gemini said there’s no credit left, so Anthropic Claude was asked instead. Anthropic Claude refused the key, so localhost:11434 was asked instead.');
+  assert.equal(movedOnWords({ ok: true, value: 1, used, movedOn: [] }), null);
+});

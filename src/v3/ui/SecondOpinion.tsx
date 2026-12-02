@@ -10,6 +10,8 @@
  * - People are never named or described (the prompt, `aiReviewPrompt`).
  * - If the photo changes after the AI looked, Apply is refused and the person is asked to ask again.
  * - Offline, an AI on another computer is not tried: the card says so and Ask waits for the connection.
+ * - More than one provider (Settings): asked one at a time in the person's order, only those they have allowed. If one
+ *   says its credit has run out or the key is refused, the next is asked, and a note says so, then goes after a while.
  */
 import { useEffect, useRef, useState } from 'react';
 import { AI_REVIEW_CONSENT_VERSION, AI_REVIEW_EDGE, aiReviewPrompt, type AiReview } from '../../core/aiReview';
@@ -17,18 +19,19 @@ import { languageOption } from '../../core/locale';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { aiReviewText as A } from '../../i18n/areas/aiReview';
 import { language } from '../../i18n/messages';
+import { askInOrder } from '../../core/byoAi';
 import { askForReview, consentFor, destinationHost, staysOnThisComputer } from '../../providers/aiProviders';
-import { saveAiSettings, useAiSettings } from '../../providers/aiSettings';
+import { byoAiSettings, saveByoEntry, useByoEntries, useByoKeysVersion } from '../../providers/byoSettings';
 import type { V3Engine, V3Photo } from '../contract';
 import { namedStep } from './historyStore';
-import { aiErrorWords, previewAgreed, recipeKey, secondOpinionLines, secondOpinionPatch, v3AiSettings } from './ownAi';
+import { aiErrorWords, entryAgreed, entryReady, movedOnBecause, movedOnWords, recipeKey, secondOpinionLines, secondOpinionPatch } from './ownAi';
 import { T, say } from './text';
 import { useOnline } from './useAccount';
 
 type Opinion =
   | { phase: 'idle' }
   | { phase: 'asking' }
-  | { phase: 'ready'; review: AiReview; patch: Partial<PhotoEdit>; lines: string[]; seen: string }
+  | { phase: 'ready'; review: AiReview; patch: Partial<PhotoEdit>; lines: string[]; seen: string; movedOn: string | null }
   | { phase: 'failed'; message: string }
   | { phase: 'applied' };
 
@@ -54,21 +57,31 @@ export function previewFromBitmap(bitmap: ImageBitmap | null): string | null {
 let kept: { photoId: string; opinion: Opinion } | null = null;
 
 export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; photo: V3Photo; onCommit?: () => void }) {
-  const settings = v3AiSettings(useAiSettings());
+  useByoKeysVersion();
+  // The person's providers that can be asked, in their order; the first allowed one is asked first.
+  const ready = useByoEntries().filter((entry) => entryReady(entry));
   const [opinion, setShown] = useState<Opinion>(() => (kept?.photoId === photo.id && kept.opinion.phase !== 'asking' ? kept.opinion : { phase: 'idle' }));
   const setOpinion = (next: Opinion) => { kept = { photoId: photo.id, opinion: next }; setShown(next); };
   const abort = useRef<AbortController | null>(null);
   // Leaving (another tab or photo) cancels a question still waiting; nothing arrives later to change the photo.
   useEffect(() => () => abort.current?.abort(), []);
   const online = useOnline();
-  if (!settings) return null;
+  const [movedNote, setMovedNote] = useState<string | null>(null);
+  // The note that the next provider was asked goes after a while: nothing stays on screen for good.
+  useEffect(() => { if (!movedNote) return undefined; const timer = setTimeout(() => setMovedNote(null), 10_000); return () => clearTimeout(timer); }, [movedNote]);
+  if (!ready.length) return null;
 
+  const allowed = ready.filter((entry) => entryAgreed(entry));
+  // Before any agreement: the first provider in the order, whose agreement is asked for here.
+  const first = allowed[0] ?? ready[0];
+  const settings = byoAiSettings(first);
   const host = destinationHost(settings);
-  const agreed = previewAgreed(settings);
+  const agreed = allowed.length > 0;
   const recipe = photo.edit.recipe;
   // Offline, an AI on another computer cannot be asked: said before anything is tried, and Ask waits. A model on this
   // computer (Ollama, LM Studio) is still asked.
-  const unreachable = !online && !staysOnThisComputer(settings);
+  const reachable = (entry: typeof first) => online || staysOnThisComputer(byoAiSettings(entry));
+  const unreachable = agreed && !allowed.some(reachable);
 
   const ask = async () => {
     if (!recipe) return;
@@ -79,15 +92,16 @@ export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; p
     abort.current = controller;
     const seen = recipeKey(recipe);
     setOpinion({ phase: 'asking' });
-    try {
-      const review = await askForReview(settings, AI_REVIEW_CONSENT_VERSION, aiReviewPrompt(languageOption(language).englishName, []), jpeg, controller.signal);
-      if (controller.signal.aborted) return;
-      const patch = secondOpinionPatch(recipe, review.suggestion);
-      setOpinion({ phase: 'ready', review, patch, lines: secondOpinionLines(recipe, patch), seen });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setOpinion({ phase: 'failed', message: aiErrorWords(error) });
-    }
+    const prompt = aiReviewPrompt(languageOption(language).englishName, []);
+    // One at a time in the person's order; only those allowed and reachable. Moves on only for credit or the key.
+    const result = await askInOrder(allowed, (entry) => entryAgreed(entry) && reachable(entry),
+      (entry) => askForReview(byoAiSettings(entry), AI_REVIEW_CONSENT_VERSION, prompt, jpeg, controller.signal), movedOnBecause);
+    if (controller.signal.aborted) return;
+    const moved = movedOnWords(result);
+    setMovedNote(moved);
+    if (!result.ok) { setOpinion({ phase: 'failed', message: aiErrorWords(result.error) }); return; }
+    const patch = secondOpinionPatch(recipe, result.value.suggestion);
+    setOpinion({ phase: 'ready', review: result.value, patch, lines: secondOpinionLines(recipe, patch), seen, movedOn: moved });
   };
 
   const apply = () => {
@@ -105,7 +119,7 @@ export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; p
       {!agreed && <>
         <p className="v3-muted" data-testid="v3-second-opinion-consent">{staysOnThisComputer(settings) ? A.consentLocal(host) : A.consentCloud(host)}</p>
         <button type="button" className="v3-button" data-testid="v3-second-opinion-agree"
-          onClick={() => saveAiSettings({ ...settings, consent: consentFor(AI_REVIEW_CONSENT_VERSION, settings) })}>{A.agree}</button>
+          onClick={() => saveByoEntry({ ...first, consent: consentFor(AI_REVIEW_CONSENT_VERSION, settings) })}>{A.agree}</button>
       </>}
       {agreed && opinion.phase !== 'asking' && (
         <button type="button" className="v3-button" data-testid="v3-second-opinion-ask" disabled={!recipe || unreachable} onClick={() => void ask()}>{A.ask}</button>
@@ -117,6 +131,7 @@ export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; p
           <button type="button" className="v3-link-button" onClick={() => { abort.current?.abort(); setOpinion({ phase: 'idle' }); }}>{A.cancel}</button>
         </p>
       )}
+      {movedNote && <p role="status" className="v3-muted" data-testid="v3-second-opinion-moved">{movedNote}</p>}
       {opinion.phase === 'failed' && <p role="status" className="v3-muted" data-testid="v3-second-opinion-message">{opinion.message}</p>}
       {opinion.phase === 'applied' && <p role="status" className="v3-muted" data-testid="v3-second-opinion-message">{A.applied}</p>}
       {opinion.phase === 'ready' && (

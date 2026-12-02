@@ -1,11 +1,14 @@
 /** Pure helpers for V3's "Your own AI" (Settings, AiSection.tsx) and Edit › Auto › Second opinion. */
 import { AI_REVIEW_CONSENT_VERSION } from '../../core/aiReview';
 import { aiReviewText as A } from '../../i18n/areas/aiReview';
-import { AiReviewError, consentFor, type AiProviderKind, type AiProviderSettings } from '../../providers/aiProviders';
+import { AiReviewError, consentFor, destinationHost, type AiProviderKind, type AiProviderSettings } from '../../providers/aiProviders';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { conservativeReviewTargets } from '../../core/photoReviewStep';
 import type { RecipeProposal } from '../../core/recipeProposal';
 import { EXPOSURE_LIMITS, SATURATION_LIMITS, WARMTH_LIMITS } from './sliders';
+import { PROVIDER_FACTS, type ByoEntry, type InOrderResult, type MovedOnBecause } from '../../core/byoAi';
+import { byoAiSettings, byoKey } from '../../providers/byoSettings';
+import { say, T } from './text';
 
 /** The providers V3 offers. */
 export const V3_AI_KINDS: readonly AiProviderKind[] = ['openai', 'gemini', 'anthropic'];
@@ -19,9 +22,34 @@ export function v3AiSettings(saved: AiProviderSettings | null): AiProviderSettin
 export const previewAgreed = (settings: AiProviderSettings | null): boolean =>
   !!settings && settings.consent === consentFor(AI_REVIEW_CONSENT_VERSION, settings);
 
+/** True when this provider has what it needs to be asked: its key (where one is needed), a model and an address. */
+export function entryReady(entry: ByoEntry, key = byoKey(entry.provider)): boolean {
+  if (PROVIDER_FACTS[entry.provider].keyNeeded && !key.trim()) return false;
+  if (entry.provider === 'custom' && !entry.baseUrl) return false;
+  // Gemini picks a suitable model for the key when none is given.
+  return entry.provider === 'gemini' || !!entry.model.trim();
+}
+
+/** True when the person has agreed to send a preview to exactly this provider's destination. */
+export const entryAgreed = (entry: ByoEntry): boolean => previewAgreed(byoAiSettings(entry));
+
+/** Only a credit or quota that ran out, or a refused key, moves the question to the person's next provider. */
+export const movedOnBecause = (error: unknown): MovedOnBecause | null =>
+  error instanceof AiReviewError && (error.reason === 'credit' || error.reason === 'key') ? error.reason : null;
+
+/** "Gemini said there's no credit left, so Claude was asked instead." for each provider passed over; null when none. */
+export function movedOnWords(result: InOrderResult<unknown>): string | null {
+  if (!result.ok || !result.movedOn.length) return null;
+  // A provider by its name; an address of the person's own (Ollama, LM Studio) by its host.
+  const names = [...result.movedOn.map((m) => m.entry), result.used].map((entry) => (entry.provider === 'custom'
+    ? destinationHost(byoAiSettings(entry)) : PROVIDER_FACTS[entry.provider].name));
+  return result.movedOn.map((moved, index) => say(moved.because === 'credit' ? 'byoMovedOnCredit' : 'byoMovedOnKey', { from: names[index], to: names[index + 1] })).join(' ');
+}
+
 /** Plain words for a failed AI call. */
 export function aiErrorWords(error: unknown): string {
   const reason = error instanceof AiReviewError ? error.reason : 'other';
+  if (reason === 'credit') return T.byoErrCredit;
   const words = A.errors as Record<string, string>;
   return words[reason] ?? A.errors.other;
 }

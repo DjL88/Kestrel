@@ -113,3 +113,34 @@ test('Test connection lists models only: no photo, the key only in a header, a b
   await assert.rejects(testAiConnection({ kind: 'gemini', key: '', model: '', consent: null }, undefined, answer(200)),
     (error: unknown) => error instanceof AiReviewError && error.reason === 'setup');
 });
+
+test('no credit left: 402 anywhere, OpenAI insufficient_quota, Gemini RESOURCE_EXHAUSTED; a plain rate limit is not', async () => {
+  const { noCreditLeft } = await import('./aiProviders');
+  assert.equal(noCreditLeft(402, null), true);
+  assert.equal(noCreditLeft(429, { error: { code: 'insufficient_quota' } }), true);
+  assert.equal(noCreditLeft(429, { error: { status: 'RESOURCE_EXHAUSTED' } }), true);
+  assert.equal(noCreditLeft(429, { error: { code: 'rate_limit_exceeded' } }), false);
+  assert.equal(noCreditLeft(500, null), false);
+  const reply = (status: number, body: unknown) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  await assert.rejects(askForReview(agreed({ ...local, baseUrl: 'https://api.openai.com/v1', key: 'k' }), AI_REVIEW_CONSENT_VERSION, 'Q', 'AAAA', undefined, reply(429, { error: { code: 'insufficient_quota' } })),
+    (error: unknown) => error instanceof AiReviewError && error.reason === 'credit');
+});
+
+test('Claude: the refusal fallback only for models that take it; effort not sent to models that refuse it', async () => {
+  const { claudeTakesFallback, claudeTakesEffort } = await import('./aiProviders');
+  assert.deepEqual(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-haiku-4-5'].map(claudeTakesFallback), [true, true, true, false, false]);
+  assert.deepEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-haiku-4-5', 'claude-sonnet-4-5'].map(claudeTakesEffort), [true, true, false, false]);
+});
+
+test('model list: read with the key, no photo; key refused and no credit said plainly', async () => {
+  const { listAiModels } = await import('./aiProviders');
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const ok = (async (url: string, init?: RequestInit) => { seen.push({ url, headers: init?.headers as Record<string, string> }); return new Response(JSON.stringify({ data: [{ id: 'gpt-5-nano' }] }), { status: 200 }); }) as unknown as typeof fetch;
+  assert.deepEqual(await listAiModels('openai', 'sk-1', undefined, undefined, ok), [{ id: 'gpt-5-nano' }]);
+  assert.deepEqual(seen, [{ url: 'https://api.openai.com/v1/models', headers: { authorization: 'Bearer sk-1' } }]);
+  const status = (code: number) => (async () => new Response('{}', { status: code })) as unknown as typeof fetch;
+  await assert.rejects(listAiModels('mistral', 'k', undefined, undefined, status(401)), (error: unknown) => error instanceof AiReviewError && error.reason === 'key');
+  await assert.rejects(listAiModels('openrouter', 'k', undefined, undefined, status(402)), (error: unknown) => error instanceof AiReviewError && error.reason === 'credit');
+  await assert.rejects(listAiModels('gemini', '', undefined, undefined, ok), (error: unknown) => error instanceof AiReviewError && error.reason === 'setup');
+  await assert.rejects(listAiModels('custom', '', 'ftp://nope', undefined, ok), (error: unknown) => error instanceof AiReviewError && error.reason === 'setup');
+});

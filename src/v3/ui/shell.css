@@ -638,6 +638,16 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 .v3-own-ai-form { display: grid; gap: 8px; }
 .v3-own-ai-actions, .v3-own-ai-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .v3-own-ai-presets .v3-shell-button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; font-weight: 600; }
+/* Bring your own AI: providers in the person's order, each mark beside its name; model choices as a list of rows. */
+.v3-byo-list { list-style: decimal inside; margin: 0; padding: 0; display: grid; gap: 12px; }
+.v3-byo-row { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.3)); }
+.v3-byo-row > p { margin: 0; }
+.v3-byo-name { display: inline-flex; align-items: center; gap: 6px; }
+.v3-byo-choices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.v3-byo-choice { width: 100%; min-height: 44px; justify-content: flex-start; text-align: start; }
+.v3-byo-models { display: grid; gap: 2px; border: 0; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; }
+.v3-byo-model { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.v3-own-ai-presets .v3-shell-button { display: inline-flex; align-items: center; gap: 6px; }
 /* Edit › Auto › Second opinion (SecondOpinion.tsx). */
 .v3-second-opinion { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--v3-line, currentColor); display: grid; gap: 6px; }
 .v3-second-opinion p, .v3-second-opinion ul { margin: 0; }
