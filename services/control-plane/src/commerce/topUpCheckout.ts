@@ -78,6 +78,7 @@ export function paddleTopUps(d: Dependencies) {
       accountId: order.accountId, status: 'paid', supplyDate, paidAt,
       retainThrough: String(Number(supplyDate.slice(0, 4)) + 10) + '-12-31',
       invoiceNumber: order.invoiceNumber,
+      product: 'top-up',
     });
     if (sale.status !== 'paid' || sale.accountId !== order.accountId) return 'pending';
     // The amount bought, whatever currency the buyer paid in: the price list is in pence including VAT.
