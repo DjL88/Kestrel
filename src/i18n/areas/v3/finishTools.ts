@@ -5,6 +5,12 @@
  */
 
 export const finishTools = {
+  maskPopPick: "Pick colour from photo",
+  maskPopPickHint: "Click or tap a colour. With the keyboard, use the arrows, then press Enter.",
+  maskPopPickPoint: "Keep colour at this point",
+  maskPopPickNeutral: "No clear colour here. Try a more colourful spot.",
+  maskPopSampled: "Sampled: {colour}",
+  maskPopWidth: "Colour range",
   maskPop: "Colour Pop",
   maskPopHint: "Keep one colour in this area and turn the rest black and white.",
   maskPopOff: "Off",

@@ -1,9 +1,10 @@
 import { MIXER_BANDS, type MixerBand } from './curveMixer';
 
 export const COLOUR_POP_CHOICES = [...MIXER_BANDS, 'monochrome'] as const;
-export type ColourPop = MixerBand | 'monochrome';
+export type ColourPop = MixerBand | 'monochrome' | 'sampled';
+export const COLOUR_POP_WIDTH = { min: 4, normal: 14, max: 120 } as const;
 export function validColourPop(value: unknown): value is ColourPop {
-  return (COLOUR_POP_CHOICES as readonly unknown[]).includes(value);
+  return value === 'sampled' || (COLOUR_POP_CHOICES as readonly unknown[]).includes(value);
 }
 
 /** Controls a mask can adjust locally, tone and colour first, then detail. */
@@ -116,6 +117,10 @@ export type Mask = MaskShape & {
   edit: LocalEdit;
   /** Keep one hue in this area, or deliberately set it all to monochrome. Absent is off. */
   colourPop?: ColourPop;
+  /** Sampled hue in degrees. Present only for a sampled Colour Pop. */
+  colourPopSample?: number;
+  /** Fully retained on either side of the hue, in degrees; the edge softens beyond this. */
+  colourPopWidth?: number;
   /** Switched off by the person: kept (shape, strokes, sliders) but not drawn or exported until switched back on. */
   hidden?: boolean;
 };
@@ -220,6 +225,9 @@ export function validMasks(value: unknown): value is Mask[] {
       })) return false;
     }
     if (mask.colourPop !== undefined && !validColourPop(mask.colourPop)) return false;
+    if (mask.colourPop === 'sampled' ? !finite(mask.colourPopSample, 0, 359.999) : mask.colourPopSample !== undefined) return false;
+    if (mask.colourPopWidth !== undefined && (mask.colourPop === undefined || mask.colourPop === 'monochrome' ||
+        !finite(mask.colourPopWidth, COLOUR_POP_WIDTH.min, COLOUR_POP_WIDTH.max))) return false;
     const edit = mask.edit;
     if (typeof edit !== 'object' || edit === null || Array.isArray(edit)) return false;
     if (!Object.entries(edit).every(([key, number]) => (MASK_EDIT_KEYS as readonly string[]).includes(key) && finite(number, isDenoiseKey(key) ? 0 : -2, 2))) return false;
@@ -250,7 +258,7 @@ export function validMasks(value: unknown): value is Mask[] {
  */
 export function onlyAdjustmentsChanged(before: readonly Mask[], after: readonly Mask[]): boolean {
   if (before.length !== after.length || before.length === 0) return false;
-  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined, colourPop: undefined });
+  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined, colourPop: undefined, colourPopSample: undefined, colourPopWidth: undefined });
   let changed = false;
   for (let i = 0; i < before.length; i += 1) {
     if (before[i] === after[i]) continue;

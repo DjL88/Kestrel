@@ -3,6 +3,12 @@ import type { source } from './source';
 
 /** US English: only the words that differ from British English. */
 export const enUS: AreaTranslation<typeof source> = {
+  maskPopPick: "Pick color from photo",
+  maskPopPickHint: "Click or tap a color. With the keyboard, use the arrows, then press Enter.",
+  maskPopPickPoint: "Keep color at this point",
+  maskPopPickNeutral: "No clear color here. Try a more colorful spot.",
+  maskPopSampled: "Sampled: {colour}",
+  maskPopWidth: "Color range",
   maskPop: "Color Pop",
   maskPopHint: "Keep one color in this area and turn the rest black and white.",
   maskPopOff: "Off",
