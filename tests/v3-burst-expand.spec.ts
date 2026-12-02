@@ -75,11 +75,20 @@ test('Choose: a stacked burst shows its picture (All and Good), one click shows 
   await pictureOnScreen(frames.first().locator('img'));
 
   // Keep one frame and set another aside, per frame; each says so in words, and pressing again undoes it.
-  const second = frames.nth(1), third = frames.nth(2);
+  // Keeping a frame gives it the first rank. Capture identities before decisions reorder the list,
+  // otherwise a later nth() refers to a different photo, particularly on slower touch runs.
+  const keptId = await frames.nth(1).getAttribute('data-photo-id');
+  const asideId = await frames.nth(2).getAttribute('data-photo-id');
+  expect(keptId).toBeTruthy();
+  expect(asideId).toBeTruthy();
+  const second = frames.and(page.locator(`[data-photo-id="${keptId}"]`));
+  const third = frames.and(page.locator(`[data-photo-id="${asideId}"]`));
   await second.getByTestId('v3-bx-keep').click();
   await expect(second).toHaveAttribute('data-decision', 'keep');
   await expect(second.getByTestId('v3-bx-decision')).toHaveText('Kept');
   await expect(second.getByTestId('v3-bx-keep')).toHaveAttribute('aria-pressed', 'true');
+  await expect(second).toHaveAttribute('data-rank', '1');
+  expect(await frames.nth(1).getAttribute('data-photo-id')).not.toBe(keptId);
   await third.getByTestId('v3-bx-aside').click();
   await expect(third).toHaveAttribute('data-decision', 'reject');
   await expect(third.getByTestId('v3-bx-decision')).toHaveText('Set aside');
@@ -87,7 +96,6 @@ test('Choose: a stacked burst shows its picture (All and Good), one click shows 
   await expect(third).toHaveAttribute('data-decision', 'none');
   await expect(third.getByTestId('v3-bx-decision')).toHaveText('Undecided');
   // The decision shows on the frame's tile in the grid too.
-  const keptId = await second.getAttribute('data-photo-id');
   await expect(page.locator(`[data-testid="v3-tile"][data-photo-id="${keptId}"]`)).toContainText('Kept');
 
   // Touch-size targets on a phone.
