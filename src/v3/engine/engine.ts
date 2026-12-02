@@ -67,6 +67,7 @@ import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
+import { WORKING_COPY_MADE } from './protocol';
 import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -1749,8 +1750,11 @@ export function createV3Engine(): V3Engine {
    * `inPlace`: a re-develop for highlights brought back or let go (redevelopInPlace). The photo stays ready and editable on
    * the develop it has, says what is happening (`brightDetail`), and the new develop is swapped in when it is analysed; if
    * it fails, the photo keeps the develop it had and says so.
+   *
+   * `letGo`: lets this photo's full-size slot go early, once the edit worker has made its working copy and let the
+   * full-size picture go (its 'subject' step, progress 0.3): the next pick's develop then runs beside this one's analyse.
    */
-  const editOne = async (rec: Rec, inPlace = false) => {
+  const editOne = async (rec: Rec, inPlace = false, letGo?: () => void) => {
     if (!live(rec)) return;
     const lane: Lane = inPlace ? 'foreground' : analyseLane(rec);
     const askedNow = rec.urgent;
@@ -1805,7 +1809,12 @@ export function createV3Engine(): V3Engine {
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
         ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
-      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec) && !inPlace) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
+      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => {
+        // The worker has its working copy and has let the full-size picture go (editWorker.ts, step 'subject'); the page
+        // handed its copy over. No full-size picture of this photo is alive now, so its slot can serve the next develop.
+        if (progress >= WORKING_COPY_MADE) letGo?.();
+        if (live(rec) && !inPlace) setEdit(rec, { progress: 0.2 + 0.8 * progress });
+      });
     } catch (error) {
       if (inPlace) { failInPlace(); return; }
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
@@ -2088,9 +2097,14 @@ export function createV3Engine(): V3Engine {
         if (!rec || startWait(rec) > 0) { release(); continue; }
         editQueue.shift();
         started(rec);
-        const run = editOne(rec).catch(() => undefined).finally(release);
-        // One slot: wait for it, exactly as before (the next head is read only once this photo is done).
-        if (heavy.slots() <= 1) await run;
+        // The slot comes free when this photo's full-size picture is gone (its working copy made, `letGo`), or when it
+        // settles: the next pick's develop then runs beside this one's analyse instead of after it.
+        let freed!: () => void;
+        const slotFree = new Promise<void>((resolve) => { freed = resolve; });
+        const letGo = () => { release(); freed(); };
+        const run = editOne(rec, false, letGo).catch(() => undefined).finally(letGo);
+        // One slot: wait until it is free again before the next head is read.
+        if (heavy.slots() <= 1) await Promise.race([run, slotFree]);
       }
     } finally {
       pumping = false;
