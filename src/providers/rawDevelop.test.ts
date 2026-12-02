@@ -134,3 +134,91 @@ test('Android aborts the in-flight FileReader when native request preparation ti
     else Reflect.deleteProperty(globalThis, 'FileReader');
   }
 });
+
+test('a linked RAW ticket received after the deadline is dropped without reading any piece', async () => {
+  const { readHeldPicture } = await import('./rawDevelop');
+  const controller = new AbortController();
+  const deadline = new Error('deadline expired');
+  controller.abort(deadline);
+  let takes = 0;
+  let drops = 0;
+  await assert.rejects(readHeldPicture(7, 8, async () => {
+    takes++;
+    return new ArrayBuffer(8);
+  }, async () => { drops++; }, controller.signal), (error: unknown) => error === deadline);
+  assert.equal(takes, 0);
+  assert.equal(drops, 1);
+});
+
+test('a failed or expired linked RAW transfer drains issued reads without asking for another piece', async () => {
+  const { readHeldPicture, HELD_PIECE_BYTES } = await import('./rawDevelop');
+  for (const expires of [false, true]) {
+    const controller = new AbortController();
+    const failure = new Error(expires ? 'deadline expired' : 'piece failed');
+    const replies: Array<{ resolve: (value: ArrayBuffer) => void; reject: (error: Error) => void }> = [];
+    let drops = 0;
+    let settled = false;
+    let pending = 0;
+    let pendingAtDrop = -1;
+    let takes = 0;
+    const work = readHeldPicture(7, 4 * HELD_PIECE_BYTES, () => {
+      takes++;
+      if (replies.length >= 3) return Promise.reject(new Error('Unexpected extra read'));
+      pending++;
+      return new Promise<ArrayBuffer>((resolve, reject) => replies.push({ resolve, reject })).finally(() => { pending--; });
+    }, async () => { drops++; pendingAtDrop = pending; }, controller.signal);
+    const observed = assert.rejects(work, (error: unknown) => error === failure).finally(() => { settled = true; });
+    assert.equal(replies.length, 3);
+    if (expires) {
+      controller.abort(failure);
+      replies[0].resolve(new ArrayBuffer(HELD_PIECE_BYTES));
+    } else {
+      replies[0].reject(failure);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    const settledBeforeDrain = settled;
+    replies[1].resolve(new ArrayBuffer(HELD_PIECE_BYTES));
+    replies[2].resolve(new ArrayBuffer(HELD_PIECE_BYTES));
+    await observed;
+    assert.equal(settledBeforeDrain, false);
+    assert.equal(drops, 1);
+    assert.equal(takes, 3);
+    assert.equal(pendingAtDrop, 0);
+  }
+});
+
+test('the linked full and recovery commands never start decoding after a slow header read expires', async () => {
+  const { developRawRgb16At, developRawRgb16RecoveryAt } = await import('./rawDevelop');
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const commands: string[] = [];
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { __TAURI_INTERNALS__: { invoke: async (command: string) => {
+      commands.push(command);
+      throw new Error('Unexpected native command');
+    } } },
+  });
+  try {
+    for (const recovery of [false, true]) {
+      const controller = new AbortController();
+      const deadline = new Error('deadline expired');
+      let finish!: (value: ArrayBuffer) => void;
+      const header = new Promise<ArrayBuffer>((resolve) => { finish = resolve; });
+      let headerStarted!: () => void;
+      const reading = new Promise<void>((resolve) => { headerStarted = resolve; });
+      const ranges = { size: 16, slice: () => ({ arrayBuffer: () => { headerStarted(); return header; } }) } as unknown as Blob;
+      const request = recovery
+        ? developRawRgb16RecoveryAt('linked.nef', 16, ranges, -1, controller.signal)
+        : developRawRgb16At('linked.nef', 16, ranges, controller.signal);
+      const observed = assert.rejects(request, (error: unknown) => error === deadline);
+      await reading;
+      controller.abort(deadline);
+      finish(new ArrayBuffer(8));
+      await observed;
+    }
+    assert.deepEqual(commands, []);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});

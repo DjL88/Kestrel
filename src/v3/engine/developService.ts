@@ -80,7 +80,7 @@ export interface DevelopService {
    * `developFull` where the desktop app reads the original itself (`native`, a linked original's `developFullNative`): the
    * RAW is not sent across the bridge. The fallback reads it (`original`) for WebAssembly, as `developFull` does.
    */
-  developFullFrom(native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options?: DevelopOptions): Promise<ArrayBuffer>;
+  developFullFrom(native: (signal?: AbortSignal) => Promise<ArrayBuffer>, original: () => Promise<Blob>, options?: DevelopOptions): Promise<ArrayBuffer>;
   /** The half-size picture and the full develop's size (natively in the apps, WebAssembly in the browser). */
   developHalf(file: Blob, options?: DevelopOptions): Promise<HalfDeveloped>;
   /** How far the recovery develop would lower this RAW (EV, 0 to -3), or null when it cannot be said here. */
@@ -107,9 +107,9 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
   const nativeWithLimit = async <T>(start: (signal?: AbortSignal) => Promise<T>, timeoutMs: number | undefined): Promise<T> => {
     if (overdue.size) throw new RawDevelopTimedOut();
     if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return start();
-    // This signal only stops preparing the request. The bridge still owns any already-invoked decode.
-    const preparation = new AbortController();
-    const work = Promise.resolve().then(() => start(preparation.signal));
+    // This signal stops preparation and any new piece reads. The bridge still owns already-invoked work.
+    const deadline = new AbortController();
+    const work = Promise.resolve().then(() => start(deadline.signal));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = () => { overdue.delete(work); };
     void work.then(settled, settled);
@@ -119,7 +119,7 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
           overdue.add(work);
           const error = new RawDevelopTimedOut();
           reject(error);
-          preparation.abort(error);
+          deadline.abort(error);
         }, timeoutMs);
       })]);
     } finally {
@@ -159,7 +159,7 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     if (via === 'wasm') return deps.developWasm(file, wasmOptions(options));
     throw new Error('This build cannot develop RAW files here.');
   };
-  const developFullFrom = async (native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
+  const developFullFrom = async (native: (signal?: AbortSignal) => Promise<ArrayBuffer>, original: () => Promise<Blob>, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
     if (route() !== 'native') return developFull(await original(), options);
     // `native` is the caller's: a linked original's developFullNative, or developRecoveryNative when `recoveryEv` is set.
     const ev = recoveryOf(options);
