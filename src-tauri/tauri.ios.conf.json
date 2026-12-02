@@ -17,7 +17,8 @@
     "resources": [],
     "iOS": {
       "developmentTeam": "G53UPS2B95",
-      "minimumSystemVersion": "16.0"
-    }
+      "minimumSystemVersion": "16.4"
+    },
+    "fileAssociations": null
   }
 }

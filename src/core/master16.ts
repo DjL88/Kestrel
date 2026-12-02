@@ -4,9 +4,9 @@ import { validCurve, validMixer } from './curveMixer';
 import { validChannelCurves, validGrade } from './colourGrade';
 import { validCalibration } from './calibration';
 import { applyDehaze, validDehaze } from './dehaze';
-import { applyCaptureDetailRgb16, validCaptureSharpen } from './captureSharpen';
-import { applyFringe, validDefringe, validLateralCa } from './fringe';
-import { applyLensCorrection, validLens } from './lensCorrection';
+import { applyCaptureDetailRgb16, deconvolutionParams, deconvolutionReach, validCaptureSharpen } from './captureSharpen';
+import { applyFringe, hasFringeEdit, validDefringe, validLateralCa } from './fringe';
+import { applyLensCorrection, hasLensCorrection, validLens } from './lensCorrection';
 import { applyHeal, validHeal } from './heal';
 import { applyFinishingRgb16, validGrain, validVignette } from './finishing';
 import { validWhiteBalance } from './asShotWhite';
@@ -523,13 +523,18 @@ export async function editStageRgb16Area(
   full: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, threads: DenoiseThreads,
   area: { x: number; y: number; width: number; height: number },
 ): Promise<Rgb16Image> {
-  const image: Rgb16Image = { width: full.width, height: full.height, data: full.data.slice() };
-  stageBeforeOwnDenoise(image, edit, lens);
+  let image = full;
+  if (hasLensCorrection(edit.lens) || hasFringeEdit(edit) || edit.heal?.length) {
+    // Only these operations need to change the full frame. Keep the developed pixels intact for panning.
+    image = { ...full, data: full.data.slice() };
+    stageBeforeOwnDenoise(image, edit, lens);
+  }
   const own = ownDenoiseStrength(edit);
   if (own > 0) {
     const pool = await threads();
     const options = { strength: own, guard: true, only: area };
-    image.data.set((pool ? await ownDenoiseRgb16Parallel(image, { ...options, ...pool }) : ownDenoiseRgb16(image, options)).data);
+    const result = pool ? await ownDenoiseRgb16Parallel(image, { ...options, ...pool }) : ownDenoiseRgb16(image, options);
+    image = { ...image, data: result.data };
   }
   const cut = new Uint16Array(area.width * area.height * 3);
   for (let row = 0; row < area.height; row += 1) {
@@ -593,22 +598,24 @@ export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEd
 /**
  * True when `finishStageRgb16` on a crop (with `finishTileMargin` pixels of context, and the whole picture's long edge as
  * `imageEdge`) gives the same pixels as on the whole picture: tone, curve, mixer and detail are local, but masks,
- * vignette, grain, dehaze (whole-picture airlight) and capture deconvolution depend on the whole frame or a wider reach.
+ * vignette, grain and dehaze depend on the whole frame. Capture deconvolution is local with its own context margin.
  * Used by the V3 100% detail tiles (src/v3/engine/detailTile.ts), which fall back to the whole picture otherwise.
  */
 export function finishTileSafe(edit: PhotoEdit): boolean {
   if (edit.masks?.some(maskIsActive)) return false;
   if (edit.vignette !== undefined || edit.grain !== undefined) return false;
   if (edit.dehaze !== undefined && edit.dehaze !== 0) return false;
-  if (edit.captureSharpen !== undefined || (edit.deblur !== undefined && edit.deblur !== 0)) return false;
   return true;
 }
 
 /** Pixels of context a tile needs on each side so its finish equals the whole picture's (see finishTileSafe). */
 export function finishTileMargin(edit: PhotoEdit, imageEdge: number): number {
-  if (!hasDetail(edit)) return 0;
+  const capture = deconvolutionParams(edit, imageEdge);
+  const captureMargin = capture ? deconvolutionReach(capture) : 0;
+  if (!hasDetail(edit)) return captureMargin;
   const d = detailParams(edit, imageEdge);
-  return Math.ceil(2 * Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius)) + 8;
+  // Capture detail runs before texture, clarity and sharpening. The later filters need already-sharpened neighbours.
+  return captureMargin + Math.ceil(2 * Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius)) + 8;
 }
 
 /**

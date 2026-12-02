@@ -7,6 +7,8 @@ import type { relink } from './relink';
  */
 export const relinkDrafts: FragmentDrafts<typeof relink> = {
   cy: {
+    relinkLeadDropped: "Cafodd y lluniau hyn eu gollwng i mewn, felly nid yw InFlight yn gwybod ym mha ffolder y maen nhw. Dewiswch y ffolder unwaith ac fe gaiff ei gofio. Mae eich dewisiadau ar eu cyfer yn cael eu cadw.",
+    msgReopenChoose: "{name}: dewiswch y ffolder lle mae ei luniau. Caiff ei gofio o hyn ymlaen, a daw eich dewisiadau yn ôl.",
     relinkHeading: "Heb eu canfod", relinkLead: "Nid yw’r lluniau hyn lle’r oedden nhw. Mae eich dewisiadau ar eu cyfer yn cael eu cadw. Mae Dod o hyd i luniau a symudwyd yn chwilio mewn ffolder a ddewiswch am ffeiliau gyda’r un enw a maint.",
     relinkNotFound: "Heb ei ganfod", relinkButton: "Dod o hyd i luniau a symudwyd…", relinkChooseFolder: "Dewiswch ffolder i chwilio ynddo", relinkHide: "Cuddio",
     relinkAskTime: "{name}: mae ffeil gyda’r un enw a maint yma, ond mae ei dyddiad yn wahanol. Ai’r llun hwn yw e?",
@@ -22,6 +24,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Wnaeth y porwr ddim caniatáu hynny. Dewiswch y ffolder eto gyda Dod o hyd i luniau a symudwyd.",
   },
   gd: {
+    relinkLeadDropped: "Chaidh na dealbhan seo a leigeil a-steach, mar sin chan eil fios aig InFlight dè am pasgan sa bheil iad. Tagh am pasgan aon turas agus thèid a chuimhneachadh. Tha na roghainnean agad air an son air an cumail.",
+    msgReopenChoose: "{name}: tagh am pasgan sa bheil na dealbhan aige. Thèid a chuimhneachadh bho seo a-mach, agus thig na roghainnean agad air ais.",
     relinkHeading: "Gun lorg", relinkLead: "Chan eil na dealbhan seo far an robh iad. Tha na roghainnean agad dhaibh air an cumail. Lorgaidh Lorg dealbhan a ghluais faidhlichean leis an aon ainm is meud ann am pasgan a thaghas tu.",
     relinkNotFound: "Gun lorg", relinkButton: "Lorg dealbhan a ghluais…", relinkChooseFolder: "Tagh pasgan airson lorg ann", relinkHide: "Falaich",
     relinkAskTime: "{name}: tha faidhle leis an aon ainm is meud an-seo, ach tha an ceann-latha eadar-dhealaichte. An e an dealbh seo a th’ ann?",
@@ -37,6 +41,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Cha do cheadaich am brabhsair e. Tagh am pasgan a-rithist le Lorg dealbhan a ghluais.",
   },
   ga: {
+    relinkLeadDropped: "Scaoileadh na grianghraif seo isteach, mar sin níl a fhios ag InFlight cén fillteán ina bhfuil siad. Roghnaigh an fillteán uair amháin agus cuimhneofar air. Coinnítear do roghanna dóibh.",
+    msgReopenChoose: "{name}: roghnaigh an fillteán ina bhfuil a ghrianghraif. Cuimhneofar air as seo amach, agus tagann do roghanna ar ais.",
     relinkHeading: "Gan aimsiú", relinkLead: "Níl na grianghraif seo san áit a raibh siad. Coinnítear do roghanna dóibh. Cuardaíonn Aimsigh grianghraif a bogadh i bhfillteán a roghnaíonn tú comhaid leis an ainm agus an méid céanna.",
     relinkNotFound: "Gan aimsiú", relinkButton: "Aimsigh grianghraif a bogadh…", relinkChooseFolder: "Roghnaigh fillteán le cuardach ann", relinkHide: "Folaigh",
     relinkAskTime: "{name}: tá comhad leis an ainm agus an méid céanna anseo, ach tá a dháta difriúil. An é an grianghraf seo é?",
@@ -52,6 +58,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Níor cheadaigh an brabhsálaí é. Roghnaigh an fillteán arís le Aimsigh grianghraif a bogadh.",
   },
   fr: {
+    relinkLeadDropped: "Ces photos ont été déposées, InFlight ne sait donc pas dans quel dossier elles se trouvent. Choisissez le dossier une fois et il est mémorisé. Vos choix pour elles sont conservés.",
+    msgReopenChoose: "{name} : choisissez le dossier où se trouvent ses photos. Il est mémorisé désormais, et vos choix reviennent.",
     relinkHeading: "Introuvables", relinkLead: "Ces photos ne sont plus là où elles étaient. Vos choix sont gardés. Retrouver les photos déplacées cherche dans un dossier que vous choisissez des fichiers de même nom et de même taille.",
     relinkNotFound: "Introuvable", relinkButton: "Retrouver les photos déplacées…", relinkChooseFolder: "Choisissez un dossier où chercher", relinkHide: "Masquer",
     relinkAskTime: "{name} : un fichier de même nom et de même taille est ici, mais sa date diffère. Est-ce cette photo ?",
@@ -67,6 +75,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Le navigateur ne l’a pas autorisé. Choisissez de nouveau le dossier avec Retrouver les photos déplacées.",
   },
   de: {
+    relinkLeadDropped: "Diese Fotos wurden hineingezogen, daher weiß InFlight nicht, in welchem Ordner sie liegen. Wählen Sie den Ordner einmal aus, dann wird er gemerkt. Ihre Entscheidungen dazu bleiben erhalten.",
+    msgReopenChoose: "{name}: Wählen Sie den Ordner mit den Fotos. Er wird ab jetzt gemerkt, und Ihre Entscheidungen kommen zurück.",
     relinkHeading: "Nicht gefunden", relinkLead: "Diese Fotos sind nicht mehr dort, wo sie waren. Ihre Entscheidungen bleiben erhalten. Verschobene Fotos finden sucht in einem Ordner Ihrer Wahl nach Dateien mit gleichem Namen und gleicher Größe.",
     relinkNotFound: "Nicht gefunden", relinkButton: "Verschobene Fotos finden…", relinkChooseFolder: "Ordner zum Suchen wählen", relinkHide: "Ausblenden",
     relinkAskTime: "{name}: Hier ist eine Datei mit gleichem Namen und gleicher Größe, aber anderem Datum. Ist es dieses Foto?",
@@ -82,6 +92,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Der Browser hat es nicht erlaubt. Wählen Sie den Ordner mit Verschobene Fotos finden erneut.",
   },
   es: {
+    relinkLeadDropped: "Estas fotos se soltaron aquí, así que InFlight no sabe en qué carpeta están. Elige la carpeta una vez y se recordará. Tus decisiones sobre ellas se conservan.",
+    msgReopenChoose: "{name}: elige la carpeta donde están sus fotos. Se recordará a partir de ahora, y tus decisiones vuelven.",
     relinkHeading: "No encontradas", relinkLead: "Estas fotos ya no están donde estaban. Tus decisiones se conservan. Buscar fotos movidas busca en una carpeta que elijas archivos con el mismo nombre y tamaño.",
     relinkNotFound: "No encontrada", relinkButton: "Buscar fotos movidas…", relinkChooseFolder: "Elige una carpeta donde buscar", relinkHide: "Ocultar",
     relinkAskTime: "{name}: aquí hay un archivo con el mismo nombre y tamaño, pero con otra fecha. ¿Es esta foto?",
@@ -97,6 +109,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "El navegador no lo permitió. Vuelve a elegir la carpeta con Buscar fotos movidas.",
   },
   nl: {
+    relinkLeadDropped: "Deze foto’s zijn erin gesleept, dus InFlight weet niet in welke map ze staan. Kies de map één keer en die wordt onthouden. Je keuzes ervoor blijven bewaard.",
+    msgReopenChoose: "{name}: kies de map waarin de foto’s staan. Die wordt voortaan onthouden, en je keuzes komen terug.",
     relinkHeading: "Niet gevonden", relinkLead: "Deze foto’s staan niet meer waar ze stonden. Je keuzes blijven bewaard. Verplaatste foto’s zoeken zoekt in een map die je kiest naar bestanden met dezelfde naam en grootte.",
     relinkNotFound: "Niet gevonden", relinkButton: "Verplaatste foto’s zoeken…", relinkChooseFolder: "Kies een map om in te zoeken", relinkHide: "Verbergen",
     relinkAskTime: "{name}: hier staat een bestand met dezelfde naam en grootte, maar met een andere datum. Is het deze foto?",
@@ -112,6 +126,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "De browser stond het niet toe. Kies de map opnieuw met Verplaatste foto’s zoeken.",
   },
   it: {
+    relinkLeadDropped: "Queste foto sono state trascinate qui, quindi InFlight non sa in quale cartella si trovano. Scegli la cartella una volta e viene ricordata. Le tue scelte per loro sono conservate.",
+    msgReopenChoose: "{name}: scegli la cartella in cui si trovano le sue foto. Da ora viene ricordata, e le tue scelte tornano.",
     relinkHeading: "Non trovate", relinkLead: "Queste foto non sono più dov’erano. Le tue scelte restano. Trova le foto spostate cerca in una cartella che scegli i file con lo stesso nome e la stessa dimensione.",
     relinkNotFound: "Non trovata", relinkButton: "Trova le foto spostate…", relinkChooseFolder: "Scegli una cartella in cui cercare", relinkHide: "Nascondi",
     relinkAskTime: "{name}: qui c’è un file con lo stesso nome e la stessa dimensione, ma con un’altra data. È questa foto?",
@@ -127,6 +143,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Il browser non lo ha consentito. Scegli di nuovo la cartella con Trova le foto spostate.",
   },
   pt: {
+    relinkLeadDropped: "Estas fotos foram largadas aqui, por isso o InFlight não sabe em que pasta estão. Escolha a pasta uma vez e ela fica lembrada. As suas escolhas para elas são mantidas.",
+    msgReopenChoose: "{name}: escolha a pasta onde estão as fotos. Fica lembrada a partir de agora, e as suas escolhas voltam.",
     relinkHeading: "Não encontradas", relinkLead: "Estas fotos já não estão onde estavam. As suas escolhas ficam guardadas. Encontrar fotos movidas procura numa pasta à sua escolha ficheiros com o mesmo nome e tamanho.",
     relinkNotFound: "Não encontrada", relinkButton: "Encontrar fotos movidas…", relinkChooseFolder: "Escolha uma pasta onde procurar", relinkHide: "Ocultar",
     relinkAskTime: "{name}: está aqui um ficheiro com o mesmo nome e tamanho, mas com outra data. É esta foto?",
@@ -142,6 +160,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "O navegador não o permitiu. Escolha a pasta de novo com Encontrar fotos movidas.",
   },
   da: {
+    relinkLeadDropped: "Disse fotos blev trukket ind, så InFlight ved ikke, hvilken mappe de ligger i. Vælg mappen én gang, så huskes den. Dine valg for dem er gemt.",
+    msgReopenChoose: "{name}: vælg den mappe, fotoene ligger i. Den huskes fra nu af, og dine valg kommer tilbage.",
     relinkHeading: "Ikke fundet", relinkLead: "Disse fotos er ikke længere, hvor de var. Dine valg gemmes. Find flyttede fotos leder i en mappe, du vælger, efter filer med samme navn og størrelse.",
     relinkNotFound: "Ikke fundet", relinkButton: "Find flyttede fotos…", relinkChooseFolder: "Vælg en mappe at lede i", relinkHide: "Skjul",
     relinkAskTime: "{name}: her er en fil med samme navn og størrelse, men en anden dato. Er det dette foto?",
@@ -157,6 +177,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Browseren tillod det ikke. Vælg mappen igen med Find flyttede fotos.",
   },
   sv: {
+    relinkLeadDropped: "De här bilderna drogs in, så InFlight vet inte vilken mapp de ligger i. Välj mappen en gång så kommer den ihåg. Dina val för dem finns kvar.",
+    msgReopenChoose: "{name}: välj mappen där bilderna ligger. Den kommer ihåg från och med nu, och dina val kommer tillbaka.",
     relinkHeading: "Hittades inte", relinkLead: "De här bilderna finns inte längre där de var. Dina val sparas. Hitta flyttade bilder letar i en mapp du väljer efter filer med samma namn och storlek.",
     relinkNotFound: "Hittades inte", relinkButton: "Hitta flyttade bilder…", relinkChooseFolder: "Välj en mapp att leta i", relinkHide: "Dölj",
     relinkAskTime: "{name}: här finns en fil med samma namn och storlek, men ett annat datum. Är det den här bilden?",
@@ -172,6 +194,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Webbläsaren tillät det inte. Välj mappen igen med Hitta flyttade bilder.",
   },
   nb: {
+    relinkLeadDropped: "Disse bildene ble dratt inn, så InFlight vet ikke hvilken mappe de ligger i. Velg mappen én gang, så huskes den. Valgene dine for dem er beholdt.",
+    msgReopenChoose: "{name}: velg mappen bildene ligger i. Den huskes fra nå av, og valgene dine kommer tilbake.",
     relinkHeading: "Ikke funnet", relinkLead: "Disse bildene er ikke lenger der de var. Valgene dine beholdes. Finn flyttede bilder leter i en mappe du velger etter filer med samme navn og størrelse.",
     relinkNotFound: "Ikke funnet", relinkButton: "Finn flyttede bilder…", relinkChooseFolder: "Velg en mappe å lete i", relinkHide: "Skjul",
     relinkAskTime: "{name}: her er en fil med samme navn og størrelse, men en annen dato. Er det dette bildet?",
@@ -187,6 +211,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Nettleseren tillot det ikke. Velg mappen igjen med Finn flyttede bilder.",
   },
   fi: {
+    relinkLeadDropped: "Nämä kuvat pudotettiin sisään, joten InFlight ei tiedä, missä kansiossa ne ovat. Valitse kansio kerran, niin se muistetaan. Valintasi niille säilyvät.",
+    msgReopenChoose: "{name}: valitse kansio, jossa sen kuvat ovat. Se muistetaan tästä lähtien, ja valintasi palaavat.",
     relinkHeading: "Ei löytynyt", relinkLead: "Nämä kuvat eivät ole enää siellä, missä ne olivat. Valintasi säilyvät. Etsi siirretyt kuvat etsii valitsemastasi kansiosta tiedostoja, joilla on sama nimi ja koko.",
     relinkNotFound: "Ei löytynyt", relinkButton: "Etsi siirretyt kuvat…", relinkChooseFolder: "Valitse kansio, josta etsitään", relinkHide: "Piilota",
     relinkAskTime: "{name}: täällä on tiedosto, jolla on sama nimi ja koko mutta eri päivämäärä. Onko se tämä kuva?",
@@ -202,6 +228,8 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     msgAccessRefused: "Selain ei sallinut sitä. Valitse kansio uudelleen toiminnolla Etsi siirretyt kuvat.",
   },
   is: {
+    relinkLeadDropped: "Þessar myndir voru dregnar inn, svo InFlight veit ekki í hvaða möppu þær eru. Veldu möppuna einu sinni og hún er munuð. Val þitt fyrir þær er geymt.",
+    msgReopenChoose: "{name}: veldu möppuna þar sem myndirnar eru. Hún er munuð héðan í frá og val þitt kemur aftur.",
     relinkHeading: "Fannst ekki", relinkLead: "Þessar myndir eru ekki lengur þar sem þær voru. Val þitt er geymt. Finna færðar myndir leitar í möppu sem þú velur að skrám með sama nafn og stærð.",
     relinkNotFound: "Fannst ekki", relinkButton: "Finna færðar myndir…", relinkChooseFolder: "Veldu möppu til að leita í", relinkHide: "Fela",
     relinkAskTime: "{name}: hér er skrá með sama nafn og stærð, en aðra dagsetningu. Er þetta þessi mynd?",

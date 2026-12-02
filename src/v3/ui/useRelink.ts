@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { V3Engine, V3LinkedFile } from '../contract';
 import { photoKey } from '../engine/helpers';
-import { answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
+import { answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
 import { openLocationStore } from '../engine/persistence';
 import { canLinkFiles, filesForRelink, linkedFile, locationOf, statPaths } from '../../providers/v3LinkedFiles';
 import { canRememberDrops, canRememberWebFiles, statWebLinks, webAccess, webFilesForRelink, webLinkedFile } from '../../providers/v3WebFiles';
@@ -55,9 +55,12 @@ export interface RelinkView {
    * that is waiting for the person's press; Allow asks, and then the project opens.
    */
   access?: boolean;
+  /** Every listed photo was dropped in and has no folder yet (none has moved): the card says so. */
+  dropped?: boolean;
 }
 
-export type ReopenResult = { found: number; missing: number; dropped: number } | null | 'stale' | 'access';
+/** `unplaced`: of the missing, the photos that were dropped in and have no folder yet (Find moved photos asks for it once). */
+export type ReopenResult = { found: number; missing: number; dropped: number; unplaced: number } | null | 'stale' | 'access';
 
 export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'info' | 'done' | 'error', text: string) => void }) {
   const store = useMemo(() => openLocationStore(), []);
@@ -123,12 +126,25 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     const stale = () => generation.current !== mine;
     const { files: list, dropped } = await store.read(projectId);
     if (stale()) return 'stale';
-    if (!list.length) return null;
+    // Photos dropped in have no folder yet. Where a folder can be chosen, they are looked for like moved photos: one
+    // folder choice, matched by name, size and time, and remembered from then on (not every photo added again).
+    const unplaced = canLinkFiles() || canRememberWebFiles() ? droppedAsMissing(dropped) : [];
+    if (!list.length) {
+      if (!unplaced.length) return null;
+      const first: RelinkView = { projectId, missing: unplaced, questions: [], busy: false, dropped: true };
+      setView(first);
+      latest.current = first;
+      return { found: 0, missing: unplaced.length, dropped: 0, unplaced: unplaced.length };
+    }
     const webPaths = list.map((file) => file.path).filter(isWebLink);
+    // The desktop app reads photos by their path. Photos dropped into it were kept as the web view's own handles, which
+    // it may not read after a restart: there the web view is never asked; those photos are looked for by folder instead
+    // (below), and then have a path for good.
+    const byPath = canLinkFiles();
     if (webPaths.length) {
-      const access = await webAccess(webPaths, ask).catch(() => ({ granted: 0, needed: 1 }));
+      const access = await webAccess(webPaths, ask && !byPath).catch(() => ({ granted: 0, needed: 1 }));
       if (stale()) return 'stale';
-      if (access.needed && !settle) {
+      if (access.needed && !settle && !byPath) {
         setView({ projectId, missing: [], questions: [], busy: false, access: true });
         return 'access';
       }
@@ -136,9 +152,13 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     const stats = await statAll(list.map((file) => file.path)).catch((error: unknown) => { if (stale()) return null; throw error; });
     if (stale() || !stats) return 'stale';
     const plan = reopenPlan(list, stats);
-    setView(plan.missing.length ? { projectId, missing: plan.missing, questions: [], busy: false } : null);
+    const missing = [...plan.missing, ...unplaced];
+    const noFolder = unplaced.length + (byPath ? plan.missing.filter((file) => isWebLink(file.path)).length : 0);
+    const next: RelinkView | null = missing.length ? { projectId, missing, questions: [], busy: false, dropped: noFolder === missing.length } : null;
+    setView(next);
+    latest.current = next;
     addLinked(projectId, plan.found.map(fileAt));
-    return { found: plan.found.length, missing: plan.missing.length, dropped: dropped.length };
+    return { found: plan.found.length, missing: missing.length, dropped: dropped.length - unplaced.length, unplaced: noFolder };
   }, [store, addLinked]);
 
   /** The session is moving to another project (or a new one): an unfinished reopen or Relink is dropped. */
@@ -152,26 +172,28 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     addLinked(projectId, pairs.map(({ missing, file }) => fileAt(relinkedLocation(missing, file))));
   }, [addLinked]);
 
-  /** Choose a folder; attach the sure matches, ask about the rest. */
-  const relink = useCallback(async () => {
+  /** Choose a folder; attach the sure matches, ask about the rest. Answers how many photos it attached. */
+  const relink = useCallback(async (): Promise<number> => {
     const now = latest.current;
-    if (!now || now.busy || !now.missing.length) return;
+    if (!now || now.busy || !now.missing.length) return 0;
     const mine = generation.current;
     setView({ ...now, busy: true });
     try {
       const wanted = new Set(now.missing.map((file) => file.name));
       const found = canLinkFiles() ? await filesForRelink(wanted, T.relinkChooseFolder) : canRememberWebFiles() ? await webFilesForRelink(wanted) : 'cancelled';
-      if (found === 'cancelled') return;
+      if (found === 'cancelled') return 0;
       const { files: list } = await store.read(now.projectId);
-      if (generation.current !== mine) return;
+      if (generation.current !== mine) return 0;
       // Only the photos that are here hold their paths: a missing photo's own path (a disk plugged back in) is offered.
       const result = matchRelink(now.missing, found, pathsInUse(list, now.missing));
       attach(now.projectId, result.attach);
       if (result.attach.length) tell('done', say('msgRelinked', { count: result.attach.length }));
       else if (!result.ask.length) tell('info', T.msgRelinkNone);
       setView((v) => (v && v.projectId === now.projectId ? { ...v, questions: result.ask } : v));
+      return result.attach.length;
     } catch {
       tell('error', T.msgAddFailed);
+      return 0;
     } finally {
       setView((v) => (v ? { ...v, busy: false } : v));
     }
@@ -220,5 +242,7 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     || PHOTO_SOURCE_KINDS.some((kind) => photoSourceBlock(kind) === null), []);
   /** Find moved photos needs a folder to look in: the desktop app, or a browser that can choose one. */
   const canFind = useMemo(() => canLinkFiles() || canRememberWebFiles(), []);
-  return { available, canFind, view, remember, reopen, cancel, relink, allow, answer, hide, forget };
+  /** The desktop app, where a photo has a path and a folder is chosen with the system's own chooser. */
+  const byPath = useMemo(() => canLinkFiles(), []);
+  return { available, canFind, byPath, view, remember, reopen, cancel, relink, allow, answer, hide, forget };
 }

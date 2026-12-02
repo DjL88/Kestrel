@@ -211,12 +211,15 @@ export function graphInviteRequest(driveId: string, itemId: string, emails: read
   };
 }
 
+/** Why a drive said no, as a kind the screen turns into words, with the provider's own message when it gave one. */
+export type DriveRefusalKind = 'signIn' | 'organisation' | 'rateLimit' | 'notAllowed' | 'notFound' | 'offline' | 'badEmail' | 'failed';
+export interface DriveRefusal { kind: DriveRefusalKind; theirs: string | null; status?: number }
+
 /**
- * A provider's refusal, in plain words. Organisation rules (external sharing off, data loss prevention, conditional
- * access) are enforced by Google or Microsoft, so we say whose rule it is and pass on their own message.
+ * Organisation rules (external sharing off, data loss prevention, conditional access) are enforced by Google or
+ * Microsoft, so the kind says whose rule it was and their own message is passed on.
  */
-export function explainDriveRefusal(provider: DriveProvider, status: number, body: unknown): string {
-  const who = provider === 'googledrive' ? 'Google' : 'Microsoft';
+export function driveRefusal(_provider: DriveProvider, status: number, body: unknown): DriveRefusal {
   const err = ((body as Record<string, unknown> | null)?.error ?? {}) as Record<string, unknown>;
   const theirs = clean(err.message, 300);
   const reasons = new Set<string>();
@@ -224,17 +227,30 @@ export function explainDriveRefusal(provider: DriveProvider, status: number, bod
   if (Array.isArray(err.errors)) for (const e of err.errors as Record<string, unknown>[]) if (typeof e?.reason === 'string') reasons.add(e.reason);
   const inner = err.innerError as Record<string, unknown> | undefined;
   if (typeof inner?.code === 'string') reasons.add(inner.code);
-  const said = theirs ? ` ${who} said: "${theirs}"` : '';
   const has = (...codes: string[]) => codes.some((c) => reasons.has(c));
-  if (status === 401 || has('InvalidAuthenticationToken', 'authError', 'InteractionRequired')) return `${who} needs you to sign in again before sharing.${said}`;
-  if (has('shareOutNotPermitted', 'shareInNotPermitted', 'cannotShareTeamDriveWithNonGoogleAccounts', 'teamDrivesSharingRestrictionNotAllowed', 'invalidSharingRequest', 'notAllowed', 'accessRestricted'))
-    return `Your organisation's ${who} settings don't allow this share, for example sharing outside the organisation. Ask whoever manages your ${who} account.${said}`;
-  if (has('sharingRateLimitExceeded', 'rateLimitExceeded', 'userRateLimitExceeded', 'activityLimitReached', 'quotaLimitReached') || status === 429)
-    return `${who} is limiting how many shares can be sent just now. Try again in a little while.${said}`;
-  if (has('insufficientFilePermissions', 'accessDenied', 'forbidden') || status === 403)
-    return `${who} says you can't share this folder. Only people the folder's owner allows can invite others.${said}`;
-  if (status === 404 || has('notFound', 'itemNotFound')) return `${who} can't find the shared folder. It may have been moved, deleted or unshared.${said}`;
-  return `${who} didn't share the folder (error ${status}).${said}`;
+  const kind: DriveRefusalKind =
+    status === 401 || has('InvalidAuthenticationToken', 'authError', 'InteractionRequired') ? 'signIn'
+    : has('shareOutNotPermitted', 'shareInNotPermitted', 'cannotShareTeamDriveWithNonGoogleAccounts', 'teamDrivesSharingRestrictionNotAllowed', 'invalidSharingRequest', 'notAllowed', 'accessRestricted') ? 'organisation'
+    : has('sharingRateLimitExceeded', 'rateLimitExceeded', 'userRateLimitExceeded', 'activityLimitReached', 'quotaLimitReached') || status === 429 ? 'rateLimit'
+    : has('insufficientFilePermissions', 'accessDenied', 'forbidden') || status === 403 ? 'notAllowed'
+    : status === 404 || has('notFound', 'itemNotFound') ? 'notFound'
+    : 'failed';
+  return { kind, theirs, status };
+}
+
+/** A refusal in plain British English (logs, tests and the control plane; the app uses its own translated words). */
+export function explainDriveRefusal(provider: DriveProvider, status: number, body: unknown): string {
+  const who = provider === 'googledrive' ? 'Google' : 'Microsoft';
+  const { kind, theirs } = driveRefusal(provider, status, body);
+  const said = theirs ? ` ${who} said: "${theirs}"` : '';
+  switch (kind) {
+    case 'signIn': return `${who} needs you to sign in again before sharing.${said}`;
+    case 'organisation': return `Your organisation's ${who} settings don't allow this share, for example sharing outside the organisation. Ask whoever manages your ${who} account.${said}`;
+    case 'rateLimit': return `${who} is limiting how many shares can be sent just now. Try again in a little while.${said}`;
+    case 'notAllowed': return `${who} says you can't share this folder. Only people the folder's owner allows can invite others.${said}`;
+    case 'notFound': return `${who} can't find the shared folder. It may have been moved, deleted or unshared.${said}`;
+    default: return `${who} didn't share the folder (error ${status}).${said}`;
+  }
 }
 
 // ---- What the shared folder holds ---------------------------------------------------------------------------------

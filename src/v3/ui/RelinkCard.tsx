@@ -12,6 +12,7 @@ import { shownPath } from '../../core/webFileLinks';
 import { T, say } from './text';
 
 const SHOWN = 12;
+const keyOf = (file: V3FileLocation) => file.path || `${file.name}|${file.size}|${file.lastModified}`;
 
 export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide, canFind = true }: {
   view: RelinkView;
@@ -41,15 +42,15 @@ export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide, canFind 
   return (
     <section className="v3-card v3-relink" aria-labelledby="v3-relink-title" data-testid="v3-relink">
       <h3 id="v3-relink-title" className="v3-section-heading">{T.relinkHeading} ({view.missing.length})</h3>
-      <p className="v3-note"><Icon name="warning" /> <span>{T.relinkLead}</span></p>
+      <p className="v3-note"><Icon name="warning" /> <span>{view.dropped ? T.relinkLeadDropped : T.relinkLead}</span></p>
       <ul className="v3-plain-list">
         {view.missing.slice(0, SHOWN).map((file) => (
-          <li key={file.path}><strong>{file.name}</strong> · <span>{T.relinkNotFound}</span> <span className="v3-muted">{shownPath(file.path)}</span></li>
+          <li key={keyOf(file)}><strong>{file.name}</strong> · <span>{T.relinkNotFound}</span>{!view.dropped && <> <span className="v3-muted">{shownPath(file.path)}</span></>}</li>
         ))}
         {extra > 0 && <li className="v3-muted">+{extra}</li>}
       </ul>
       {view.questions.map((question) => (
-        <div key={question.missing.path} role="group" aria-label={question.missing.name} className="v3-confirm" data-testid="v3-relink-question">
+        <div key={keyOf(question.missing)} role="group" aria-label={question.missing.name} className="v3-confirm" data-testid="v3-relink-question">
           <p>{say(question.reason === 'time' ? 'relinkAskTime' : 'relinkAskSeveral', { name: question.missing.name })}</p>
           <ul className="v3-plain-list">
             {question.candidates.map((file) => (

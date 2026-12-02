@@ -43,6 +43,30 @@ for (const [name, recipe] of [
   });
 }
 
+test('regional capture sharpening and deblur match the full render tile for tile', async () => {
+  const p = picture(560, 430);
+  // The generic profile is calibrated on a large image. Use 8,256 as the actual frame's long edge for
+  // both the reference and the regional path, so the stronger capture and deblur kernels both run.
+  const edge = 8256;
+  const recipe: PhotoEdit = {
+    exposure: 0.3, warmth: 0, colour: 0, captureSharpen: { amount: 0.9, profile: 'nikon-z8' },
+    deblur: 1, texture: 0.7, clarity: 0.5, sharpen: 0.8,
+  };
+  const staged = { ...p, data: p.data.slice() };
+  const key = await stageFull(staged, recipe);
+  const reference = { ...staged, data: staged.data.slice() };
+  finishStageRgb16(reference, recipe, edge);
+
+  const region = { x: 140, y: 80, width: 420, height: 350 };
+  const part = new DetailSession('a', cropRgb16(staged, region), key, { x: region.x, y: region.y, fullWidth: edge, fullHeight: p.height });
+  const interior = { x: 310, y: 238, width: 72, height: 60 };
+  const edgeTile = { x: 330, y: 375, width: 80, height: 55 };
+  const tiles = part.tiles(recipe, [interior, edgeTile]);
+  assert.ok(tiles && tiles !== 'outside');
+  for (const tile of tiles) assert.deepEqual(tile.picture.data, cropRgb16(reference, tile.rect).data);
+  assert.equal(part.finishes, 2, 'each visible tile was finished independently');
+});
+
 test('tiles are cached; a changed stage asks for a new develop', async () => {
   const p = picture();
   const recipe: PhotoEdit = { exposure: 0.4, warmth: 0, colour: 0 };

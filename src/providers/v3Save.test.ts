@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { saveOneFile, startSavingFiles } from './v3Save';
+import { saveWithDialog } from './desktopShell';
+import { saveOneFile, saveRoute, startSavingFiles, stoppingOnDecline, unnamedPlaceWords } from './v3Save';
 
 type Invoke = (command: string, args: unknown, options?: unknown) => Promise<unknown>;
 type After = { after(fn: () => void): void };
@@ -177,4 +178,111 @@ test('in the desktop app an export never overwrites or removes a file already th
   assert.equal(text(app.files.get(`${folder}/DSC_0002.jpg`)), 'not ours', 'the file that was there is unchanged');
   assert.equal(app.commands.includes('plugin:fs|remove'), false, 'and never removed');
   assert.equal(text(app.files.get(path)), 'first');
+});
+
+/**
+ * The phone or tablet app (Tauri on iOS or Android): a fake bridge whose Save dialog hands back an opaque link to a new,
+ * empty file the system made (a content:// link on Android, a security-scoped file URL on iOS), as the dialog plugin does.
+ */
+function phoneApp(t: After, answers: { links: (string | null)[]; userAgent?: string; existing?: Record<string, string> }) {
+  const files = new Map<string, Uint8Array>(Object.entries(answers.existing ?? {}).map(([k, v]) => [k, new TextEncoder().encode(v)]));
+  const commands: string[] = [];
+  const asked: { defaultPath?: string }[] = [];
+  const handles = new Map<number, string>();
+  let nextHandle = 1;
+  const links = [...answers.links];
+  const invoke: Invoke = async (command, args) => {
+    commands.push(command);
+    const a = args as Record<string, unknown>;
+    switch (command) {
+      case 'plugin:dialog|save': {
+        asked.push((a.options ?? {}) as { defaultPath?: string });
+        const link = links.shift() ?? null;
+        // The system makes the file empty when it is chosen, unless the provider handed back one already there.
+        if (link && !files.has(link)) files.set(link, new Uint8Array());
+        return link;
+      }
+      case 'plugin:fs|open': {
+        const path = String(a.path);
+        assert.notEqual((a.options as { createNew?: boolean }).createNew, true, 'a phone opens the file the system made');
+        if (!files.has(path)) throw 'No such file';
+        handles.set(nextHandle, path);
+        return nextHandle++;
+      }
+      case 'plugin:fs|fstat': return { size: files.get(handles.get(a.rid as number)!)!.length, isFile: true, isDirectory: false, isSymlink: false, mtime: null, atime: null, birthtime: null, readonly: false };
+      case 'plugin:fs|write': {
+        const path = handles.get(a.rid as number)!;
+        const data = new Uint8Array(a.data as Uint8Array);
+        const before = files.get(path)!;
+        const joined = new Uint8Array(before.length + data.length);
+        joined.set(before); joined.set(data, before.length);
+        files.set(path, joined);
+        return data.byteLength;
+      }
+      case 'plugin:fs|close': case 'plugin:resources|close': return;
+      default: throw new Error(`unexpected ${command}`);
+    }
+  };
+  install(t, 'window', { __TAURI_INTERNALS__: { invoke, transformCallback: () => 0 } });
+  install(t, 'document', { documentElement: {}, createElement: () => { throw new Error('No <a download> in the phone app: its web view has no download manager.'); } });
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: answers.userAgent ?? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15', maxTouchPoints: 5 } });
+  t.after(() => {
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  return { files, commands, asked };
+}
+
+test('which saving each device uses, and what its receipt says when there is no folder to name', async (t) => {
+  browserPage(t);
+  assert.equal(saveRoute(), 'downloads');
+  assert.equal(unnamedPlaceWords(), 'savedToDownloads');
+  desktopApp(t, {});
+  assert.equal(saveRoute(), 'folder');
+  phoneApp(t, { links: [] });
+  assert.equal(saveRoute(), 'each');
+  assert.equal(unnamedPlaceWords(), 'savedWhereChosen', 'never "your browser\'s downloads" in the phone app: it has none');
+});
+
+test('in the phone app one file goes through the system Save dialog and is really written, not handed to a download link', async (t) => {
+  const link = 'file:///private/var/mobile/Library/Mobile%20Documents/com~apple~CloudDocs/Pictures/video.mp4';
+  const app = phoneApp(t, { links: [link] });
+  assert.deepEqual(await saveOneFile(new Blob(['mp4 bytes']), 'video.mp4'), { saved: true, where: null });
+  assert.equal(text(app.files.get(link)), 'mp4 bytes');
+  assert.deepEqual(app.asked.map((o) => o.defaultPath), ['video.mp4'], 'only the name: no desktop Pictures folder is looked up');
+  assert.equal(app.commands.some((c) => c.startsWith('plugin:path|') || c.startsWith('plugin:opener|')), false, 'no folder, no Finder');
+});
+
+test('in the phone app a cancelled Save dialog writes nothing and says so', async (t) => {
+  const app = phoneApp(t, { links: [null] });
+  assert.deepEqual(await saveOneFile(new Blob(['x']), 'kestrel-styles.json'), { saved: false });
+  assert.equal(app.files.size, 0);
+});
+
+test('in the phone app several files ask once each, and a cancel stops asking and stops the job', async (t) => {
+  const first = 'content://com.android.externalstorage.documents/document/primary%3APictures%2FDSC_0001.jpg';
+  const app = phoneApp(t, { links: [first, null, 'content://never-asked'], userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36' });
+  const run = await startSavingFiles();
+  assert.ok(run);
+  assert.equal(run.where, null, 'no folder name comes back from the system dialog');
+  let stops = 0;
+  const saving = stoppingOnDecline(run, () => { stops += 1; });
+  await saving.save(new Blob(['first']), 'DSC_0001.jpg');
+  assert.equal(text(app.files.get(first)), 'first');
+  await assert.rejects(saving.save(new Blob(['second']), 'DSC_0002.jpg'), /msgExportCancelled/);
+  assert.equal(stops, 1, 'the job is told to stop making files nobody will place');
+  await assert.rejects(saving.save(new Blob(['third']), 'DSC_0003.jpg'), /msgExportCancelled/);
+  assert.equal(app.commands.filter((c) => c === 'plugin:dialog|save').length, 2, 'no dialog after the cancel');
+  assert.equal(saving.declined?.(), true);
+});
+
+test('in the phone app a link whose text carries no file name is accepted (Android Downloads ids), and a full file is never written over', async (t) => {
+  const downloads = 'content://com.android.providers.downloads.documents/document/msf%3A31';
+  const taken = 'content://com.android.externalstorage.documents/document/primary%3ADCIM%2FDSC_0001.NEF';
+  const app = phoneApp(t, { links: [downloads, taken], existing: { [taken]: 'the original' }, userAgent: 'Mozilla/5.0 (Linux; Android 15) Mobile' });
+  assert.equal(await saveWithDialog(new Blob(['xmp']), 'shoot.xmp', true), true, 'the name was chosen in the dialog; the link need not show it');
+  assert.equal(text(app.files.get(downloads)), 'xmp');
+  await assert.rejects(saveWithDialog(new Blob(['export']), 'DSC_0001.jpg'), /already contains data/);
+  assert.equal(text(app.files.get(taken)), 'the original', 'an original handed back by a provider is never truncated');
 });

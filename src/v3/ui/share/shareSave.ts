@@ -32,7 +32,7 @@ import { platformFit, shareFileName, type ShareShape } from '../../../core/share
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
-import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
+import { saveOneFile, startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselView';
 import { sharePlace } from '../placeWords';
@@ -125,10 +125,12 @@ type Failed = { id: string; name: string; message: string };
  * with the engine's own export, so one question). Null: the question was cancelled, nothing is made (the job ends as
  * stopped, each file listed as cancelled). A folder that cannot be written: each file is listed as not saved.
  */
-async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExportCancelled' | 'msgExportFailed' }> {
+async function savingFor(stop: () => void): Promise<{ saving: SavingFiles } | { message: 'msgExportCancelled' | 'msgExportFailed' }> {
   try {
     const saving = await startSavingFiles();
-    return saving ? { saving } : { message: 'msgExportCancelled' };
+    // Phone and tablet apps ask for each file: a cancelled Save dialog stops the whole save (`stop`), as a cancelled
+    // folder question does on the desktop.
+    return saving ? { saving: stoppingOnDecline(saving, stop) } : { message: 'msgExportCancelled' };
   } catch {
     return { message: 'msgExportFailed' };
   }
@@ -150,7 +152,7 @@ export function startShareSave(
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
-  return engine.startTask({
+  const jobId: string = engine.startTask({
     kind: 'share',
     name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
     total: outputs.length,
@@ -176,7 +178,7 @@ export function startShareSave(
         const detailsLine = tally.files === 0 ? [] : [detailed > 0 ? say('receiptCameraDetailsIn', { count: detailed }) : T.receiptCameraDetailsOut];
         return { failed, notes: [...formatLines(tally), ...detailsLine], ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
       };
-      const place = await savingFor();
+      const place = await savingFor(() => engine.stopJob(jobId));
       if (!('saving' in place)) {
         for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
         return finish();
@@ -291,11 +293,12 @@ export function startShareSave(
       return finish();
     },
   });
+  return jobId;
 }
 
 /** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
 export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number, zip = false): string {
-  return engine.startTask({
+  const jobId: string = engine.startTask({
     kind: 'export',
     name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
     total: panels.length,
@@ -303,7 +306,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       const failed: Failed[] = [];
       const used = new Set<string>();
       let count = 0;
-      const place = await savingFor();
+      const place = await savingFor(() => engine.stopJob(jobId));
       if (!('saving' in place)) {
         for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
         return { failed };
@@ -369,6 +372,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });
+  return jobId;
 }
 
 /**

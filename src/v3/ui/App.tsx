@@ -36,6 +36,7 @@ import { withLiveShoot } from './liveShootJob';
 import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
+import { setPlaceBack } from '../../providers/overlayBack';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
 import { movePlace } from './placeMotion';
@@ -297,6 +298,20 @@ export default function App({ engine }: { engine: V3Engine }) {
     void relink.reopen(id).then((opened) => {
       if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
       if (!opened) { readd(); return; }
+      // Every photo was dropped in, so none has a folder yet: on the desktop app the folder is asked for once, now
+      // (this press opens the chooser), its photos are matched by name, size and time, and it is remembered.
+      if (opened !== 'access' && relink.byPath && opened.found === 0 && opened.unplaced > 0 && opened.unplaced === opened.missing) {
+        tell('info', say('msgReopenChoose', { name }));
+        void relink.relink().then((attached) => {
+          if (attached < opened.missing) return; // the rest stay listed on Add, with Find moved photos
+          setPlace((current) => {
+            if (current !== 'add') return current;
+            tell('info', T.msgOpenedChoose);
+            return 'choose';
+          });
+        });
+        return;
+      }
       afterReopen(name, opened);
     }, readd);
   }, [engine, projects, go, tell, relink, afterReopen]);
@@ -406,6 +421,11 @@ export default function App({ engine }: { engine: V3Engine }) {
     const to = backPlace(place);
     if (to) go(to);
   }, [commands, place, go]);
+  // The phone and tablet apps' system Back (Android) does what the top bar's Back does, once no sheet is open; on Add,
+  // with nowhere to go back to, it leaves the app (providers/overlayBack.ts). Nothing happens in a browser or on a computer.
+  const canGoBack = backPlace(place) !== null || commands.registered().has('nav.back');
+  useEffect(() => { setPlaceBack(canGoBack ? back : null); }, [canGoBack, back, registeredVersion]);
+  useEffect(() => () => setPlaceBack(null), []);
 
   const registered = useMemo(() => commands.registered(), [commands, registeredVersion]);
   const showUndo = place === 'edit' || registered.has('edit.undo');
@@ -539,7 +559,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest} clientPicks={clientPicks}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
-                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} projectTitle={projectTitle.current(projects.state.activeId)} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>

@@ -45,3 +45,14 @@ export class OverlayBack<T> {
 
   get depth(): number { return this.stack.length; }
 }
+
+/**
+ * How many history entries to add or drop so the app holds exactly `wanted` (one per open dialog, plus one while a
+ * place can go back), when it holds `held` now. Entries are all alike, so only the count matters.
+ */
+export function historyEntriesFor(held: number, wanted: number): OverlaySync {
+  const count = (n: number) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const have = count(held);
+  const want = count(wanted);
+  return want >= have ? { push: want - have, pop: 0 } : { push: 0, pop: have - want };
+}

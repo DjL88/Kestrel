@@ -10,7 +10,7 @@ import { SWIPE_REVEAL, swipeIntent, swipeOffset, swipeSettles } from './projectS
 import { language } from '../../i18n/messages';
 import { Icon } from './Icons';
 import {
-  PROJECT_SORTS, carryOnTarget, daysLeft, editedWhen, orderedProjects, toV2Project, type V3DeletedRecord, type V3ProjectRecord,
+  PROJECT_SORTS, carryOnTarget, daysLeft, editedWhen, orderedProjects, searchProjects, toV2Project, type V3DeletedRecord, type V3ProjectRecord,
   type V3ProjectSort, type V3ProjectsState,
 } from './projects';
 import { T, say } from './text';
@@ -37,14 +37,18 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
   onSignIn: () => void;
   onDismissHint: () => void;
 }) {
-  const list = orderedProjects(state, language);
+  const all = orderedProjects(state, language);
+  const [query, setQuery] = useState('');
+  // Search shows once a list is long enough to need it (board: "Search projects" beside New project).
+  const searchable = all.length > 3;
+  const list = searchable ? searchProjects(all, query) : all;
   const deleted = state.deleted ?? [];
   const last = carryOnTarget(state);
   // The open shoot already has Carry on below (with Forget); this one picks up a shoot that is not open.
   const carryOn = last && !(last.id === state.activeId && photosOpen > 0) ? last : null;
   const headingId = useId();
   const sortId = useId();
-  if (list.length === 0 && deleted.length === 0 && !greeting && !showHint) return null;
+  if (all.length === 0 && deleted.length === 0 && !greeting && !showHint) return null;
   return (
     <section className="v3-projects" aria-labelledby={list.length ? headingId : undefined} data-testid="v3-projects">
       {greeting && <p className="v3-welcome-back" data-testid="v3-welcome-back"><strong>{greeting}</strong></p>}
@@ -57,11 +61,17 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
           </button>
         </p>
       )}
-      {list.length > 0 && (
+      {all.length > 0 && (
         <>
           <header className="v3-projects-head">
             <h2 id={headingId} className="v3-section-heading">{T.projectsHeading}</h2>
             <div className="v3-row">
+              {searchable && (
+                <span className="v3-projects-search">
+                  <input type="search" className="v3-input" value={query} onChange={(event) => setQuery(event.currentTarget.value)}
+                    placeholder={T.homeSearchProjects} aria-label={T.homeSearchProjects} data-testid="v3-projects-search" />
+                </span>
+              )}
               {carryOn && (
                 <button type="button" className="v3-button" onClick={() => onOpen(carryOn.id)} title={T.projectsCarryOnHint} data-testid="v3-projects-carry-on">
                   <span>{say('projectsCarryOnNamed', { name: carryOn.title })}</span><Icon name="right" />
@@ -81,6 +91,9 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
               )}
             </div>
           </header>
+          {list.length === 0 && query.trim() && (
+            <p className="v3-muted" role="status" data-testid="v3-projects-search-none">{say('homeSearchNone', { text: query.trim() })}</p>
+          )}
           <ul className="v3-project-list" aria-labelledby={headingId}>
             {list.map((record) => (
               <ProjectCard key={record.id} record={record} open={record.id === state.activeId && photosOpen > 0}
