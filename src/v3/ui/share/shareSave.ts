@@ -44,7 +44,7 @@ import { zipName, zipSaving, type ZipSaving } from '../shareZip';
 import { colourOf, drawCollageMark, drawMarkOnPiece, drawRows, drawShape, fontsReady, loadImage, splitInk, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
-export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
+export interface SaveProgress { done: number; total: number; saved: number; stopped?: boolean; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
 
 /** The largest canvas this browser can draw (iOS and iPadOS Safari stop near 16.7 MP); larger files are refused, never shrunk. */
 function canvasLimit(): number {
@@ -407,21 +407,33 @@ function blurredCover(image: CanvasImageSource, sw: number, sh: number, width: n
   return canvas;
 }
 
+/** Stop can prevent a save from starting; it cannot take back a write already handed to the platform. */
+function checkCollageStop(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('msgExportCancelled');
+}
+
 /** Save the collage's active page with V2's collage renderer (the same geometry as the preview). */
 export async function saveCollage(
   engine: V3Engine, doc: CollageDocument, page: SharePage, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
   background?: CollageBackground,
   /** The Formats watermark, drawn on the page ("Add my watermark"), as the preview shows it. */
   mark: CarouselMark | null = null,
+  signal?: AbortSignal,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: 1, saved: 0, inJob: 0, failed: [], jobId: null };
   const blur = background?.kind === 'blurred-photo' ? background : null;
   let backgroundPending = !!collagePage(doc).backgroundPhotoId;
   const load = async (id: string, need?: { width: number; height: number }): Promise<CollageImage> => {
+    checkCollageStop(signal);
     const photo = photos.get(id);
     if (!photo) throw new Error('msgShareNeedsEdit');
     const got = await fullSource(engine, photo);
-    if ('reason' in got) throw new Error(got.reason);
+    if ('reason' in got) { checkCollageStop(signal); throw new Error(got.reason); }
+    if (signal?.aborted) {
+      got.source.image.close();
+      engine.cancelDetail(id);
+      checkCollageStop(signal);
+    }
     // The renderer asks for the background photo first, at the page's size.
     if (backgroundPending && id === collagePage(doc).backgroundPhotoId && blur && need) {
       backgroundPending = false;
@@ -434,23 +446,30 @@ export async function saveCollage(
     return { image: got.source.image, width: got.source.width, height: got.source.height, release: () => { got.source.image.close(); engine.cancelDetail(id); } };
   };
   try {
+    checkCollageStop(signal);
     const format = PAGE_FORMAT[page];
     const output = format === 'a4-portrait' ? { kind: 'print' as const, dpi: 300 as const } : { kind: 'social' as const, scale: { kind: 'x2' as const } };
     // Never enlarged: a window with too few pixels for this page stops the save (the panel says how many, before).
     let enlarged = 0;
     const canvas = await renderCollagePage({ ...doc, format }, collagePage(doc), load, false, { output, onWindow: (drawn) => { if (drawn.low) enlarged += 1; } });
-    if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
-    if (mark) {
-      await fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
-      const ctx = canvas.getContext('2d');
-      if (ctx) drawCollageMark(ctx, mark, canvas.width, canvas.height);
-    }
-    const blob = await encodeCollagePage(canvas, 'jpeg');
-    release(canvas);
+    let blob: Blob;
+    try {
+      checkCollageStop(signal);
+      if (enlarged > 0) throw new Error('msgShareEnlarged');
+      if (mark) {
+        await fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
+        checkCollageStop(signal);
+        const ctx = canvas.getContext('2d');
+        if (ctx) drawCollageMark(ctx, mark, canvas.width, canvas.height);
+      }
+      blob = await encodeCollagePage(canvas, 'jpeg');
+    } finally { release(canvas); }
+    checkCollageStop(signal);
     if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
-    progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+    if (error instanceof Error && error.message === 'msgExportCancelled') progress.stopped = true;
+    else progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
   }
   progress.done = 1;
   onProgress(progress);
@@ -471,6 +490,7 @@ async function jpegBytes(canvas: HTMLCanvasElement, quality = 92): Promise<Uint8
 export async function saveCollagePdf(
   engine: V3Engine, doc: CollageDocument, size: PdfSize, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
   background?: CollageBackground,
+  signal?: AbortSignal,
 ): Promise<SaveProgress> {
   const page = collagePage(doc);
   const filled = page.slots.filter((slot) => slot.photoId);
@@ -478,6 +498,7 @@ export async function saveCollagePdf(
   const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
   const name = `inflight-photobook-${size}.pdf`;
   try {
+    checkCollageStop(signal);
     const check = pdfCheck(page, doc.format, size, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
     if (check.unsupported) throw new Error('collagePdfUnsupported');
     if (check.low > 0) throw new Error('collagePdfEnlarged');
@@ -485,13 +506,15 @@ export async function saveCollagePdf(
     const placed = pdfFrames(page, doc.format, size);
     const frames: PhotobookFrame[] = [];
     for (const [index, slot] of page.slots.entries()) {
+      checkCollageStop(signal);
       const at = placed[index];
       const frame: PhotobookFrame = { x: at.x, y: at.y, w: at.w, h: at.h, image: null, zoom: slot.zoom, panX: slot.panX, panY: slot.panY };
       const photo = slot.photoId ? photos.get(slot.photoId) : null;
       if (photo) {
         const got = await fullSource(engine, photo);
-        if ('reason' in got) throw new Error(got.reason);
+        if ('reason' in got) { checkCollageStop(signal); throw new Error(got.reason); }
         try {
+          checkCollageStop(signal);
           const [canvas, ctx] = canvasOf(got.source.width, got.source.height);
           try {
             ctx.drawImage(got.source.image, 0, 0);
@@ -503,6 +526,7 @@ export async function saveCollagePdf(
           got.source.image.close();
           engine.cancelDetail(photo.id);
         }
+        checkCollageStop(signal);
         progress.done += 1;
         tell();
       }
@@ -512,9 +536,11 @@ export async function saveCollagePdf(
     const blur = background?.kind === 'blurred-photo' ? background : null;
     const bgPhoto = page.backgroundPhotoId ? photos.get(page.backgroundPhotoId) : null;
     if (blur && bgPhoto) {
+      checkCollageStop(signal);
       const got = await fullSource(engine, bgPhoto);
-      if ('reason' in got) throw new Error(got.reason);
+      if ('reason' in got) { checkCollageStop(signal); throw new Error(got.reason); }
       try {
+        checkCollageStop(signal);
         // A blurred background carries no detail: drawn at 100 ppi of the page with its bleed, embedded as is.
         const mm = size === 'a3' ? { width: 297, height: 420 } : { width: 210, height: 297 };
         const px = (v: number) => Math.round(((v + 2 * PDF_BLEED_MM) / 25.4) * 100);
@@ -525,13 +551,15 @@ export async function saveCollagePdf(
         engine.cancelDetail(bgPhoto.id);
       }
     }
+    checkCollageStop(signal);
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
     if (!(await saveOneFile(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
-    progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+    if (error instanceof Error && error.message === 'msgExportCancelled') progress.stopped = true;
+    else progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
   }
   progress.done = progress.total;
   tell();

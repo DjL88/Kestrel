@@ -240,7 +240,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       const done = await work(controller.signal);
       setProgress(done);
       tell(done.failed.length ? 'error' : 'done', [
-        controller.signal.aborted ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved }),
+        done.stopped ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved }),
         done.inJob ? say('saveInJobs', { count: done.inJob }) : '',
         done.failed.length ? known(done.failed[0].reason) ?? T.msgShareCouldNotDraw : '',
       ].filter(Boolean).join(' '));
@@ -282,9 +282,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       tell('info', T.videoStarted);
     } else if (collage) {
       const byId = new Map(picks.map((p) => [p.id, p]));
-      void run(() => (collage.output === 'pdf'
-        ? saveCollagePdf(engine, collage.doc, collage.pdfSize ?? 'a4', byId, setProgress, collage.bg)
-        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg, collage.mark ? shareMark : null)));
+      void run((signal) => (collage.output === 'pdf'
+        ? saveCollagePdf(engine, collage.doc, collage.pdfSize ?? 'a4', byId, setProgress, collage.bg, signal)
+        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg, collage.mark ? shareMark : null, signal)));
     }
   };
 
@@ -366,7 +366,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       {(running || progress) && mode === 'collage' && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           {progress && <progress className="v3-progress" max={Math.max(1, progress.total)} value={progress.done} aria-label={say('saveProgress', { done: progress.done, total: progress.total })} />}
-          <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say('saveDone', { count: progress.saved }) : ''}
+          <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say(progress.stopped ? 'saveStopped' : 'saveDone', { count: progress.saved }) : ''}
             {progress?.inJob ? ` ${say('saveInJobs', { count: progress.inJob })}` : ''}</p>
           {running && <button type="button" className="v3-button v3-small" onClick={() => stop.current?.abort()}>{T.exportStop}</button>}
         </div>
