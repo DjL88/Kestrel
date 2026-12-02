@@ -34,7 +34,7 @@ test('accounts are admin-only, validate the month, and show only that month with
     assert.equal(r.body.transactions[0].storeFeeMinor, 195);
     assert.equal(r.body.transactions[0].accountId, undefined, 'no account ids on the accounts page');
     assert.equal(r.body.transactions[0].emailHash, undefined);
-    assert.deepEqual(r.body.costModel, { reservedPence: 340, ceilingPence: 1500 });
+    assert.deepEqual(r.body.costModel, { reservedPence: 340, ceilingPence: 1500, processingPence: 0 });
 
     const october = await h.call('GET', '/v1/admin/accounts?month=2026-10', { token: h.adminToken });
     assert.equal(october.body.transactions.length, 1);
