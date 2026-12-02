@@ -8,7 +8,7 @@
  * A receipt names every photo that needs a person: files that could not be opened (with the reason), photos held for
  * you to look at, photos left as shot and photos that could not be edited. Nothing is ever quietly dropped.
  */
-import type { V3CloudTally, V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import { EDITING_ALL_JOB, type V3CloudTally, type V3Job, type V3JobKind, type V3Photo, type V3Snapshot } from '../contract';
 import { unnamedPlaceWords } from '../../providers/v3Save';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
@@ -57,7 +57,7 @@ export interface JobsView {
 }
 
 const WHY: Record<NonNullable<V3CloudTally['lastFallback']>, keyof typeof T> = {
-  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff',
+  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff', 'no-runs': 'hybridWhyNoRuns',
 };
 
 /** "12 in the cloud, 4 on this device — connection lost": the counts, and why some came back, never more. */
@@ -105,7 +105,7 @@ function importJob(snapshot: V3Snapshot): { job: ShellJob | null; receipt: Recei
   };
 }
 
-function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: Receipt | null } {
+function editJob(photos: readonly V3Photo[], paused = false): { job: ShellJob | null; receipt: Receipt | null } {
   // A pick edited by hand is not part of "Editing your best": preparing the photo on screen is not a batch job, and a
   // photo opened as shot was not edited, so neither is shown or counted here.
   const picks = photos.filter((photo) => photo.picked && photo.edit.byHand !== true);
@@ -113,7 +113,16 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
   const settled = picks.filter((photo) => SETTLED.has(photo.edit.status));
   if (picks.some((photo) => isEditing(photo.edit.status))) {
     const done = settled.length;
-    return { job: { id: 'edit', title: T.jobEdit, state: 'running', done, total: picks.length, status: say('jobOf', { done, total: picks.length }) }, receipt: null };
+    // Pause and Stop always work here too (owner, 2 Dec: "can't pause or quit the job"): they act on all background editing
+    // of picks (EDITING_ALL_JOB), whatever started it, as the engine's own job's do.
+    return {
+      job: {
+        id: 'edit', title: T.jobEdit, state: paused ? 'paused' : 'running', done, total: picks.length,
+        status: paused ? T.jobPausedWord : say('jobOf', { done, total: picks.length }),
+        engineId: EDITING_ALL_JOB, canStop: true, canPause: true,
+      },
+      receipt: null,
+    };
   }
   if (settled.length === 0) return { job: null, receipt: null };
   const left = settled.filter((photo) => photo.edit.status === 'left-as-shot');
@@ -265,7 +274,7 @@ export function jobsFromSnapshot(snapshot: V3Snapshot): JobsView {
   const engine = contractJobs(snapshot);
   // The engine's own import and "editing your best" jobs replace the ones worked out from the photos, never both.
   const reading = engine.kinds.has('import') ? { job: null, receipt: null } : importJob(snapshot);
-  const editing = engine.kinds.has('edit-best') ? { job: null, receipt: null } : editJob(snapshot.photos);
+  const editing = engine.kinds.has('edit-best') ? { job: null, receipt: null } : editJob(snapshot.photos, snapshot.editingPaused === true);
   return {
     running: [reading.job, editing.job, prewarmJob(snapshot), ...engine.jobs].filter((job): job is ShellJob => job !== null),
     // Engine jobs arrive newest first; then editing, then reading.

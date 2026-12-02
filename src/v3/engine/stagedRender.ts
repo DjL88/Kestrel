@@ -18,6 +18,12 @@ export type StageCache = Map<string, { key: string; picture: Rgb16Image }>;
 
 const copyOf = (p: Rgb16Image): Rgb16Image => ({ width: p.width, height: p.height, data: p.data.slice() });
 
+/**
+ * Another engine for a working copy's stage (the Rust edit stage, natively on every core in the desktop app): a new
+ * picture the same size, or null when it cannot (the TypeScript stage is then made instead). Never used for exports.
+ */
+export type OtherStage = (picture: Rgb16Image, recipe: PhotoEdit, lens: { x: number; y: number; r?: number }) => Promise<Rgb16Image | null>;
+
 /** The working copy edited with `recipe`, reusing photo `id`'s kept stage when its settings match. `id` null keeps nothing. */
 export function renderWorking(cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Rgb16Image {
   const out = copyOf(stageOf(cache, id, picture, recipe).picture);
@@ -31,9 +37,9 @@ export function renderWorking(cache: StageCache, id: string | null, picture: Rgb
  */
 export async function renderWorkingSplit(
   cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit,
-  tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>, threads?: DenoiseThreads,
+  tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>, threads?: DenoiseThreads, other?: OtherStage,
 ): Promise<Rgb16Image> {
-  const stage = threads ? await stageOfThreaded(cache, id, picture, recipe, threads) : stageOf(cache, id, picture, recipe);
+  const stage = threads ? await stageOfThreaded(cache, id, picture, recipe, threads, other) : stageOf(cache, id, picture, recipe);
   const out = copyOf(stage.picture);
   finishBeforeToneRgb16(out, recipe);
   await tone(out.data, recipe);
@@ -78,17 +84,24 @@ export function stageOf(cache: StageCache, id: string | null, picture: Rgb16Imag
 /**
  * `stageOf` with the own denoise's tiles spread over `threads` (master16.ts `editStageRgb16Threaded`, the same samples
  * value for value): a Noise change, or an Exposure change across a half stop of lift, stages again on every spare core
- * instead of one.
+ * instead of one. With `other` (the Rust stage), that engine is asked first, and the TypeScript stage made only when it
+ * cannot.
  */
 export async function stageOfThreaded(
-  cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads,
+  cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads, other?: OtherStage,
 ): Promise<{ key: string; picture: Rgb16Image }> {
   const key = editStageKey(recipe);
   let stage = id ? cache.get(id) : undefined;
   if (!stage || stage.key !== key) {
-    const copy = copyOf(picture);
-    await editStageRgb16Threaded(copy, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0), threads);
-    stage = { key, picture: copy };
+    const lens = lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0);
+    const made = other ? await other(picture, recipe, lens).catch(() => null) : null;
+    if (made && made.width === picture.width && made.height === picture.height && made.data.length === picture.data.length) {
+      stage = { key, picture: made };
+    } else {
+      const copy = copyOf(picture);
+      await editStageRgb16Threaded(copy, recipe, lens, threads);
+      stage = { key, picture: copy };
+    }
   }
   if (id) keepStage(cache, id, stage);
   return stage;

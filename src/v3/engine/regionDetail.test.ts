@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { padded, regionCovers, regionFor, regionMargin, regionSafe } from './regionDetail';
+import { areaSafe, padded, regionCovers, regionFor, regionMargin, regionSafe } from './regionDetail';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 
 const Z8 = { width: 8256, height: 5504 };
@@ -51,4 +51,11 @@ test('only edits that are the same on part of the picture use the region develop
 test('the region develop is the default develop: never used with the highlights brought back', () => {
   assert.equal(regionSafe({ ...DEFAULT_EDIT, recoveryEv: -1.5 }), false);
   assert.equal(regionSafe({ ...DEFAULT_EDIT }), true);
+});
+
+test('the desktop region (areaSafe): own denoise, healing and highlights back are fine; denoise zones and whole-frame finishes are not', () => {
+  assert.equal(areaSafe({ exposure: 1, warmth: 0, colour: 0, denoiseOwn: 0.6, denoise: 0.5 }), true, 'own denoise: whole-frame model, region tiles');
+  assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, heal: [{ id: 'h1', x: 0.5, y: 0.5, sx: 0.4, sy: 0.4, r: 0.02, mode: 'heal' }] } as PhotoEdit), true, 'healing runs on the whole picture first');
+  assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, denoiseZones: { shadows: 0.5 } }), false, 'denoise zones keep the whole stage');
+  assert.equal(areaSafe({ exposure: 0, warmth: 0, colour: 0, vignette: { amount: -0.4 } } as PhotoEdit), false, 'a whole-frame finish keeps the whole stage');
 });

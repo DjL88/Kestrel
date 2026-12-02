@@ -21,6 +21,8 @@ import { plainReason, safeAddress, UPLOADS_PATH, KEPT_COPY_HEADER } from './proc
 import { parseUploadTicket } from '../core/processingWire';
 import { stageConsents, type StageConsents } from './stageConsent';
 import { cloudStageSwitches, readMeasuredUplink, readProcessingSettings, readProcessingToken } from './processingSettings';
+import { runTicketSource, type RunTicketSource } from './runTickets';
+import { RUN_TICKET_HEADER } from '../core/runTicket';
 
 // ---------------------------------------------------------------- the ledger: where each stage's items ran
 
@@ -140,13 +142,14 @@ const PRIVATE = { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-re
  */
 export async function developHalfOnService(
   endpoint: string, about: Pick<ProcessingServiceAbout, 'directMaxBytes' | 'uploads' | 'maxInputBytes'>, file: Blob,
-  options: { token?: string | null; signal?: AbortSignal; fetch?: typeof fetch } = {},
+  options: { token?: string | null; ticket?: string | null; signal?: AbortSignal; fetch?: typeof fetch } = {},
 ): Promise<HalfDevelopAnswer> {
   const base = parseProcessingEndpoint(endpoint);
   if (!base) throw new StageError('No cloud processing service is set in Settings.', null, false);
   if (file.size > about.maxInputBytes) throw new StageError('The file is larger than the service accepts.', 413, false);
   const fetcher = options.fetch ?? fetch;
-  const auth: Record<string, string> = options.token ? { authorization: `Bearer ${options.token}` } : {};
+  // A cloud-run ticket pays for this photo in place of the shared token (src/core/runTicket.ts).
+  const auth: Record<string, string> = options.ticket ? { [RUN_TICKET_HEADER]: options.ticket } : options.token ? { authorization: `Bearer ${options.token}` } : {};
   const call = async (url: string, init: RequestInit, reached: boolean) => {
     try { return await fetcher(url, { ...PRIVATE, ...init, signal: options.signal }); } catch (error) {
       if (isAbort(error) || (error as { name?: string })?.name === 'TimeoutError') throw error;
@@ -246,6 +249,8 @@ export const ABOUT_WAIT_MS = 3_000;
 export function withHybridHalfDevelop(device: HalfRunner | undefined, host: HalfDevelopHost, about: AboutCache, deps: {
   connectivity?: () => Connectivity; ledger?: HybridLedger; settings?: typeof readProcessingSettings; token?: () => string | null;
   consents?: StageConsents; fetch?: typeof fetch;
+  /** Cloud runs (runTickets.ts); default this window's source. With a service that takes tickets, each photo pays with one. */
+  tickets?: () => RunTicketSource | null;
 } = {}): HalfRunner | undefined {
   if (!device) return undefined;
   const settingsOf = deps.settings ?? readProcessingSettings;
@@ -281,7 +286,19 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
     const outcome = await runHybrid({
       stage: 'develop-half', signal, ledger: deps.ledger, connectivity, item,
       context: () => context(consents.covers('develop-half', id, endpoint)),
-      cloud: (s) => developHalfOnService(endpoint, about.get()!, file, { token: (deps.token ?? readProcessingToken)(), signal: s, fetch: deps.fetch }),
+      cloud: async (s) => {
+        const service = about.get()!;
+        const tickets = service.tickets ? (deps.tickets ?? runTicketSource)() : null;
+        if (!tickets) return developHalfOnService(endpoint, service, file, { token: (deps.token ?? readProcessingToken)(), signal: s, fetch: deps.fetch });
+        const ticket = await tickets.ticketFor('preview', id, Math.max(1, host.batch().length), host.megapixelsOf(id) ?? undefined);
+        if (!ticket) throw new StageError('No cloud runs left.', 402, false);
+        try {
+          return await developHalfOnService(endpoint, service, file, { ticket, signal: s, fetch: deps.fetch });
+        } catch (error) {
+          if ((error as StageError | null)?.status === 402) tickets.spent('preview', ticket);
+          throw error;
+        }
+      },
       device: () => device(id, signal),
     });
     return outcome.value;

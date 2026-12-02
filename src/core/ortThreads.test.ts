@@ -84,9 +84,9 @@ it('a model in a worker gets one thread in the desktop app: a worker there canno
 });
 
 describe('heavyWorkerThreads (the SAM 2.1 encoder)', () => {
-  it('takes the import lane of the core budget, leaving the reserve and the foreground for the screen', () => {
-    assert.equal(heavyWorkerThreads({ isolated: true, cores: 4 }), 2);   // 4 cores: 1 reserve, 1 foreground, 2 import
-    assert.equal(heavyWorkerThreads({ isolated: true, cores: 8 }), 4);   // 8: 2 reserve, 2 foreground, 4 import
+  it('takes the import quarter of the core budget, leaving the rest for the reserve and foreground work', () => {
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 4 }), 1);   // 4 cores: 1 reserve, 2 foreground, 1 import
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 8 }), 2);   // 8: 2 reserve, 4 foreground, 2 import
     assert.equal(heavyWorkerThreads({ isolated: true, cores: 16 }), 4);  // capped at ORT_MAX_THREADS
     assert.equal(heavyWorkerThreads({ isolated: true, cores: 2 }), 1);
   });
@@ -96,6 +96,6 @@ describe('heavyWorkerThreads (the SAM 2.1 encoder)', () => {
     assert.equal(heavyWorkerThreads({ isolated: true, cores: 8, deviceMemoryGB: 4 }), 2);
   });
   it('an unknown core count is treated as four', () => {
-    assert.equal(heavyWorkerThreads({ isolated: true, cores: Number.NaN }), 2);
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: Number.NaN }), 1);
   });
 });

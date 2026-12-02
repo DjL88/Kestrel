@@ -14,6 +14,12 @@ export const zoomSave = {
   detailFailed: "Full detail could not be made. Showing the review picture.",
   detailTimedOut: "Full detail took too long. Showing the review picture.",
   detailTryAgain: "Try again",
+  // The row under the photo says these short words, ahead of everything else and never cut; the long words above are
+  // their tooltip (2 Dec: "Full detail t…" was all the owner could read).
+  detailNotFull: "Not full detail: enlarged preview",
+  detailNotFullYet: "Not full detail yet: enlarged preview",
+  detailShortMaking: "Making full detail · {seconds} s",
+  detailShortWaiting: "Full detail waiting its turn",
   screenEnlarged: "On screen: the {edge} px review picture, enlarged ×{times}",
   screenFullDetail: "On screen: full detail",
   // Owner, 1 Dec (Z5 II NEFs): "it says full detail but it still doesn't look it". Say what is on screen: the camera's

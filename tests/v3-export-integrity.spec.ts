@@ -339,6 +339,8 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   if (await rail.isVisible()) await rail.click({ force: true });
   else await page.getByTestId('v3-jobs-toggle').click({ force: true });
   await stop.click({ timeout: 30_000, force: true });
+  // Stop asks once, in the row.
+  await page.getByTestId('v3-job-stop-yes').first().click({ timeout: 30_000, force: true });
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
   const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Export/ }) }).first();

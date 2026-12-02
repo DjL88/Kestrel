@@ -19,12 +19,12 @@ import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
   clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileGeneration, tileRects,
-  tileScreenRects, tilesToAsk, truePercent, visibleRect,
+  tileScreenRects, tilesToAsk, truePercent, visibleRect, compareOnPicture,
   type Size,
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
+import { detailAlert, detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -51,7 +51,7 @@ export function EditPicture({
   photo: V3Photo;
   before: boolean;
   onBefore: (on: boolean) => void;
-  /** The compare line's position in % from the left, or null when it is off. */
+  /** The compare line's position in % of the viewport's width from the left (not the picture's), or null when it is off. */
   compare: number | null;
   onCompare: (value: number) => void;
   zoom: Zoom;
@@ -75,7 +75,12 @@ export function EditPicture({
   /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
   onProxy?: (proxy: V3Proxy | null) => void;
   /** More buttons for the row under the photo (the phone keeps Before, Compare and Zoom in one row). */
-  tools?: ReactNode;
+  /**
+   * The buttons beside the status words. Given a function, it is handed "This photo" (where the picture comes from, its
+   * size, full detail and what the screen shows) for the View panel, and the bar under the photo keeps only what needs
+   * attention (owner, 2 Dec: the size and "Full detail" made the bar cluttered and were cut short).
+   */
+  tools?: ReactNode | ((about: ReactNode) => ReactNode);
   /** The composition grid over the photo (V2's cycle). */
   grid?: GridMode;
   /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
@@ -117,9 +122,10 @@ export function EditPicture({
   // Percentages count device pixels: 100% = one original pixel per device pixel (CanvasGeometry). Layout stays in CSS pixels.
   const percentRatio = ratio * dpr;
   const most = maxScale(percentRatio);
+  // Told for each photo too (not only when the size changes), so a zoom carried from the last photo of the same size lands.
   useEffect(() => {
     if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio: percentRatio, content });
-  }, [pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [photo.id, pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, percentRatio);
@@ -154,6 +160,16 @@ export function EditPicture({
   });
 
   const render = renderWord(edit, Boolean(draft));
+  // Where the status words go: on a computer or tablet (a phone has no View panel) the settled facts live in
+  // View › This photo; the bar keeps the camera's preview (never passed off as the sensor's picture) and the render word
+  // while it is still working.
+  const aboutInPanel = typeof tools === 'function' && !touchFirst;
+  const sourceSaid = sourceWords(photo);
+  const sourceInBar = !edit.fromSensor && photo.kind === 'raw';
+  // Not full detail on screen (it failed, is being made or waits, or the picture is enlarged past the review picture):
+  // short words that always fit, first in the row, the full explanation as the tooltip.
+  const alert = before ? null : detailAlert(detailProgress, clock, screenSaid, Boolean(screenSaid) && !(detail && covered));
+  const renderBusy = alert !== null || render.state !== 'exact';
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
   const legend = overlayLegend(overlay, checks);
   const holdKeys = (on: boolean) => (event: React.KeyboardEvent) => {
@@ -179,6 +195,23 @@ export function EditPicture({
     ? say(before || !edited ? 'frameOriginal' : 'frameEdited', { width: String(pixels.width), height: String(pixels.height) })
     : null;
 
+  const sourceEl = sourceSaid ? <span data-testid="v3-source" title={sourceSaid}>{sourceSaid}</span> : null;
+  const renderEl = (after || draft) ? (
+    <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}
+      data-alert={alert ? (alert.failed ? 'failed' : 'not-full') : undefined} title={alert?.long}>
+      {alert ? <><Icon name={alert.failed ? 'warning' : 'waiting'} size={13} /><span>{alert.short}</span></> : render.word}
+    </span>
+  ) : null;
+  const screenEl = screenSaid ? <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span> : null;
+  const about = (
+    <div className="v3-view-about" role="group" aria-labelledby="v3-view-about-head" data-testid="v3-view-about">
+      <p className="v3-view-about-head" id="v3-view-about-head">{T.viewAbout}</p>
+      {!sourceInBar && sourceEl}
+      {!renderBusy && renderEl}
+      {screenEl}
+    </div>
+  );
+
   return (
     <div className="v3-edit-picture">
       <div className="v3-canvas-wrap">
@@ -195,8 +228,8 @@ export function EditPicture({
             <div className="v3-canvas-content" style={contentStyle}>
               {!before && compare !== null && beforeUrl && (
                 <>
-                  <img className="v3-compare-before" src={beforeUrl} alt="" draggable={false} style={{ clipPath: `inset(0 ${100 - compare}% 0 0)` }} />
-                  <span className="v3-compare-rule" style={{ left: `${compare}%` }} aria-hidden="true" />
+                  <img className="v3-compare-before" src={beforeUrl} alt="" draggable={false}
+                    style={{ clipPath: `inset(0 ${100 - compareOnPicture(compare, frame.width, content.width, zoom.scale, zoom.pan.x)}% 0 0)` }} />
                 </>
               )}
               {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
@@ -231,6 +264,22 @@ export function EditPicture({
             onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, percentRatio) })}
             onNudge={(key, big) => { const pan = nudgePan(zoom.pan, key, big, frame); if (pan) onZoom({ scale: zoom.scale, pan: clampCanvasPan(pan, zoom.scale, frame, content, percentRatio) }); }} />
         )}
+        {!before && compare !== null && beforeUrl && (
+          <div className="v3-compare-screen" style={{ ['--v3-compare' as string]: `${compare}%` }}>
+            <span className="v3-compare-rule" aria-hidden="true" />
+            {/* The knob is the slider's thumb: drag it across the viewport, or Left and Right (Shift for 10). Only the
+                knob takes the pointer; the rest of the photo still pans and zooms. */}
+            <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} title={T.compareLine}
+              className="v3-compare-range" data-testid="v3-compare-range"
+              onKeyDown={(event) => {
+                if (!event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+                event.preventDefault();
+                onCompare(Math.max(0, Math.min(100, compare + (event.key === 'ArrowRight' ? 10 : -10))));
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onChange={(event) => onCompare(Number(event.currentTarget.value))} />
+          </div>
+        )}
       </div>
 
       {/* One compact row under the photo: the status words on the left, the photo's buttons on the right. */}
@@ -241,7 +290,7 @@ export function EditPicture({
             <Icon name={before ? 'eye' : 'tick'} /><span>{before ? T.before : T.after}</span>
           </span>
         )}
-        <span data-testid="v3-source" title={sourceWords(photo)}>{sourceWords(photo)}</span>
+        {!aboutInPanel || sourceInBar ? sourceEl : null}
         {(() => {
           // While the background pipeline is still finding this photo's subject or developing it, say so (once it is
           // ready the picture itself shows it).
@@ -250,11 +299,7 @@ export function EditPicture({
             ? <span className="v3-badge-word v3-ready" title={T.tipReadiness} data-testid="v3-edit-ready" data-ready={ready.kind}><Icon name={ready.icon} size={13} /><span>{ready.word}</span></span>
             : null;
         })()}
-        {(after || draft) && (
-          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-            {detailSaid && !before ? detailSaid.word : render.word}
-          </span>
-        )}
+        {!aboutInPanel || renderBusy ? renderEl : null}
         {bright && (
           // Highlights being brought back: the time so far (never a frozen 0%), an estimated bar, and that editing goes on.
           <span className="v3-bright-word" role="status" data-testid="v3-bright-detail" title={T.brightDetailKeepEditing}>
@@ -263,7 +308,7 @@ export function EditPicture({
               value={Math.min(0.95, Math.max(0, (clock - bright.startedAt) / Math.max(1, bright.expectedMs)))} />
           </span>
         )}
-        {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}
+        {!aboutInPanel && screenEl}
         {detailSaid?.state === 'failed' && !before && (
           <button type="button" className="v3-link-button" data-testid="v3-detail-retry"
             onClick={() => { engine.cancelDetail(photo.id); setRetry((n) => n + 1); }}>{T.detailTryAgain}</button>
@@ -272,11 +317,6 @@ export function EditPicture({
         {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
         {shapes && <span className="v3-legend">{T.legendShapes}</span>}
         {live === false && draft && <span className="v3-muted">{T.liveNoGpu}</span>}
-        {/* The compare line's slider sits with the words, so the buttons beside them never move when it comes and goes. */}
-        {compare !== null && (
-          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
-            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
-        )}
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
@@ -300,7 +340,7 @@ export function EditPicture({
           <Icon name="compare" /><span>{T.compare}</span>
         </button>
         <span className="v3-canvas-rule" aria-hidden="true" />
-        {tools}
+        {typeof tools === 'function' ? tools(about) : tools}
       </div>
       <ToolRowMore row={toolRow} />
       </div>
@@ -439,29 +479,60 @@ function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered,
   const [held, setHeld] = useState<{ generation: string; map: Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }> }>(
     () => ({ generation, map: new Map() }),
   );
-  const tiles = useMemo(() => (held.generation === generation ? held.map : new Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>()), [held, generation]);
   const edge = TILE * step;
-  const rects = useMemo(() => tileRects(visible, pixels, edge), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The complete viewport needs exact tiles. A fixed tile limit leaves the outer part on the review picture
+  // indefinitely on large or high-density displays.
+  const rects = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY),
+    [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
+  const origins = useMemo(() => new Set(key.split(' ')), [key]);
+  const tiles = useMemo(() => new Map(held.generation === generation
+    ? [...held.map].filter(([origin]) => origins.has(origin)) : []), [held, generation, origins]);
+  const owned = useRef(new Set<ImageBitmap>());
+  const latest = useRef(held);
   useEffect(() => {
     let live = true;
-    const wanted = tilesToAsk(rects, { generation: held.generation, origins: held.map }, generation);
+    // Keep only overlapping tiles when the viewport moves. A long pan should not keep the whole photo in bitmaps.
+    const prior = latest.current;
+    const map = new Map(prior.generation === generation ? [...prior.map].filter(([origin]) => origins.has(origin)) : []);
+    if (prior.generation !== generation || map.size !== prior.map.size) {
+      latest.current = { generation, map };
+      setHeld(latest.current);
+    }
+    const wanted = tilesToAsk(rects, { generation, origins: map }, generation);
     if (!wanted.length) return undefined;
     const timer = window.setTimeout(() => {
       void engine.detailTiles(id, wanted, step).then((got) => {
-        if (!live || !got.length) return;
-        setHeld((now) => {
-          const next = new Map(now.generation === generation ? now.map : undefined);
-          for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
-          return { generation, map: next };
-        });
+        if (!live) {
+          for (const tile of got) tile.bitmap.close();
+          return;
+        }
+        if (!got.length) return;
+        for (const tile of got) owned.current.add(tile.bitmap);
+        const next = new Map(latest.current.map);
+        for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
+        latest.current = { generation, map: next };
+        setHeld(latest.current);
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
-  const visibleCount = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
-  const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
+  }, [engine, id, generation, key, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const retained = new Set([...tiles.values(), ...latest.current.map.values()].map((tile) => tile.bitmap));
+    for (const bitmap of owned.current) {
+      if (retained.has(bitmap)) continue;
+      bitmap.close();
+      owned.current.delete(bitmap);
+    }
+  }, [tiles]);
+  useEffect(() => {
+    const bitmaps = owned.current;
+    return () => {
+      for (const bitmap of bitmaps) bitmap.close();
+      bitmaps.clear();
+    };
+  }, []);
+  const covered = rects.length > 0 && tiles.size === rects.length;
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const tellCount = useRef(onCount);

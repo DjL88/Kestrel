@@ -5,7 +5,11 @@
  *    outline (the #2132 region rules: the outline, a model detector's box, the area round the AF point, a compact
  *    classical subject).
  * 2. Otherwise the camera's focus area (the AF point the file records: src/core/cameraFocus.ts).
- * 3. Otherwise the middle of the crop, when the photo is cropped, or of the picture.
+ * 3. Otherwise a sure subject: its outline's or a model detector's box, or a compact classical subject (owner, 2 Dec 2026).
+ * 4. Otherwise the middle of the crop, when the photo is cropped, or of the picture.
+ *
+ * The button names what a press will do for this photo before it is pressed (`zoomTargetOf`: eye, focus, subject or
+ * centre), so it never says "Zoom to eye" unless an eye is already known; the press then goes exactly there.
  *
  * A bird never goes to the eye model (AP-10K has no birds), so it falls through to the focus area, then the middle. The
  * words always say where the view went and, when it is not an eye, why ("{why} {where}"). It only moves the view: it
@@ -27,7 +31,9 @@ export type ModelEyeAnswer =
   | { kind: 'noPack' };
 
 export type EyeZoomWhy = 'noEye' | 'bird' | 'notMammal' | 'noPack' | 'noSubject';
-export type EyeZoomPlace = 'eye' | 'focus' | 'middle' | 'cropMiddle';
+export type EyeZoomPlace = 'eye' | 'focus' | 'subject' | 'middle' | 'cropMiddle';
+/** What the Zoom button says it will do: "Zoom to eye", "to focus", "to subject" or "to centre". */
+export type ZoomTarget = 'eye' | 'focus' | 'subject' | 'centre';
 export interface EyeZoomAim extends V3Point { on: EyeZoomPlace; why: EyeZoomWhy | null }
 
 const finiteBox = (box: V3Box | null | undefined): box is V3Box =>
@@ -62,18 +68,38 @@ export function cropMiddle(framing: PhotoFraming | null | undefined, width: numb
   return { x: (rect.x + rect.width / 2) / width, y: (rect.y + rect.height / 2) / height };
 }
 
-/** The chain itself: the model's eye, else the focus area, else the middle of the crop or picture. */
+/**
+ * A sure subject's box for the subject step: an outline, a model detector's box, or a compact classical subject; never
+ * the AF point (that is the focus step) and never an unsure box (`trustedSubjectBox`'s rules).
+ */
+export function zoomSubjectBox(auto: Pick<V3AutoResult, 'subject'> | null | undefined, found: Pick<V3Found, 'subject'> | null | undefined): V3Box | null {
+  const trusted = trustedSubjectBox(auto, found, null);
+  return trusted && trusted.from !== 'focus' ? trusted.box : null;
+}
+
+/** Which of the four the Zoom button names for this aim (the crop's middle and the picture's are both the centre). */
+export function zoomTargetOf(aim: Pick<EyeZoomAim, 'on'>): ZoomTarget {
+  return aim.on === 'middle' || aim.on === 'cropMiddle' ? 'centre' : aim.on;
+}
+
+/**
+ * The chain itself: the model's eye, else the focus area, else a sure subject, else the middle of the crop or picture.
+ * `model` null means the eyes pack has not looked yet: no eye, and no reason is claimed for it.
+ */
 export function eyeZoomAim(
   ask: ReturnType<typeof eyeModelAsk>, model: ModelEyeAnswer | null, focusBox: V3Box | null | undefined, crop: V3Point | null,
+  subject: V3Box | null = null,
 ): EyeZoomAim {
-  let why: EyeZoomWhy;
+  let why: EyeZoomWhy | null;
   if ('skip' in ask) why = ask.skip;
-  else if (!model || model.kind === 'noPack') why = 'noPack';
+  else if (!model) why = null;
+  else if (model.kind === 'noPack') why = 'noPack';
   else if (model.kind === 'eye' && inside(model.x) && inside(model.y)
     && model.x >= ask.region.x && model.x <= ask.region.x + ask.region.w && model.y >= ask.region.y && model.y <= ask.region.y + ask.region.h) {
     return { x: model.x, y: model.y, on: 'eye', why: null };
   } else why = 'noEye';
   if (finiteBox(focusBox)) return { x: focusBox.x + focusBox.w / 2, y: focusBox.y + focusBox.h / 2, on: 'focus', why };
+  if (finiteBox(subject)) return { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2, on: 'subject', why };
   if (crop && inside(crop.x) && inside(crop.y)) return { ...crop, on: 'cropMiddle', why };
   return { x: 0.5, y: 0.5, on: 'middle', why };
 }

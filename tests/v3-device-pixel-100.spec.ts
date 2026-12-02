@@ -65,3 +65,29 @@ test('Edit at 100% on a 150% screen: one original pixel per device pixel, and th
   // Pixel by pixel alternation keeps the 234-level step (16 and 250); drawn in the scaled layer they read 30, blended at fractional device positions.
   expect(contrast).toBeGreaterThan(200);
 });
+
+test('a wide high-density view gets exact tiles all the way to its edges at 100%', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the large viewport is checked on the computer');
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 3500, height: 1850 });
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addStripes(page, 5760, 3600);
+  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
+
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await page.keyboard.press('z');
+  await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
+  const tiles = page.getByTestId('v3-detail-tiles');
+  await expect.poll(async () => Number(await tiles.getAttribute('data-count')), { timeout: 120_000 }).toBeGreaterThan(48);
+  const screen = page.getByTestId('v3-screen-word');
+  await expect(screen).toHaveAttribute('data-covered', 'yes');
+
+  const navigator = page.getByTestId('v3-navigator');
+  const position = await navigator.locator('button').getAttribute('style');
+  await navigator.click({ position: { x: 6, y: 6 } });
+  await expect(navigator.locator('button')).not.toHaveAttribute('style', position!);
+  await expect(screen).toHaveAttribute('data-covered', 'yes', { timeout: 60_000 });
+  await expect.poll(async () => Number(await tiles.getAttribute('data-count'))).toBeGreaterThan(48);
+});

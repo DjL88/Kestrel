@@ -71,6 +71,8 @@ import { usageDrafts } from './usageDrafts';
 import { shareOverlay } from './shareOverlay';
 import { liveShoot } from './liveShoot';
 import { liveShootDrafts } from './liveShootDrafts';
+import { jobControls } from './jobControls';
+import { jobControlsDrafts } from './jobControlsDrafts';
 import { copyTo } from './copyTo';
 import { copyToDrafts } from './copyToDrafts';
 import { combine } from './combine';
@@ -85,7 +87,7 @@ import { syncWords } from './syncWords';
 import { syncWordsDrafts } from './syncWordsDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords, photoBar, usage, shareOverlay, liveShoot, copyTo, combine, plans, drives, syncWords, homeWords };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords, photoBar, usage, shareOverlay, liveShoot, jobControls, copyTo, combine, plans, drives, syncWords, homeWords };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -380,4 +382,15 @@ test('Home words (Carry on, Your subjects, Places): every language drafts every 
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).homeSubjects, homeWordsDrafts.fr.homeSubjects);
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).homePlaces, 'Places');
+});
+
+test('Jobs controls words: every language drafts every key with the same {placeholders}, and the drafts are used', () => {
+  for (const [code, words] of Object.entries(jobControlsDrafts)) {
+    for (const [key, source] of Object.entries(jobControls)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, code + '.' + key + ' is missing or empty');
+      assert.equal(holes(draft), holes(source), code + '.' + key + ' keeps the placeholders of "' + source + '"');
+    }
+  }
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).jobStopYes, jobControlsDrafts.de.jobStopYes);
 });
