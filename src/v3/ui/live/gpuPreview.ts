@@ -10,7 +10,7 @@
  *
  * The pure parts (what is drawn) are unit-tested in gpuPreview.test.ts; the drawing needs a browser.
  */
-import { MASK_EDIT_KEYS, maskIsActive, type LocalEdit, type Mask } from '../../../core/maskTypes';
+import { MASK_EDIT_KEYS, maskIsActive, validColourPop, type LocalEdit, type Mask } from '../../../core/maskTypes';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../../core/photoEdits';
 import { renderEditOnGpu } from '../../../providers/webglEdit';
 import { blendByAlpha, type AlphaPlane } from './gpuMaskMix';
@@ -74,6 +74,10 @@ export function gpuAvailable(): boolean {
   return gpuState;
 }
 
+// The current shader lacks Colour Pop. Do not swap in an unfiltered or stale draft.
+export const draftHasExactOnlyMasks = (recipe: PhotoEdit): boolean =>
+  Boolean(recipe.masks?.some(mask => maskIsActive(mask) && validColourPop(mask.colourPop)));
+
 export interface DraftSource {
   bitmap: ImageBitmap | HTMLCanvasElement;
   width: number;
@@ -86,6 +90,7 @@ export interface DraftSource {
  * cannot run (the caller then says that the live preview is not available, and waits for the exact picture).
  */
 export function drawDraft(target: HTMLCanvasElement, source: DraftSource, recipe: PhotoEdit, scratch: { canvas: HTMLCanvasElement | null }): number | null {
+  if (draftHasExactOnlyMasks(recipe)) return null;
   const started = performance.now();
   if (target.width !== source.width || target.height !== source.height) { target.width = source.width; target.height = source.height; }
   const context = target.getContext('2d');

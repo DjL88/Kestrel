@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PhotoEdit } from '../../../core/photoEdits';
 import type { V3Engine, V3Proxy } from '../../contract';
-import { drawDraft, gpuAvailable } from './gpuPreview';
+import { draftHasExactOnlyMasks, drawDraft, gpuAvailable } from './gpuPreview';
 
 export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, onProxy }: {
   engine: V3Engine;
@@ -64,7 +64,7 @@ export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, o
     return () => cancelAnimationFrame(frame);
   }, [draft, proxy, id]);
 
-  const showing = Boolean(draft && proxy && proxy.id === id && drawn > 0);
+  const showing = Boolean(draft && !draftHasExactOnlyMasks(draft) && proxy && proxy.id === id && drawn > 0);
   return (
     <canvas ref={canvas} className={`v3-live-preview${showing ? ' is-showing' : ''}`} aria-hidden="true"
       data-testid="v3-live-preview" data-drawn={drawn} data-proxy={proxy && proxy.id === id ? 'yes' : 'no'} />

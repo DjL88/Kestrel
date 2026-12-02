@@ -5,6 +5,11 @@
  */
 
 export const finishTools = {
+  maskPop: "Colour Pop",
+  maskPopHint: "Keep one colour in this area and turn the rest black and white.",
+  maskPopOff: "Off",
+  maskPopMono: "Black and white only",
+  maskWholePhoto: "Whole photo",
   toolGrade: "Colour grading",
   toolGradeTip: "Tint the shadows, midtones and highlights. One Undo step.",
   gradeRanges: "Tonal range to grade",

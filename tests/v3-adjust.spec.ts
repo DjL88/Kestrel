@@ -292,3 +292,36 @@ test('More › History: named steps, choose one to go back, Esc walks back to th
   await expect(page.getByTestId('v3-more-history')).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test('Masks: Colour Pop on the whole photo is a named, reversible adjustment', async ({ page }) => {
+  const errors = await open(page);
+  const image = page.getByTestId('v3-edit-image');
+  const chroma = () => image.evaluate(async (element: HTMLImageElement) => {
+    await element.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.drawImage(element, -Math.floor(element.naturalWidth * 0.85), -Math.floor(element.naturalHeight * 0.65));
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    return Math.max(r, g, b) - Math.min(r, g, b);
+  });
+  expect(await chroma()).toBeGreaterThan(6);
+  await tab(page, 'Masks');
+  await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
+  await expect(page.getByTestId('v3-mask-row')).toContainText('Whole photo');
+  const pick = page.getByRole('combobox', { name: /^Colour Pop/ });
+  await expect(pick).toHaveValue('');
+  await expect(pick.getByRole('option', { name: 'Red', exact: true })).toHaveCount(1);
+  await page.waitForTimeout(APART);
+  await pick.selectOption('red');
+  await expect(pick).toHaveValue('red');
+  await expect(page.getByTestId('v3-mask-overlay')).toHaveCount(0);
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
+  await expect.poll(chroma, { timeout: 30_000 }).toBeLessThan(3);
+  await undo(page);
+  await expect(pick).toHaveValue('');
+  await expect.poll(chroma, { timeout: 30_000 }).toBeGreaterThan(6);
+  await undo(page, true);
+  await expect(pick).toHaveValue('red');
+  await expect.poll(chroma, { timeout: 30_000 }).toBeLessThan(3);
+  expect(errors).toEqual([]);
+});

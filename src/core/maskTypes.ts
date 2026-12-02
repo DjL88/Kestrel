@@ -1,3 +1,11 @@
+import { MIXER_BANDS, type MixerBand } from './curveMixer';
+
+export const COLOUR_POP_CHOICES = [...MIXER_BANDS, 'monochrome'] as const;
+export type ColourPop = MixerBand | 'monochrome';
+export function validColourPop(value: unknown): value is ColourPop {
+  return (COLOUR_POP_CHOICES as readonly unknown[]).includes(value);
+}
+
 /** Controls a mask can adjust locally, tone and colour first, then detail. */
 export const LOCAL_KEYS = ['exposure', 'brightness', 'warmth', 'colour', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity', 'sharpen', 'denoise'] as const;
 /** The local controls that need neighbouring pixels, so a mask using them cannot be processed in separate bands. */
@@ -106,6 +114,8 @@ export type Mask = MaskShape & {
   /** 0 is a crisp edge, 1 is the softest transition. */
   feather: number;
   edit: LocalEdit;
+  /** Keep one hue in this area, or deliberately set it all to monochrome. Absent is off. */
+  colourPop?: ColourPop;
   /** Switched off by the person: kept (shape, strokes, sliders) but not drawn or exported until switched back on. */
   hidden?: boolean;
 };
@@ -118,7 +128,7 @@ export function usesDetail(masks: Mask[] | undefined): boolean {
 
 /** A mask changes the picture only when it is switched on and has at least one slider set. */
 export function maskIsActive(mask: Mask): boolean {
-  return !mask.hidden && MASK_EDIT_KEYS.some((key) => !!mask.edit[key]);
+  return !mask.hidden && (validColourPop(mask.colourPop) || MASK_EDIT_KEYS.some((key) => !!mask.edit[key]));
 }
 
 export function hasActiveMasks(masks: Mask[] | undefined): boolean {
@@ -209,6 +219,7 @@ export function validMasks(value: unknown): value is Mask[] {
         return PART_MODES.includes(part.mode as MaskPartMode);
       })) return false;
     }
+    if (mask.colourPop !== undefined && !validColourPop(mask.colourPop)) return false;
     const edit = mask.edit;
     if (typeof edit !== 'object' || edit === null || Array.isArray(edit)) return false;
     if (!Object.entries(edit).every(([key, number]) => (MASK_EDIT_KEYS as readonly string[]).includes(key) && finite(number, isDenoiseKey(key) ? 0 : -2, 2))) return false;
@@ -239,7 +250,7 @@ export function validMasks(value: unknown): value is Mask[] {
  */
 export function onlyAdjustmentsChanged(before: readonly Mask[], after: readonly Mask[]): boolean {
   if (before.length !== after.length || before.length === 0) return false;
-  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined });
+  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined, colourPop: undefined });
   let changed = false;
   for (let i = 0; i < before.length; i += 1) {
     if (before[i] === after[i]) continue;

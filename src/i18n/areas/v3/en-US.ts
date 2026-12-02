@@ -3,6 +3,11 @@ import type { source } from './source';
 
 /** US English: only the words that differ from British English. */
 export const enUS: AreaTranslation<typeof source> = {
+  maskPop: "Color Pop",
+  maskPopHint: "Keep one color in this area and turn the rest black and white.",
+  maskPopOff: "Off",
+  maskPopMono: "Black and white only",
+  maskWholePhoto: "Whole photo",
   reasonColourShift: "The edit would have changed the colors too much",
   didWarmth: "Corrected the color temperature",
   didVibrance: "Added a little color",
