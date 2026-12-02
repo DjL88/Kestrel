@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
 import type { V3Photo } from '../contract';
 import { Tile } from './Tile';
 
@@ -23,29 +24,29 @@ function card(overrides: Partial<V3Photo> = {}, compact = false) {
   }));
 }
 
-describe('Choose card captions', () => {
-  it.each([false, true])('shows a working-copy badge without other statuses (compact=%s)', (compact) => {
-    expect(card({}, compact)).not.toContain('data-testid="v3-copy-badge"');
+for (const compact of [false, true]) {
+  test(`Choose card shows a working-copy badge without other statuses (compact=${compact})`, () => {
+    assert.doesNotMatch(card({}, compact), /data-testid="v3-copy-badge"/);
     const copy = card({ copyOf: 'original', copyNumber: 2 }, compact);
-    expect(copy).toContain('data-testid="v3-copy-badge"');
-    expect(copy).toContain('Copy 2');
+    assert.match(copy, /data-testid="v3-copy-badge"/);
+    assert.match(copy, /Copy 2/);
   });
 
-  it.each([false, true])('reserves the status line before a named subject (compact=%s)', (compact) => {
+  test(`Choose card reserves the status line before a named subject (compact=${compact})`, () => {
     const named: Partial<V3Photo> = {
       subjectName: { name: 'White-throated dipper', source: 'person', sure: true },
     };
     for (const change of [{}, { picked: true }, { decision: 'keep' as const }]) {
       const html = card({ ...named, ...change }, compact);
       const status = html.indexOf('v3-tile-line v3-tile-badges');
-      expect(status).toBeGreaterThan(-1);
-      expect(html).toContain('min-height:1lh');
-      expect(html.indexOf('v3-tile-line v3-tile-named')).toBeGreaterThan(status);
-      expect(html).toContain('title="White-throated dipper"');
+      assert.ok(status >= 0, 'status row exists');
+      assert.match(html, /min-height:1lh/);
+      assert.ok(html.indexOf('v3-tile-line v3-tile-named') > status, 'subject comes after badges');
+      assert.match(html, /title="White-throated dipper"/);
     }
   });
+}
 
-  it('retains explicit star shapes on a compact card', () => {
-    expect(card({ rating: 3 }, true)).toContain('class="v3-stars"');
-  });
+test('Choose card retains explicit star shapes on a compact card', () => {
+  assert.match(card({ rating: 3 }, true), /class="v3-stars"/);
 });
