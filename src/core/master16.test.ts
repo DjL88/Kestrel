@@ -7,10 +7,14 @@ import {
 } from './master16';
 import { runTileTask, type TileTask } from './ownDenoiseImage';
 
-test('finishTileSafe: local finishes are tile-safe; masks, vignette, grain, dehaze and capture deconvolution are not', () => {
+test('finishTileSafe: local finishes are tile-safe; masks, vignette, grain and dehaze are not', () => {
   assert.equal(finishTileSafe({ ...DEFAULT_EDIT, exposure: 1, sharpen: 0.5, clarity: 0.4 }), true);
   assert.equal(finishTileSafe({ ...DEFAULT_EDIT, masks: [{ ...createMask('radial', 'm'), edit: { exposure: 1 } }] }), false);
   assert.equal(finishTileSafe({ ...DEFAULT_EDIT, dehaze: 0.3 }), false);
+  const capture: PhotoEdit = { ...DEFAULT_EDIT, captureSharpen: { amount: 0.8, profile: 'nikon-z8' }, deblur: 0.7 };
+  assert.equal(finishTileSafe(capture), true);
+  assert.ok(finishTileMargin(capture, 8256) > 8);
+  assert.ok(finishTileMargin({ ...capture, clarity: 0.5 }, 8256) > finishTileMargin(capture, 8256));
   assert.equal(finishTileMargin(DEFAULT_EDIT, 8000), 0, 'no detail, no margin');
   assert.ok(finishTileMargin({ ...DEFAULT_EDIT, clarity: 0.5 }, 8000) > 8);
 });
