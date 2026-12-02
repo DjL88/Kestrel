@@ -6,6 +6,7 @@ import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { sha256Hex } from '../src/crypto.ts';
 import { SqliteStore } from '../src/sqliteStore.ts';
+import { newLicence } from '../src/store.ts';
 import { FrameReader, RelayHub, RELAY_RULES, encodeFrame, type RelayConn } from '../src/collabRelay.ts';
 import { RELAY_LIMITS, roomSecretFrom } from '../../../src/core/driveCollab.ts';
 
@@ -239,6 +240,32 @@ test('a page on an origin the server does not allow cannot open the relay', asyn
       s.once('data', (d: Buffer) => { resolve(d.toString().split('\r\n')[0]); s.destroy(); });
     });
     assert.equal(status, 'HTTP/1.1 403 Forbidden');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await store.close();
+  }
+});
+
+test('the app asks whether to offer sharing on your own drive: hidden while the switch is off, Pro to start one', async () => {
+  const store = new SqliteStore(':memory:');
+  const app = createApp({ config: loadConfig({ KCP_DEV_MODE: '1' }), store, provider: null, requireAdminSwitch: true });
+  const server = createServer((req, res) => { void app.handle(req, res); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const status = async (token?: string) => {
+    const r = await fetch(`${base}/v1/me/drive-collab/status`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    return { code: r.status, body: await r.json() };
+  };
+  try {
+    const free = (await app.issueSession(await app.createAccount('free@example.test', 'a-long-password-123', 'user'), 'user')).accessToken;
+    const proId = await app.createAccount('pro@example.test', 'a-long-password-123', 'user');
+    await store.insertLicence(newLicence('lic-pro', 'subscriber', Date.now(), { accountId: proId }));
+    const pro = (await app.issueSession(proId, 'user')).accessToken;
+    assert.equal((await status()).code, 401);
+    assert.deepEqual((await status(pro)).body, { available: false, pro: false, relayPath: null });
+    await store.setSetting('switch_collaboration', '1');
+    assert.deepEqual((await status(pro)).body, { available: true, pro: true, relayPath: '/v1/relay' });
+    assert.deepEqual((await status(free)).body, { available: true, pro: false, relayPath: '/v1/relay' });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await store.close();

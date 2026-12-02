@@ -62,6 +62,7 @@ import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { reopenWords } from './reopenWords';
 import { clientPicksWords } from './clientPicksWords';
+import { driveShareWords } from './driveShareWords';
 import { accountMenu } from './accountMenu';
 import { settingsTabs } from './settingsTabs';
 import { whiteBalance } from './whiteBalance';
@@ -474,6 +475,7 @@ export const source = {
   ...reopenWords,
   // Export › Send to a client for picks (Pro).
   ...clientPicksWords,
+  ...driveShareWords,
   ...photoBar,
   ...usage,
   ...shareOverlay,

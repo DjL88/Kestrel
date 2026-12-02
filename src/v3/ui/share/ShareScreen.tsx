@@ -70,6 +70,7 @@ import '@fontsource/oswald/latin-400.css';
 import '@fontsource/oswald/latin-700.css';
 import '@fontsource/caveat/latin-400.css';
 import { ClientPicks } from './ClientPicks';
+import { DriveShare } from './DriveShare';
 import '@fontsource/caveat/latin-700.css';
 
 type Mode = 'formats' | 'carousel' | 'collage' | 'video';
@@ -101,11 +102,13 @@ function useMarks(datas: readonly string[]): ReadonlyMap<string, HTMLImageElemen
   return marks;
 }
 
-export function ShareScreen({ engine, snapshot, startId = null, onCurrent, projectId = null }: {
+export function ShareScreen({ engine, snapshot, startId = null, onCurrent, projectId = null, projectTitle = '' }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   /** The open project: choices kept per project (Include camera details) are read and written for it. */
   projectId?: string | null;
+  /** The open project's title, used to name its folder when shared on the person's own drive. */
+  projectTitle?: string;
   /** The photo you were on in Choose or Edit: Share opens on it while it is a pick. */
   startId?: string | null;
   onCurrent?: (id: string) => void;
@@ -344,6 +347,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       )}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
       {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} projectId={projectId} />}
+      {/* Share › Share this project on your Google Drive (Pro): shown only when the server's collaboration switch is on. */}
+      {mode === 'formats' && <DriveShare engine={engine} photos={picks} projectId={projectId} projectTitle={projectTitle} />}
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
