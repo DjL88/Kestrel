@@ -712,7 +712,10 @@ export interface V3Engine {
   subscribe(listener: () => void): () => void;
 
   /** Add files (from a picker or a drop). Starts measuring at once; previews appear as they are ready. */
-  addFiles(files: readonly (File | V3LinkedFile)[]): void;
+  addFiles(files: readonly (File | V3LinkedFile)[], options?: {
+    /** Explicit Stop only: keys of incomplete selections not kept by another import. */
+    onStopped?: (keys: ReadonlySet<string>) => void;
+  }): void;
   /** Forget all photos in this session (originals are never touched). */
   clear(): void;
 

@@ -95,14 +95,34 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
    * Keep where these photos are, in the project they were added to. A plain File (dropped in where the browser gives no
    * handle) has no location, so it cannot be reopened: it is counted instead, and reopening says how many need adding again.
    */
-  const remember = useCallback((projectId: string, files: readonly (File | V3LinkedFile)[]) => {
+  const remember = useCallback((projectId: string, files: readonly (File | V3LinkedFile)[], trackStop = false) => {
     const added = files.filter(isLinked).map(locationOf);
     const dropped = files.filter((file) => !isLinked(file)).map(photoKey);
     if (!added.length && !dropped.length) return;
-    chain.current = chain.current.then(async () => store.write(projectId, rememberAdded(await store.read(projectId), added, dropped))).catch(() => undefined);
+    const introduced = new Set<string>();
+    chain.current = chain.current.then(async () => {
+      const prior = await store.read(projectId);
+      if (trackStop) {
+        const known = new Set([...prior.files.map(photoKey), ...prior.dropped]);
+        for (const key of [...added.map(photoKey), ...dropped]) if (!known.has(key)) introduced.add(key);
+      }
+      store.write(projectId, rememberAdded(prior, added, dropped));
+    }).catch(() => undefined);
     // A missing photo added again (Find moved photos, or by hand) is no longer missing.
     const keys = new Set(added.map(photoKey));
     setView((now) => (now && now.projectId === projectId ? { ...now, missing: now.missing.filter((file) => !keys.has(photoKey(file))) } : now));
+    if (!trackStop) return undefined;
+    return (stopped: ReadonlySet<string>) => {
+      // The original selection is saved immediately for crash recovery. Only an explicit Stop withdraws its new,
+      // unfinished entries. A pre-existing (possibly offline) catalogue entry stays linked to the project.
+      chain.current = chain.current.then(async () => {
+        const remove = new Set([...stopped].filter((key) => introduced.has(key)));
+        if (!remove.size) return;
+        const kept = await store.read(projectId);
+        store.write(projectId, { files: kept.files.filter((file) => !remove.has(photoKey(file))), dropped: kept.dropped.filter((key) => !remove.has(key)) });
+        await store.flush();
+      }).catch(() => undefined);
+    };
   }, [store]);
 
   /** Linked originals of this project into the engine, and their (new) locations kept. */

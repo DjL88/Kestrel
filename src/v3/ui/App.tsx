@@ -242,13 +242,13 @@ export default function App({ engine }: { engine: V3Engine }) {
       const projectId = canLink ? ensureActive() : null;
       copies.addWithCopies(files, projectTitle.current(projectId), (some) => {
         if (!some.length) return;
-        engine.addFiles(some);
-        if (projectId) remember(projectId, some);
+        const onStopped = projectId ? remember(projectId, some, true) : undefined;
+        engine.addFiles(some, { onStopped });
       });
     } else {
-      engine.addFiles(files);
       const projectId = canLink ? ensureActive() : null;
-      if (projectId) remember(projectId, files);
+      const onStopped = projectId ? remember(projectId, files, true) : undefined;
+      engine.addFiles(files, { onStopped });
     }
     setPlace((current) => {
       if (current !== 'add') return current;

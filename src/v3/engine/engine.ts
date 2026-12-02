@@ -320,7 +320,7 @@ export function createV3Engine(): V3Engine {
 
   const jobs = new Map<string, V3Job>();
   /** What each derived job follows: an import's photos, or the photos "editing your best" was asked to edit. */
-  const jobPhotos = new Map<string, { ids: string[]; admitted: boolean }>();
+  const jobPhotos = new Map<string, { ids: string[]; admitted: boolean; onStopped?: (keys: ReadonlySet<string>) => void }>();
   let nextJobId = 0;
   let editJobId: string | null = null;
   let editPaused = false;
@@ -340,6 +340,7 @@ export function createV3Engine(): V3Engine {
       if (job.kind === 'import') {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
         if (!follow.admitted) next = { ...next, status: job.status, endedAt: null };
+        if (isFinished(next)) delete follow.onStopped; // the saved receipt no longer needs the original selection
       } else {
         // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
         const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
@@ -1270,12 +1271,12 @@ export function createV3Engine(): V3Engine {
   /** Files waiting to be admitted, each with the import job it belongs to. */
   const admitJob: string[] = [];
 
-  const addFiles = (files: readonly Source[]) => {
+  const addFiles: V3Engine['addFiles'] = (files, options) => {
     if (disposed || !files.length) return;
     mark('v3:add', { files: files.length });
     const jobId = `j${(nextJobId += 1)}`;
     jobs.set(jobId, newJob(jobId, 'import', null, files.length, Date.now()));
-    jobPhotos.set(jobId, { ids: [], admitted: false });
+    jobPhotos.set(jobId, { ids: [], admitted: false, onStopped: options?.onStopped });
     for (const file of files) { admitQueue.push(file); admitJob.push(jobId); }
     if (!admitTimer) admitSlice();
   };
@@ -3313,8 +3314,9 @@ export function createV3Engine(): V3Engine {
     if (!job || isFinished(job)) return;
     if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style' || job.kind === 'merge') { exportStops.get(jobId)?.abort(); return; }
     if (job.kind === 'import') {
+      const follow = jobPhotos.get(jobId);
       putJob(endJob(job, Date.now(), true));
-      const stopped = new Set((jobPhotos.get(jobId)?.ids ?? []).map((id) => byId.get(id))
+      const stopped = new Set((follow?.ids ?? []).map((id) => byId.get(id))
         .filter((rec): rec is Rec => !!rec && rec.photo.stage === 'arriving'));
       for (const rec of stopped) {
         byId.delete(rec.id);
@@ -3328,6 +3330,22 @@ export function createV3Engine(): V3Engine {
       for (let i = recs.length - 1; i >= 0; i -= 1) if (stopped.has(recs[i])) recs.splice(i, 1);
       for (let i = measureQueue.length - 1; i >= 0; i -= 1) if (stopped.has(measureQueue[i])) measureQueue.splice(i, 1);
       for (const run of [...running.values()]) if (stopped.has(run.rec)) failSlot(run.slot, 'problemCouldNotRead');
+      if (follow?.onStopped) {
+        const forgotten = new Set([...stopped].map((rec) => rec.key));
+        // Some selections may not have reached an admission slice yet. None should return on reopen unless
+        // another live import still owns the same key or the photo was already admitted and kept.
+        for (let at = admitHead; at < admitQueue.length; at += 1) {
+          if (admitJob[at] === jobId) forgotten.add(photoKey(admitQueue[at]));
+        }
+        for (let at = admitHead; at < admitQueue.length; at += 1) {
+          const other = jobs.get(admitJob[at]);
+          if (other && other.id !== jobId && !isFinished(other)) forgotten.delete(photoKey(admitQueue[at]));
+        }
+        for (const key of forgotten) if (keys.has(key)) forgotten.delete(key);
+        const onStopped = follow.onStopped;
+        delete follow.onStopped;
+        if (forgotten.size) onStopped(forgotten);
+      }
       scheduleRegroup();
       pumpMeasure();
       return;
