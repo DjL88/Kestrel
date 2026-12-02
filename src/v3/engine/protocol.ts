@@ -7,6 +7,12 @@ import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
 // ------------------------------------------------------------------ measure worker
 
+/**
+ * An analyse's progress once the edit worker has made its working copy and let the full-size picture go (its 'subject'
+ * step): the engine then lets that photo's full-size slot go, so the next pick's develop runs beside this analyse.
+ */
+export const WORKING_COPY_MADE = 0.3;
+
 export interface MeasureJob {
   type: 'measure';
   job: number;

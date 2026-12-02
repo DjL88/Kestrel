@@ -46,6 +46,7 @@ import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 import { workingEdgeFor } from './rawSource';
+import { WORKING_COPY_MADE } from './protocol';
 import { pureWhiteShare } from '../../core/highlightRecovery';
 
 const ANALYSIS_EDGE = 1024;
@@ -163,7 +164,8 @@ async function analyse(job: AnalyseJob) {
   staged.delete(job.id);
   rendered.delete(job.id);
 
-  post({ type: 'progress', job: job.job, step: 'subject', progress: 0.3 });
+  // The full-size picture is gone (only the working copy is kept): the engine lets this photo's full-size slot go.
+  post({ type: 'progress', job: job.job, step: 'subject', progress: WORKING_COPY_MADE });
   const small = shrinkRgb16(work, ANALYSIS_EDGE);
   const rgba = rgb16ToRgba(small);
   let classical: SubjectFound | null = null;
