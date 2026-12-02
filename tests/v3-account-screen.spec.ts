@@ -47,7 +47,8 @@ test('signed in: name, plan on this device, data and deletion say when they are 
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(sideways).toBe(0);
     const signOut = account.getByRole('button', { name: 'Sign out', exact: true });
-    expect((await signOut.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // Rounded: a 44 px target can measure 43.99997 on a fractional layout.
+    expect(Math.round((await signOut.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
   }
 
   await account.getByRole('button', { name: 'Sign out', exact: true }).click();
