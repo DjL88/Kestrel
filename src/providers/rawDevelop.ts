@@ -13,17 +13,24 @@ async function assertReadableCompression(file: Blob): Promise<void> {
 }
 
 /** Base64 of a file: the web view's own encoder (FileReader) where there is one, else in slices. Pure enough to test. */
-export async function fileBase64(file: Blob): Promise<string> {
+export async function fileBase64(file: Blob, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   if (typeof FileReader !== 'undefined') {
     const url = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
+      const abort = () => reader.abort();
+      const cleanup = () => signal?.removeEventListener('abort', abort);
+      reader.onloadend = cleanup;
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error ?? new Error('This RAW file could not be read.'));
-      reader.readAsDataURL(file);
+      reader.onabort = () => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+      signal?.addEventListener('abort', abort, { once: true });
+      try { reader.readAsDataURL(file); } catch (error) { cleanup(); reject(error); }
     });
     return url.slice(url.indexOf(',') + 1);
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
+  signal?.throwIfAborted();
   let text = '';
   // Slices of a multiple of 3 bytes, so each slice's base64 joins the next without padding in between.
   for (let start = 0; start < bytes.length; start += 0x8000 * 3) {
@@ -37,8 +44,9 @@ export async function fileBase64(file: Blob): Promise<string> {
  * request body, so Tauri turns a Uint8Array into a JSON array of numbers there, which the command cannot take and which
  * costs over a gigabyte for a large NEF (src-tauri/src/sent_file.rs). The answer comes back as bytes on every platform.
  */
-export async function nativeFileArgument(file: Blob, android = isAndroidShell()): Promise<Uint8Array | { base64: string }> {
-  return android ? { base64: await fileBase64(file) } : new Uint8Array(await file.arrayBuffer());
+export async function nativeFileArgument(file: Blob, android = isAndroidShell(), signal?: AbortSignal): Promise<Uint8Array | { base64: string }> {
+  signal?.throwIfAborted();
+  return android ? { base64: await fileBase64(file, signal) } : new Uint8Array(await file.arrayBuffer());
 }
 
 /**
@@ -57,14 +65,17 @@ type Invoke = <T>(command: string, argument: Uint8Array | { base64: string }, op
 export async function invokeNativeDevelop(
   command: 'develop_raw_rgb16' | 'develop_raw_rgb16_half' | 'develop_raw_rgb16_recovery',
   file: Blob,
-  options: { android?: boolean; invoke?: Invoke; headers?: Record<string, string> } = {},
+  options: { android?: boolean; invoke?: Invoke; headers?: Record<string, string>; signal?: AbortSignal } = {},
 ): Promise<ArrayBuffer> {
+  options.signal?.throwIfAborted();
   const android = options.android ?? isAndroidShell();
   if (android && file.size > ANDROID_NATIVE_FILE_LIMIT) {
     throw new Error('This RAW file is too large to hand to the phone\'s native develop; it is developed in the page instead.');
   }
   const invoke: Invoke = options.invoke ?? (await import('@tauri-apps/api/core')).invoke;
-  const argument = await nativeFileArgument(file, android);
+  const argument = await nativeFileArgument(file, android, options.signal);
+  // A slow file read can finish after the caller's deadline. Do not start a decode that has already expired.
+  options.signal?.throwIfAborted();
   try {
     return await (options.headers ? invoke<ArrayBuffer>(command, argument, { headers: options.headers }) : invoke<ArrayBuffer>(command, argument));
   } catch (error) {
@@ -148,9 +159,9 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
  * `hasNativeDevelop16`). For V3's develop service, which falls back to WebAssembly when this rejects (an older phone build
  * without the command, or a file the native decoder refuses). The same picture as `developRaw16InBrowser`, byte for byte.
  */
-export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
+export async function developRawRgb16Native(file: Blob, signal?: AbortSignal): Promise<ArrayBuffer> {
   const { parseRgb16 } = await import('../core/master16');
-  const picture = await invokeNativeDevelop('develop_raw_rgb16', file);
+  const picture = await invokeNativeDevelop('develop_raw_rgb16', file, { signal });
   parseRgb16(picture, true);
   return picture;
 }
@@ -218,10 +229,11 @@ export async function readHeldPicture(
  * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop, phone
  * and tablet apps: sent as raw bytes, or as base64 on Android (`invokeNativeDevelop`).
  */
-export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+export async function developRawRgb16Half(file: Blob, signal?: AbortSignal): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
   const { parseRgb16 } = await import('../core/master16');
+  signal?.throwIfAborted();
   await assertReadableCompression(file);
-  const sized = await invokeNativeDevelop('develop_raw_rgb16_half', file);
+  const sized = await invokeNativeDevelop('develop_raw_rgb16_half', file, { signal });
   const { picture, fullSize } = splitSizedRgb16(sized);
   parseRgb16(picture, true);
   return { picture, fullSize };
@@ -236,10 +248,11 @@ export const recoveryMilli = (ev: number) => Math.max(-3000, Math.min(-1, Math.r
  * same picture. `half`: the editing copy with the full develop's size, as `developRawRgb16Half` gives it; else the
  * full-size picture, as `developRawRgb16Native`. Rejects in plain words (V3's develop service then uses WebAssembly).
  */
-export async function developRawRgb16Recovery(file: Blob, ev: number, half: boolean): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+export async function developRawRgb16Recovery(file: Blob, ev: number, half: boolean, signal?: AbortSignal): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
   const { parseRgb16 } = await import('../core/master16');
+  signal?.throwIfAborted();
   await assertReadableCompression(file);
-  const reply = await invokeNativeDevelop('develop_raw_rgb16_recovery', file, { headers: { 'x-kestrel-recovery-ev': String(recoveryMilli(ev)), 'x-kestrel-half': half ? '1' : '0' } });
+  const reply = await invokeNativeDevelop('develop_raw_rgb16_recovery', file, { signal, headers: { 'x-kestrel-recovery-ev': String(recoveryMilli(ev)), 'x-kestrel-half': half ? '1' : '0' } });
   const out = half ? splitSizedRgb16(reply) : { picture: reply, fullSize: null };
   parseRgb16(out.picture, true);
   return out;

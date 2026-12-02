@@ -80,3 +80,57 @@ test('Android: a file over the limit goes to WebAssembly without being read, enc
   assert.equal(read, false);
   assert.equal(invoked, false);
 });
+
+test('native develop does not invoke a decode when the file read finishes after its deadline', async () => {
+  const { invokeNativeDevelop } = await import('./rawDevelop');
+  for (const android of [false, true]) {
+    const controller = new AbortController();
+    let finish!: (bytes: ArrayBuffer) => void;
+    const reading = new Promise<ArrayBuffer>((resolve) => { finish = resolve; });
+    let reads = 0;
+    let invokes = 0;
+    const file = { size: 16, arrayBuffer: () => { reads++; return reading; } } as unknown as Blob;
+    const invoke = async <T,>() => { invokes++; return new ArrayBuffer(16) as T; };
+    const started = invokeNativeDevelop('develop_raw_rgb16', file, { android, invoke, signal: controller.signal });
+    assert.equal(reads, 1);
+    const deadline = new Error('deadline expired');
+    controller.abort(deadline);
+    finish(new ArrayBuffer(16));
+    await assert.rejects(started, (error: unknown) => error === deadline);
+    assert.equal(invokes, 0);
+    await assert.rejects(invokeNativeDevelop('develop_raw_rgb16_half', file, { android, invoke, signal: controller.signal }),
+      (error: unknown) => error === deadline);
+    assert.equal(reads, 1, 'already-expired requests do not start a read');
+    assert.equal(invokes, 0);
+  }
+});
+
+test('Android aborts the in-flight FileReader when native request preparation times out', async () => {
+  const { invokeNativeDevelop } = await import('./rawDevelop');
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  let readers = 0;
+  let cancelled = 0;
+  let invokes = 0;
+  class TestReader {
+    onabort: (() => void) | null = null;
+    onloadend: (() => void) | null = null;
+    readAsDataURL() { readers++; }
+    abort() { cancelled++; this.onabort?.(); this.onloadend?.(); }
+  }
+  Object.defineProperty(globalThis, 'FileReader', { value: TestReader, configurable: true });
+  try {
+    const controller = new AbortController();
+    const invoke = async <T,>() => { invokes++; return new ArrayBuffer(16) as T; };
+    const request = invokeNativeDevelop('develop_raw_rgb16_half', new Blob([new Uint8Array(16)]),
+      { android: true, invoke, signal: controller.signal });
+    assert.equal(readers, 1);
+    const deadline = new Error('deadline expired');
+    controller.abort(deadline);
+    await assert.rejects(request, (error: unknown) => error === deadline);
+    assert.equal(cancelled, 1);
+    assert.equal(invokes, 0);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'FileReader', original);
+    else Reflect.deleteProperty(globalThis, 'FileReader');
+  }
+});
