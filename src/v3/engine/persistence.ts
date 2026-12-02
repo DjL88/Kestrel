@@ -190,19 +190,33 @@ export interface LocationStore {
 export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend()): LocationStore {
   const pending = new Map<string, V3ProjectFiles>();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const flush = async () => {
+  // Serialize all writes and removals, including batches already taken out of pending.
+  // A slow older save must never overwrite a newer list or recreate a removed project.
+  let operations: Promise<void> = Promise.resolve();
+  const enqueue = (operation: () => Promise<void>): Promise<void> => {
+    operations = operations.then(operation, operation);
+    return operations;
+  };
+  const flush = (): Promise<void> => {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = [...pending.entries()];
     pending.clear();
-    if (!backend) return;
-    for (const [id, entry] of batch) {
-      try { await backend.put(id, entry); } catch { /* storage refused: the project just does not remember where */ }
-    }
+    if (!backend || !batch.length) return operations;
+    return enqueue(async () => {
+      for (const [id, entry] of batch) {
+        try { await backend.put(id, entry); } catch { /* storage refused: the project just does not remember where */ }
+      }
+    });
   };
   return {
     async read(projectId) {
       const queued = pending.get(projectId);
       if (queued) return { files: [...queued.files], dropped: [...queued.dropped] };
+      // A flush may have removed the entry from pending without finishing the write.
+      // Wait for the operations already requested before consulting stored locations.
+      await operations;
+      const latest = pending.get(projectId);
+      if (latest) return { files: [...latest.files], dropped: [...latest.dropped] };
       if (!backend) return { files: [], dropped: [] };
       try {
         const value = (await backend.get(projectId)) as { files?: unknown; dropped?: unknown } | null | undefined;
@@ -217,9 +231,11 @@ export function openLocationStore(backend: KeyValueBackend | null = indexedDbBac
       if (!timer) timer = setTimeout(() => { void flush(); }, WRITE_DELAY_MS);
     },
     flush,
-    async remove(projectId) {
+    remove(projectId) {
       pending.delete(projectId);
-      try { await backend?.remove(projectId); } catch { /* nothing to forget */ }
+      return enqueue(async () => {
+        try { await backend?.remove(projectId); } catch { /* nothing to forget */ }
+      });
     },
   };
 }
