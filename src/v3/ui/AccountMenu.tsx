@@ -53,12 +53,12 @@ function placeBeside(box: DOMRect, variant: 'rail' | 'phone', side: 'left' | 'ri
 }
 
 function Item({ icon, label, chord, isMac, onPick, testId }: {
-  icon: ShellIconName | null; label: string; chord?: V3CommandId; isMac: boolean; onPick: () => void; testId?: string;
+  icon: ShellIconName; label: string; chord?: V3CommandId; isMac: boolean; onPick: () => void; testId?: string;
 }) {
   const keys = chord ? chordsFor(chord, isMac) : [];
   return (
     <button type="button" role="menuitem" onClick={onPick} data-testid={testId} aria-keyshortcuts={keys.length ? keys.join(' ') : undefined}>
-      {icon ? <ShellIcon name={icon} size={16} /> : <i className="v3-account-menu-gap" aria-hidden="true" />}
+      <ShellIcon name={icon} size={16} />
       <span>{label}</span>
       {keys[0] && <kbd className="v3-account-menu-key" aria-hidden="true">{chordLabel(keys[0], isMac)}</kbd>}
     </button>
@@ -151,12 +151,12 @@ export function AccountMenu({ variant, actions, side = 'right' }: {
           <div role="separator" className="v3-account-menu-line" />
           <Item icon="settings" label={T.settingsButton} chord="app.settings" isMac={isMac} onPick={pick(actions.onSettings)} testId="v3-settings-button" />
           {actions.keyboard !== false && <Item icon="keyboard" label={T.menuShortcuts} chord="help.keys" isMac={isMac} onPick={pick(actions.onKeys)} testId="v3-keys-button" />}
-          <Item icon={null} label={T.languageHeading} isMac={isMac} onPick={pick(actions.onLanguage)} testId="v3-menu-language" />
-          <Item icon={null} label={T.aboutHeading} isMac={isMac} onPick={pick(actions.onAbout)} testId="v3-menu-about" />
+          <Item icon="language" label={T.languageHeading} isMac={isMac} onPick={pick(actions.onLanguage)} testId="v3-menu-language" />
+          <Item icon="about" label={T.aboutHeading} isMac={isMac} onPick={pick(actions.onAbout)} testId="v3-menu-about" />
           <div role="separator" className="v3-account-menu-line" />
           {signedIn
-            ? <Item icon={null} label={T.accountSignOut} isMac={isMac} onPick={pick(actions.onSignOut)} testId="v3-menu-sign-out" />
-            : <Item icon={null} label={T.accountSignInShort} isMac={isMac} onPick={pick(actions.onSignIn)} testId="v3-menu-sign-in" />}
+            ? <Item icon="signOut" label={T.accountSignOut} isMac={isMac} onPick={pick(actions.onSignOut)} testId="v3-menu-sign-out" />
+            : <Item icon="signIn" label={T.accountSignInShort} isMac={isMac} onPick={pick(actions.onSignIn)} testId="v3-menu-sign-in" />}
         </div>
       )}
     </div>

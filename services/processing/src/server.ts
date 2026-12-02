@@ -29,6 +29,9 @@ import { AddressSigner, MemoryBlobStore, newId, RESULT_TTL_MS, UPLOAD_TTL_MS } f
 import { resultObject, TooLargeUpload, uploadObject, type BucketStore } from './bucketStore';
 import type { Analyser } from './analyse';
 import { handleAnalyse } from './analyseRoute';
+import { isRefusal, type Admission, type Refusal, type TicketGate } from './runTickets';
+import type { CreditStage } from '../../../src/core/credits';
+import { RUN_TICKET_HEADER } from '../../../src/core/runTicket';
 
 export const KEPT_COPY_HEADER = 'x-inflight-kept-copy';
 /** Cloud Run's HTTP/1 request limit, less room for headers: the default largest one-request original. */
@@ -88,6 +91,11 @@ export interface ProcessingServerOptions {
   bucket?: BucketStore | null;
   /** With a bucket: how long after a job answers its result is deleted (default: the download address's life plus a minute). */
   bucketResultMs?: number;
+  /**
+   * Cloud-run tickets from the control plane (runTickets.ts): accepted in place of the shared token, counted per photo
+   * and reported as usage. Absent: only the token.
+   */
+  tickets?: TicketGate | null;
   /** The subject models for GET/POST /v1/analyse (analyse.ts). Absent: the service does not analyse. */
   analyser?: Analyser | null;
   /**
@@ -158,6 +166,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
     ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
     ...(instances > 1 ? { instances } : {}),
+    ...(options.tickets ? { tickets: true } : {}),
   });
   let active = 0;
   const resultTypes = new Map<string, string>();
@@ -195,6 +204,13 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     const match = /^Bearer (.+)$/.exec(header);
     return match ? timingSafeEqual(digest(match[1]), expected) : false;
   };
+  /** The shared token, or else a cloud-run ticket for one of `stages`. */
+  const admitted = async (req: IncomingMessage, stages: readonly CreditStage[]): Promise<Admission | Refusal> => {
+    if (req.headers.authorization || !options.tickets || typeof req.headers[RUN_TICKET_HEADER] !== 'string') {
+      return authorised(req) ? { kind: 'token' } : { status: 401, code: 'UNAUTHORISED', message: 'This app is not allowed to use this service.' };
+    }
+    return options.tickets.admit(req, stages);
+  };
   const baseOf = (req: IncomingMessage) => (options.publicUrl ?? `http://${req.headers.host ?? '127.0.0.1'}`).replace(/\/+$/, '');
 
   /** Runs one photo through the pool, answering a refusal in plain words. Returns the file, or null once refused. */
@@ -223,7 +239,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     if (req.method === 'OPTIONS') {
       if (!origin || !origins.has(origin)) { res.writeHead(403); res.end(); return; }
       res.writeHead(204, {
-        'access-control-allow-methods': 'GET, POST, PUT', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600',
+        'access-control-allow-methods': 'GET, POST, PUT', 'access-control-allow-headers': `authorization, content-type, ${RUN_TICKET_HEADER}`, 'access-control-max-age': '600',
       });
       res.end();
       return;
@@ -262,7 +278,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
 
     if (path === '/v1/analyse') {
       if (!options.analyser) { refuse(res, 404, 'NOT_FOUND', 'This service does not analyse photos.'); return; }
-      await handleAnalyse(req, res, { analyser: options.analyser, authorised, readBody });
+      await handleAnalyse(req, res, { analyser: options.analyser, authorised, readBody, admitted, tickets: options.tickets ?? null });
       return;
     }
 
@@ -270,7 +286,17 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
       : path === '/v1/stages/develop-half' ? 'develop-half' : null;
     if (!route) { refuse(res, 404, 'NOT_FOUND', 'Nothing here.'); return; }
     if (req.method !== 'POST') { refuse(res, 405, 'METHOD', 'Use POST.', { allow: 'POST' }); return; }
-    if (!authorised(req)) { refuse(res, 401, 'UNAUTHORISED', 'This app is not allowed to use this service.', close); dropAfter(req, res); return; }
+    // Saves take a save or TIFF ticket (checked against the job's own output below), edit previews a preview ticket.
+    const admission = await admitted(req, route === 'develop-half' ? ['preview'] : route === 'uploads' ? ['preview', 'save', 'tiff16'] : ['save', 'tiff16']);
+    if (isRefusal(admission)) { refuse(res, admission.status, admission.code, admission.message, close); dropAfter(req, res); return; }
+    /** One photo of this request against its ticket (a token pays nothing): false once the ticket is used up. */
+    const photo = newId();
+    const pays = (stage: CreditStage): Refusal | null => {
+      if (admission.kind !== 'ticket') return null;
+      if (admission.ticket.stage !== stage) return { status: 403, code: 'TICKET_STAGE', message: 'This cloud-run ticket is for other work.' };
+      return options.tickets!.claim(admission, photo) ? null : { status: 402, code: 'TICKET_USED', message: 'This cloud-run ticket is used up. Ask for a new one.' };
+    };
+    const stageOf = (header: ProcessingRequestHeader): CreditStage => (header.kind === 'develop' || header.output.format === 'tiff16' ? 'tiff16' : 'save');
 
     if (route === 'uploads') {
       const body = await readBody(req, 1024).catch(() => null);
@@ -313,8 +339,12 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
           try { original = await readBody(req, directMax); } catch { if (!res.headersSent) refuse(res, 400, 'UPLOAD', 'The upload did not arrive in full.', close); return; }
           if (!original || !original.byteLength) { refuse(res, 413, 'TOO_LARGE', 'Send this file with a two-step upload.', { ...close, [KEPT_COPY_HEADER]: 'false' }); return; }
         }
+        const unpaid = pays('preview');
+        if (unpaid) { refuse(res, unpaid.status, unpaid.code, unpaid.message, { [KEPT_COPY_HEADER]: 'false' }); return; }
+        const finish = options.tickets?.begin(admission, photo) ?? (() => undefined);
         let half: HalfPicture;
-        try { half = await processor.developHalf(original); } catch (error) {
+        try { half = await processor.developHalf(original); finish(true); } catch (error) {
+          finish(false);
           if (error instanceof ProcessingRefusal) refuse(res, error.status, error.code, error.message, { [KEPT_COPY_HEADER]: 'false' });
           else refuse(res, 500, 'FAILED', 'The service could not process this photo.', { [KEPT_COPY_HEADER]: 'false' });
           return;
@@ -330,10 +360,14 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
         try { job = decodeUploadedJob(new TextDecoder().decode(text ?? new Uint8Array())); } catch (error) {
           refuse(res, 400, 'BAD_REQUEST', error instanceof Error ? error.message : 'Not an InFlight job.'); return;
         }
+        const unpaidJob = pays(stageOf(job.header));
+        if (unpaidJob) { refuse(res, unpaidJob.status, unpaidJob.code, unpaidJob.message, { [KEPT_COPY_HEADER]: 'false' }); return; }
         let original: Uint8Array | null;
-        try { original = await takeUpload(job.upload); } catch (error) { refusal(res, error); return; }
-        if (!original) { refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
+        try { original = await takeUpload(job.upload); } catch (error) { options.tickets?.unclaim(admission, photo); refusal(res, error); return; }
+        if (!original) { options.tickets?.unclaim(admission, photo); refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
+        const finishJob = options.tickets?.begin(admission, photo) ?? (() => undefined);
         const done = await runOne(res, job.header, original);
+        finishJob(!!done);
         if (!done) return;
         const id = newId();
         const expiresAt = now() + RESULT_TTL_MS;
@@ -390,10 +424,14 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
         refuse(res, 413, 'TOO_LARGE', 'Send this file with a two-step upload.', { [KEPT_COPY_HEADER]: 'false' });
         return;
       }
+      const unpaidDirect = pays(stageOf(request.header));
+      if (unpaidDirect) { refuse(res, unpaidDirect.status, unpaidDirect.code, unpaidDirect.message, { [KEPT_COPY_HEADER]: 'false' }); return; }
       // A copy of just the original, so the worker gets it without the header (and the request body can go).
       const original = request.original.slice();
       body = null;
+      const finishDirect = options.tickets?.begin(admission, photo) ?? (() => undefined);
       const done = await runOne(res, request.header, original);
+      finishDirect(!!done);
       if (!done) return;
       res.writeHead(200, {
         'content-type': done.contentType, 'content-length': done.bytes.byteLength,
