@@ -117,3 +117,36 @@ test('Second opinion: the first allowed provider has no credit left, so the next
   await expect(card.getByTestId('v3-second-opinion-moved')).toHaveText('OpenAI said there’s no credit left, so localhost:11434 was asked instead.');
   expect(asked).toEqual(['openai', 'local']);
 });
+
+test('Sign in with OpenRouter: its page in a pop-up, the code back to InFlight, swapped for a key; models found; nothing in plain storage', async ({ page, context }) => {
+  await page.route('**/*.onnx*', (route) => route.abort());
+  const exchanged: Record<string, string>[] = [];
+  // A stand-in for OpenRouter's sign-in page: it sends the person straight back with a one-time code and the same state.
+  await context.route('https://openrouter.ai/auth**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body:
+    '<script>var p=new URLSearchParams(location.search);location.href=p.get("callback_url")+"?code=one-time-code&state="+encodeURIComponent(p.get("state"));</script>' }));
+  await context.route('https://openrouter.ai/api/v1/auth/keys', async (route) => {
+    exchanged.push(route.request().postDataJSON());
+    await json(route, { key: 'sk-or-test-made-for-inflight' });
+  });
+  await context.route('https://openrouter.ai/api/v1/models', (route) => json(route, { data: [
+    { id: 'a/vision', name: 'Vision', pricing: { prompt: '0.0000002' }, architecture: { input_modalities: ['text', 'image'] } },
+  ] }));
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openSettings(page);
+  const section = page.getByTestId('v3-own-ai');
+  await section.scrollIntoViewIfNeeded();
+  await section.getByTestId('v3-own-ai-set-up').click();
+  await section.getByTestId('v3-own-ai-provider-openrouter').click();
+  await section.getByTestId('v3-own-ai-sign-in').click();
+  await expect(section.getByTestId('v3-own-ai-models-note')).toContainText('Signed in. OpenRouter made a key for InFlight.', { timeout: 15_000 });
+  await expect(section.getByTestId('v3-own-ai-model')).toHaveValue('a/vision');
+  expect(exchanged).toHaveLength(1);
+  expect(exchanged[0]).toMatchObject({ code: 'one-time-code', code_challenge_method: 'S256' });
+  expect(exchanged[0].code_verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  await section.getByTestId('v3-own-ai-save').click();
+  await expect(section.getByTestId('v3-own-ai-row-openrouter')).toBeVisible();
+  const stored = await page.evaluate(() => ({ list: localStorage.getItem('inflight.v3.ai.providers.v1'), key: sessionStorage.getItem('kestrel.secret.ai.byo.key.openrouter') }));
+  expect(stored.list).not.toContain('sk-or-test');
+  expect(stored.key).toBe('sk-or-test-made-for-inflight');
+});

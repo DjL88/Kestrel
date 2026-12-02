@@ -73,8 +73,23 @@ export async function signInToCloudDrive(kind: CloudDriveKind, now = Date.now())
  */
 export async function signInWith(config: CloudDriveConfig, clientId: string, clientSecret: string | undefined, now = Date.now()): Promise<Tokens> {
   const verifier = makeVerifier(crypto.getRandomValues(new Uint8Array(32)));
-  const state = makeVerifier(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = await challengeFor(verifier);
+  const { code, redirectUri } = await catchSignInRedirect((redirect, state) => authorizeUrl(config, { clientId, redirectUri: redirect, state, challenge }));
+  return tokenRequest(config, exchangeBody(config, { clientId, clientSecret, code, verifier, redirectUri }), now);
+}
+
+/** The pop-up was blocked by the browser (said so, so the person can allow it). */
+export class SignInBlocked extends Error {
+  constructor() { super('Your browser blocked the sign-in window. Allow pop-ups for this page and try again.'); this.name = 'SignInBlocked'; }
+}
+
+/**
+ * Open a provider's sign-in page and catch the one-time code it sends back: the desktop app's system browser and a
+ * one-shot listener on this computer, or a pop-up and `oauth-callback.html` on the web. `pageFor` builds the sign-in
+ * address from the redirect address and a fresh `state`, which must come back unchanged. Must be called from a click.
+ */
+export async function catchSignInRedirect(pageFor: (redirectUri: string, state: string) => string): Promise<{ code: string; redirectUri: string }> {
+  const state = makeVerifier(crypto.getRandomValues(new Uint8Array(32)));
   let redirectUri: string;
   let answer: Answer;
   if (isDesktopApp()) {
@@ -83,7 +98,7 @@ export async function signInWith(config: CloudDriveConfig, clientId: string, cli
     try { redirectUri = await invoke<string>('oauth_listen_start'); } catch (error) { throw new Error(typeof error === 'string' ? error : explainSignInError(null)); }
     try {
       const { openUrl } = await import('@tauri-apps/plugin-opener');
-      await openUrl(authorizeUrl(config, { clientId, redirectUri, state, challenge }));
+      await openUrl(pageFor(redirectUri, state));
       const query = await invoke<string>('oauth_listen_wait', { timeoutSecs: 180 });
       answer = { ...parseCallbackQuery(query, state), state };
     } catch (error) {
@@ -92,13 +107,16 @@ export async function signInWith(config: CloudDriveConfig, clientId: string, cli
     }
   } else {
     redirectUri = REDIRECT();
-    const popup = window.open(authorizeUrl(config, { clientId, redirectUri, state, challenge }), 'kestrel-oauth', 'popup,width=520,height=720');
-    if (!popup) throw new Error('Your browser blocked the sign-in window. Allow pop-ups for this page and try again.');
+    const popup = window.open(pageFor(redirectUri, state), 'kestrel-oauth', 'popup,width=520,height=720');
+    if (!popup) throw new SignInBlocked();
     answer = await waitForAnswer(popup, state);
   }
   if (answer.error || !answer.code) throw new Error(explainSignInError(answer.error));
-  return tokenRequest(config, exchangeBody(config, { clientId, clientSecret, code: answer.code, verifier, redirectUri }), now);
+  return { code: answer.code, redirectUri };
 }
+
+/** POST with the desktop app's own client (no Origin) or the browser's fetch: for a sign-in's code exchange. */
+export async function signInFetch(): Promise<typeof fetch> { return httpFetch(); }
 
 const tokenStore = createOAuthTokenStore({
   getItem: key => localStorage.getItem(key),

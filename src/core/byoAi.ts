@@ -30,6 +30,8 @@ export interface ProviderFacts {
   prices: { source: string; checked: string } | null;
   /** A free allowance, only where the provider publishes one; with what it costs in privacy, said plainly. */
   free: { source: string; checked: string; usesYourData: boolean } | null;
+  /** The person can sign in instead of pasting a key (the provider makes a key for InFlight). */
+  signIn?: boolean;
 }
 
 export const PROVIDER_FACTS: Record<ByoProvider, ProviderFacts> = {
@@ -57,6 +59,8 @@ export const PROVIDER_FACTS: Record<ByoProvider, ProviderFacts> = {
     name: 'OpenRouter', logo: null, keyPage: 'https://openrouter.ai/settings/keys', keyNeeded: true, baseUrl: 'https://openrouter.ai/api/v1',
     // Its model list may carry each model's price and whether it takes images; used only when it does.
     prices: null, free: null,
+    // OAuth PKCE (openrouter.ai/docs, OAuth): no app registration; a localhost callback on any port is allowed.
+    signIn: true,
   },
   custom: {
     name: 'Ollama, LM Studio or another address', logo: null, keyPage: null, keyNeeded: false,
@@ -319,4 +323,27 @@ export async function askInOrder<T>(
     }
   }
   return { ok: false, error: last?.error ?? null, tried: last?.entry ?? null, movedOn };
+}
+
+// ---- Signing in to OpenRouter (it makes a key for InFlight) --------------------------------------------------------
+
+/**
+ * OpenRouter's sign-in page (OAuth PKCE): the person signs in there and agrees, and OpenRouter sends a one-time code back
+ * to `callbackUrl`. The key it then makes is labelled "InFlight" in their account, where they can see or remove it.
+ */
+export function openRouterSignInPage(args: { callbackUrl: string; challenge: string; state: string }): string {
+  const query = new URLSearchParams({
+    callback_url: args.callbackUrl, code_challenge: args.challenge, code_challenge_method: 'S256', state: args.state, key_label: 'InFlight',
+  });
+  return `https://openrouter.ai/auth?${query}`;
+}
+
+/** The code exchange: POST https://openrouter.ai/api/v1/auth/keys with this JSON body. */
+export const OPENROUTER_KEYS_URL = 'https://openrouter.ai/api/v1/auth/keys';
+export const openRouterExchange = (code: string, verifier: string) => ({ code, code_verifier: verifier, code_challenge_method: 'S256' });
+
+/** The key from OpenRouter's answer, or null when the answer isn't one (empty, not text, spaces inside, far too long). */
+export function openRouterKeyFrom(body: unknown): string | null {
+  const key = (body as { key?: unknown } | null)?.key;
+  return typeof key === 'string' && key.length > 0 && key.length <= 512 && !/\s/.test(key) ? key : null;
 }
