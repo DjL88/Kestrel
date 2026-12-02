@@ -29,6 +29,7 @@ import { CommitSlider } from '../CommitSlider';
 import { DockLayout } from '../dock/DockLayout';
 import { exportableByDefault, picksInOrder } from '../filters';
 import { Icon } from '../Icons';
+import { shareSaveProgressWords } from '../jobs';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
 import { collagePage } from '../../../core/collage';
@@ -352,7 +353,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
-          <p>{jobRunning ? say('saveProgress', { done: job.done, total: job.total }) : endWords?.jobId === job.id ? endWords.words : job.status === 'stopped' ? say('saveStopped', { count: Math.max(0, job.done - job.failed.length) }) : say('saveDone', { count: Math.max(0, job.done - job.failed.length) })}</p>
+          <p>{!jobRunning && endWords?.jobId === job.id ? endWords.words : shareSaveProgressWords(job)}</p>
           {jobRunning && <button type="button" className="v3-button v3-small" onClick={() => engine.stopJob(job.id)}>{T.exportStop}</button>}
           {!jobRunning && job.failed.length > 0 && (
             <div className="v3-share-failed">

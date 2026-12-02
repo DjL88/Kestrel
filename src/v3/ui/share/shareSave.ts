@@ -313,7 +313,7 @@ export function startShareSave(
 /** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
 export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number, zip = false): string {
   const jobId: string = engine.startTask({
-    kind: 'export',
+    kind: 'share',
     name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
     total: panels.length,
     run: async (report, signal) => {
