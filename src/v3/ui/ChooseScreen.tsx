@@ -34,7 +34,7 @@ import { useV3Settings } from './settings';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
-import { ChooseMenu, type ChooseMenuAction } from './ChooseMenu';
+import { ChooseMenu, offersEditNext, type ChooseMenuAction } from './ChooseMenu';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
 } from './chooseGroups';
@@ -42,7 +42,7 @@ import { moveInSections, sectionOf, type SectionLayout } from './chooseLayout';
 import { DockLayout } from './dock/DockLayout';
 import {
   CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, STAR_FILTERS, filterCounts, nextUndecided, searchPhotos, visiblePhotos,
-  type ChooseFilter, type ChooseSort,
+  type ChooseFilter, type ChooseSort, isEditing,
 } from './filters';
 import { recordingEngine, type CullStep } from './cullHistory';
 import { FocusCheck } from './FocusCheck';
@@ -365,6 +365,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     switch (action.type) {
       case 'edit': openInEdit(id); return;
       case 'large': setSelectedId(id); setLarge(true); return;
+      // To the front of Edit's queue (the engine's editNow), said in the usual message, nothing over the photo.
+      case 'editNext': engine.editNow(id); tell('info', T.msgEditNext); break;
       // Only from the person's click on Keep, Set aside or Undecided in the menu; each is one Undo step.
       case 'decision': cull.setDecision(id, action.value); break;
       case 'rating': cull.setRating(id, action.value); break;
@@ -373,7 +375,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       default: break;
     }
     focusGrid();
-  }, [menu, openInEdit, cull, toggleCheck, focusGrid, toggleBurst]);
+  }, [menu, openInEdit, cull, toggleCheck, focusGrid, toggleBurst, engine, tell]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
@@ -503,7 +505,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {focusOpen && selected && <FocusCheck engine={cull} photo={selected} onClose={closeFocus} />}
       {compare && <BurstCompare engine={cull} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
       {menu && byId.get(menu.id) && (
-        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} />
+        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu}
+          editNext={offersEditNext(byId.get(menu.id)!, snapshot.photos.some((p) => isEditing(p.edit.status)))} />
       )}
     </div>
   );
