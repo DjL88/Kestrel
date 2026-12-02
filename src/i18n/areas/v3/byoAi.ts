@@ -5,7 +5,7 @@
  */
 export const byoAi = {
   byoOrderNote: "InFlight asks the first provider you’ve allowed. If it says your credit has run out, or that the key is refused, InFlight asks the next one and tells you. Nothing else moves a photo to another provider.",
-  byoAdd: "Add an AI provider",
+  byoAdd: "Add a provider",
   byoAddAnother: "Add another provider",
   byoChooseProvider: "Choose a provider",
   byoUsedFirst: "Used first",
@@ -27,7 +27,7 @@ export const byoAi = {
   byoPricesUnknown: "InFlight doesn’t know {name}’s prices, so it can’t put the cheapest first.",
   byoFreeNote: "{name} has a free tier for some models. On the free tier, {name} uses what you send to improve its products; on the paid tier it doesn’t.",
   byoModelHint: "The model’s name, as {name} lists it.",
-  byoErrCredit: "Your AI account has no credit left. Add credit with the provider, or add another provider to ask next.",
+  byoErrCredit: "Your account with this provider has no credit left. Add credit there, or add another provider to ask next.",
   byoMovedOnCredit: "{from} said there’s no credit left, so {to} was asked instead.",
   byoMovedOnKey: "{from} refused the key, so {to} was asked instead.",
 };
