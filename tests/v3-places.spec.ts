@@ -189,13 +189,14 @@ test('Settings › Shortcuts: from the menu and ?, traps focus, Esc gives focus 
   await expect(page.getByTestId('v3-shortcut-photo.keep')).toContainText('P');
 });
 
-test('messages wait: information stays at least 6 s, an error stays until it is dismissed', async ({ page }) => {
+test('messages hide by themselves after 3 to 5 s (owner, 2 Dec 2026); an error can be dismissed sooner', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   await placeButton(page, 'Edit').click({ force: true });
   const info = page.getByTestId('v3-message').filter({ hasText: 'Add photos first' });
   await expect(info).toBeVisible();
-  await page.waitForTimeout(5_500);
+  // A few words: at least 3 s on screen, gone by 5 s (src/v3/ui/messageQueue.ts).
+  await page.waitForTimeout(2_000);
   await expect(info).toBeVisible();
   await expect(info).toBeHidden({ timeout: 4_000 });
 
@@ -203,7 +204,8 @@ test('messages wait: information stays at least 6 s, an error stays until it is 
   const error = page.getByTestId('v3-message').filter({ hasText: 'could not be opened' });
   await expect(error).toBeVisible({ timeout: 60_000 });
   await expect(error).toHaveAttribute('data-kind', 'error');
-  await page.waitForTimeout(10_000);
+  // An error has the full 5 s, and Dismiss closes it sooner.
+  await page.waitForTimeout(2_000);
   await expect(error).toBeVisible();
   await error.getByRole('button', { name: /^Dismiss/ }).click();
   await expect(error).toBeHidden();
