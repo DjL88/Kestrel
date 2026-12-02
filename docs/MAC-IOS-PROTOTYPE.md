@@ -148,6 +148,27 @@ Every desktop-only part is already gated, so the iOS build is the shared UI plus
 4. Run a debug build on a real iPhone with the Apple Development certificate: import 50 JPEGs and RAW files from Files and Photos, edit, export, reopen, offline.
 5. Add an iOS `cargo check` and a Simulator build to a manual or nightly workflow so gating regressions are caught (macOS runner minutes are paid, so not on every push).
 
+## InFlight V3 in the phone and tablet apps: audit and repairs (2 Dec 2026, Linux, `main` at `b163072b`)
+
+V3 is the whole app on every platform now, and the readiness checks above were made on V2. What a source and compile audit
+of V3 in the iOS and Android shells found, and what was repaired (PASS / FAIL / NOT RUN; no device, simulator or emulator):
+
+| Finding on `main` | Repair | Evidence |
+| --- | --- | --- |
+| **Neither phone app compiled since 1 Dec (#2141):** `lib.rs` built `native_models` everywhere, and it uses `kestrel-vision`, a desktop-only crate (E0433). | `#[cfg(desktop)] mod native_models;`, like `local_vision`. A source test (`src/core/androidProject.test.ts`) fails if a module built for phones uses a desktop-only crate. A new workflow, `.github/workflows/mobile.yml`, runs `cargo check` for `aarch64-linux-android` and `aarch64-apple-ios` when the native shell changes. | `cargo check --target aarch64-linux-android --lib` FAIL before, PASS after; the same for `aarch64-apple-ios` (a type-check: Apple SDK headers stood in on Linux). The NDK and Xcode builds: NOT RUN here (the workflow runs them on GitHub). |
+| **Every V3 save did nothing in the phone apps:** exports, Share files, videos, style and learning files went to an `<a download>` link. Tauri registers no download handler and Android's WebView ignores the link, yet the receipt said "Handed to your browser's downloads". | `providers/v3Save.ts`: a third route, `each`: every file through the system's own Save dialog (Files on iPhone and iPad, "Save to" on Android), written as a new, empty file. A cancelled dialog stops the whole save, and the receipt says **"Saved where you chose"** (new words, drafts in 14 languages). Edit › Styles export and Android's Save XMP use the same route. | `src/providers/v3Save.test.ts` (phone cases) PASS; `tests/v3-phone-app-shell.spec.ts` (real page, fake app bridge, Android user agent) PASS, and FAIL on unfixed `main`. |
+| **Android's Back left the app** from Edit, from Choose and with any V3 sheet open: V3's sheets are native `<dialog>`s, which the Back handler (written for V2's `role="dialog"`) never saw, and the places kept no history. | `providers/overlayBack.ts` sees open `<dialog>`s (sends them `cancel`, as Escape does) and keeps one more history entry while the place can go back; App passes the top bar's own Back. On Add, Back is Android's own (it leaves). | Same spec: Back closes Settings first, then does the top bar's Back; PASS, FAIL on `main`. |
+| iOS 16.0 to 16.3 could install the app, but V3 reads photos in workers with `OffscreenCanvas`, which Safari's web view has only from 16.4. | Minimum iOS 16.4 (`tauri.ios.conf.json`, `project.yml`, the Xcode project, `Podfile`). | Source test PASS. Device: NOT RUN. |
+| Every build wrote the desktop's "Open with" photo types into the iOS `Info.plist` and the Android manifest, but neither phone app can take a photo handed to it (`take_opened_files` is desktop only): it would open and ignore the photo. | `"fileAssociations": null` for iOS and Android (JSON merge removes the desktop list), and the generated `CFBundleDocumentTypes` taken out. Add it back with a real handler. | Source test PASS. |
+| `kestrel-raw` is built for phones since 1 Dec, which the notes above (27 Nov) still say it is not. | Nothing to repair: it compiles for both targets. | `cargo check` of `crates/kestrel-raw` for `aarch64-linux-android` and `aarch64-apple-ios`: PASS. |
+
+**Still open, needs a decision or a device (nothing here was done):** Back in Edit opens the picks grid and the next Back closes
+it again (V3's rule: "Back opens the picks grid, never Choose"), so Android's Back never leaves Edit; the UI owner may prefer
+Back from the grid to go to Choose. Saving several files asks once per file on a phone (choosing a folder once needs native
+code: Android's document tree, iOS's security-scoped folder); Share's "Save as ZIP" is one question. The privacy manifest
+(`PrivacyInfo.xcprivacy`), `ITSAppUsesNonExemptEncryption`, Android's `allowBackup` and the store items in the checklists
+above remain the owner's. Memory use of a 45 MP RAW develop and export on a real iPhone and Android phone: NOT RUN.
+
 ## Deferred to final validation phase
 
 Check a real DMG install/upgrade/uninstall, Apple security prompts, 500-photo journey,
