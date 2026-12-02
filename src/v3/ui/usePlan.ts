@@ -42,5 +42,25 @@ export function usePlanSync(signedIn: boolean | null, online: boolean): { refres
     setPlanState(planState(on, signedIn === true, online, paidHere, known, fresh));
   }, [on, signedIn, online, paidHere, known, fresh]);
 
+  // Cloud runs pay for cloud work while the plans switch is on and someone is signed in (src/providers/runTickets.ts).
+  // Otherwise there is no source, and a service is reached with the shared token exactly as before. Hiding the page
+  // settles what is held, so unused runs come back at once rather than when the ticket expires.
+  useEffect(() => {
+    if (!on || signedIn !== true) return;
+    let gone = false;
+    let release: (() => void) | null = null;
+    void Promise.all([import('../../providers/collabClient'), import('../../providers/firebaseAuth'), import('../../providers/runTickets')]).then(([collab, auth, runs]) => {
+      if (gone) return;
+      const client = collab.collabClient(import.meta.env.VITE_KESTREL_CONTROL_PLANE_URL, () => auth.firebaseAuth.idToken());
+      if (!client.configured || !client.reserveRuns || !client.settleRuns) return;
+      const source = runs.createRunTickets({ reserve: client.reserveRuns, settle: client.settleRuns });
+      runs.setRunTicketSource(source);
+      const hidden = () => { if (document.visibilityState === 'hidden') void source.settleAll(); };
+      document.addEventListener('visibilitychange', hidden);
+      release = () => { document.removeEventListener('visibilitychange', hidden); runs.setRunTicketSource(null); };
+    }).catch(() => undefined);
+    return () => { gone = true; release?.(); };
+  }, [on, signedIn]);
+
   return { refresh };
 }

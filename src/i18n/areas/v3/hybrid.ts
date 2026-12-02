@@ -35,4 +35,5 @@ export const hybrid = {
   hybridWhyRefused: "the service refused",
   hybridWhyError: "the service failed",
   hybridWhySwitchedOff: "cloud processing switched off",
+  hybridWhyNoRuns: "no cloud runs left",
 };

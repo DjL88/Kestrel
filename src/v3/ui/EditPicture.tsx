@@ -24,7 +24,7 @@ import {
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
+import { detailAlert, detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -75,7 +75,12 @@ export function EditPicture({
   /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
   onProxy?: (proxy: V3Proxy | null) => void;
   /** More buttons for the row under the photo (the phone keeps Before, Compare and Zoom in one row). */
-  tools?: ReactNode;
+  /**
+   * The buttons beside the status words. Given a function, it is handed "This photo" (where the picture comes from, its
+   * size, full detail and what the screen shows) for the View panel, and the bar under the photo keeps only what needs
+   * attention (owner, 2 Dec: the size and "Full detail" made the bar cluttered and were cut short).
+   */
+  tools?: ReactNode | ((about: ReactNode) => ReactNode);
   /** The composition grid over the photo (V2's cycle). */
   grid?: GridMode;
   /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
@@ -117,9 +122,10 @@ export function EditPicture({
   // Percentages count device pixels: 100% = one original pixel per device pixel (CanvasGeometry). Layout stays in CSS pixels.
   const percentRatio = ratio * dpr;
   const most = maxScale(percentRatio);
+  // Told for each photo too (not only when the size changes), so a zoom carried from the last photo of the same size lands.
   useEffect(() => {
     if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio: percentRatio, content });
-  }, [pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [photo.id, pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, percentRatio);
@@ -154,6 +160,16 @@ export function EditPicture({
   });
 
   const render = renderWord(edit, Boolean(draft));
+  // Where the status words go: on a computer or tablet (a phone has no View panel) the settled facts live in
+  // View › This photo; the bar keeps the camera's preview (never passed off as the sensor's picture) and the render word
+  // while it is still working.
+  const aboutInPanel = typeof tools === 'function' && !touchFirst;
+  const sourceSaid = sourceWords(photo);
+  const sourceInBar = !edit.fromSensor && photo.kind === 'raw';
+  // Not full detail on screen (it failed, is being made or waits, or the picture is enlarged past the review picture):
+  // short words that always fit, first in the row, the full explanation as the tooltip.
+  const alert = before ? null : detailAlert(detailProgress, clock, screenSaid, Boolean(screenSaid) && !(detail && covered));
+  const renderBusy = alert !== null || render.state !== 'exact';
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
   const legend = overlayLegend(overlay, checks);
   const holdKeys = (on: boolean) => (event: React.KeyboardEvent) => {
@@ -178,6 +194,23 @@ export function EditPicture({
   const frameLabel = pixels
     ? say(before || !edited ? 'frameOriginal' : 'frameEdited', { width: String(pixels.width), height: String(pixels.height) })
     : null;
+
+  const sourceEl = sourceSaid ? <span data-testid="v3-source" title={sourceSaid}>{sourceSaid}</span> : null;
+  const renderEl = (after || draft) ? (
+    <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}
+      data-alert={alert ? (alert.failed ? 'failed' : 'not-full') : undefined} title={alert?.long}>
+      {alert ? <><Icon name={alert.failed ? 'warning' : 'waiting'} size={13} /><span>{alert.short}</span></> : render.word}
+    </span>
+  ) : null;
+  const screenEl = screenSaid ? <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span> : null;
+  const about = (
+    <div className="v3-view-about" role="group" aria-labelledby="v3-view-about-head" data-testid="v3-view-about">
+      <p className="v3-view-about-head" id="v3-view-about-head">{T.viewAbout}</p>
+      {!sourceInBar && sourceEl}
+      {!renderBusy && renderEl}
+      {screenEl}
+    </div>
+  );
 
   return (
     <div className="v3-edit-picture">
@@ -241,7 +274,7 @@ export function EditPicture({
             <Icon name={before ? 'eye' : 'tick'} /><span>{before ? T.before : T.after}</span>
           </span>
         )}
-        <span data-testid="v3-source" title={sourceWords(photo)}>{sourceWords(photo)}</span>
+        {!aboutInPanel || sourceInBar ? sourceEl : null}
         {(() => {
           // While the background pipeline is still finding this photo's subject or developing it, say so (once it is
           // ready the picture itself shows it).
@@ -250,11 +283,7 @@ export function EditPicture({
             ? <span className="v3-badge-word v3-ready" title={T.tipReadiness} data-testid="v3-edit-ready" data-ready={ready.kind}><Icon name={ready.icon} size={13} /><span>{ready.word}</span></span>
             : null;
         })()}
-        {(after || draft) && (
-          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-            {detailSaid && !before ? detailSaid.word : render.word}
-          </span>
-        )}
+        {!aboutInPanel || renderBusy ? renderEl : null}
         {bright && (
           // Highlights being brought back: the time so far (never a frozen 0%), an estimated bar, and that editing goes on.
           <span className="v3-bright-word" role="status" data-testid="v3-bright-detail" title={T.brightDetailKeepEditing}>
@@ -263,7 +292,7 @@ export function EditPicture({
               value={Math.min(0.95, Math.max(0, (clock - bright.startedAt) / Math.max(1, bright.expectedMs)))} />
           </span>
         )}
-        {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}
+        {!aboutInPanel && screenEl}
         {detailSaid?.state === 'failed' && !before && (
           <button type="button" className="v3-link-button" data-testid="v3-detail-retry"
             onClick={() => { engine.cancelDetail(photo.id); setRetry((n) => n + 1); }}>{T.detailTryAgain}</button>
@@ -300,7 +329,7 @@ export function EditPicture({
           <Icon name="compare" /><span>{T.compare}</span>
         </button>
         <span className="v3-canvas-rule" aria-hidden="true" />
-        {tools}
+        {typeof tools === 'function' ? tools(about) : tools}
       </div>
       <ToolRowMore row={toolRow} />
       </div>

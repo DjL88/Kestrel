@@ -117,6 +117,8 @@ export interface ProcessingServiceAbout {
    * `concurrency` x `instances` photos in flight in all (`serviceLanes`). Absent: 1.
    */
   instances?: number;
+  /** It takes cloud-run tickets from the control plane (src/core/runTicket.ts) in place of a shared token. */
+  tickets?: boolean;
   /**
    * The largest single request body it takes in one POST. Larger originals go in two steps (`uploads`): a signed upload
    * address first, then the job. Cloud Run's HTTP/1 limit is 32 MiB, so a deployed service says about that.
@@ -156,6 +158,7 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
       .map((stage) => [stage, (v.stageMsPerMegapixel as Record<string, unknown>)[stage]] as const)
       .filter((e): e is readonly [PipelineStage, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0 && e[1] < 600_000)) } : {}),
     ...(whole(v.instances, 2, 100) !== null ? { instances: whole(v.instances, 2, 100)! } : {}),
+    ...(v.tickets === true ? { tickets: true } : {}),
     ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
 }
@@ -653,7 +656,7 @@ export const LOOPBACK_BYTES_PER_SECOND = 500_000_000;
 // ---------------------------------------------------------------- where each stage's items ran
 
 /** Why an item that was routed to the cloud ran here instead. */
-export type FallbackReason = 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
+export type FallbackReason = 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off' | 'no-runs';
 
 export interface StageTally {
   stage: PipelineStage;
@@ -668,7 +671,7 @@ export interface StageTally {
 export const emptyTally = (stage: PipelineStage): StageTally => ({ stage, cloud: 0, device: 0, fellBack: 0, lastFallback: null });
 
 export const FALLBACK_WORDS: Readonly<Record<FallbackReason, string>> = {
-  offline: 'connection lost', timeout: 'the service took too long', refused: 'the service refused', error: 'the service failed', 'switched-off': 'cloud processing switched off',
+  offline: 'connection lost', timeout: 'the service took too long', refused: 'the service refused', error: 'the service failed', 'switched-off': 'cloud processing switched off', 'no-runs': 'no cloud runs left',
 };
 
 /** "12 in the cloud, 4 on this device — connection lost". Never claims more than the counts. */

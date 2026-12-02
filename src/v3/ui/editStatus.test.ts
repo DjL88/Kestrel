@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { V3Photo } from '../contract';
-import { pickStatus, renderWord } from './editStatus';
+import { pickStatus, renderWord, detailAlert } from './editStatus';
 import { classifySwipeOn, classifyVerticalSwipe, clampPanTo, clampZoom, pinchScale, wheelScale } from './gestures';
 
 const photo = (status: string, confidence: 'high' | 'low' = 'high') => ({
@@ -58,4 +58,21 @@ test('readiness badge: only picks and best photos, Finding subject → Developin
   assert.equal(readinessBadge(pick(r({ develop: 'running', readyToEdit: false })))?.kind, 'developing');
   assert.equal(readinessBadge(pick(r({}), false, 'best'))?.kind, 'ready');
   for (const over of [{ subject: 'running' as const }, { develop: 'running' as const }, {}]) assert.ok(readinessBadge(pick(r(over)))!.word.length > 0);
+});
+
+test('not full detail: short words that fit the row in every state, and the full explanation in the tooltip', () => {
+  const now = 100_000;
+  const screen = 'On screen: the 2,700 px review picture, enlarged ×3.1';
+  const timedOut = detailAlert({ step: 'failed', message: 'msgDetailTimedOut', startedAt: now - 90_000 } as never, now, screen, true)!;
+  assert.equal(timedOut.short, 'Not full detail: enlarged preview');
+  assert.equal(timedOut.failed, true);
+  assert.match(timedOut.long, /took too long/);
+  assert.match(timedOut.long, /enlarged ×3\.1/);
+  const making = detailAlert({ step: 'developing', startedAt: now - 12_000 } as never, now, screen, true)!;
+  assert.equal(making.short, 'Making full detail · 12 s');
+  assert.equal(detailAlert({ step: 'waiting', waitingFor: 'edit' } as never, now, screen, true)!.short, 'Full detail waiting its turn');
+  assert.equal(detailAlert(null, now, screen, true)!.short, 'Not full detail yet: enlarged preview');
+  assert.equal(detailAlert(null, now, 'On screen: full detail', false), null);
+  // Short enough for the row on a 1366-class laptop beside After | Before, Compare and zoom (about 40 characters).
+  for (const alert of [timedOut, making]) assert.ok(alert.short.length <= 40, alert.short);
 });

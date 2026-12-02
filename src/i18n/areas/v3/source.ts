@@ -14,6 +14,7 @@ import { syncWords } from './syncWords';
 import { plans } from './plans';
 import { combine } from './combine';
 import { liveShoot } from './liveShoot';
+import { jobControls } from './jobControls';
 import { copyTo } from './copyTo';
 import { shareOverlay } from './shareOverlay';
 import { usage } from './usage';
@@ -477,6 +478,8 @@ export const source = {
   ...usage,
   ...shareOverlay,
   ...liveShoot,
+  // Jobs: Stop asks once in the row; Choose's "Edit this next" (owner, 2 Dec 2026).
+  ...jobControls,
   ...copyTo,
   ...combine,
   ...plans,

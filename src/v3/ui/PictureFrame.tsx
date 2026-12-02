@@ -25,24 +25,25 @@ import {
   zoomStep, type Pan, type SwipeAxis,
 } from './gestures';
 import { Icon } from './Icons';
+import { FIT, carriedZoom, type Zoom } from './zoomCarry';
 import { useV3Settings } from './settings';
 import { useReducedMotion } from './useMedia';
 
-export interface Zoom { scale: number; pan: Pan }
+export type { Zoom };
+export { FIT };
 /** How long after the last pan or zoom step the picture counts as settled (and is redrawn sharp). */
 const MOVING_SETTLE_MS = 200;
-export const FIT: Zoom = { scale: 1, pan: { x: 0, y: 0 } };
 
-/** Zoom state that goes back to fit whenever `key` changes (a new photo always opens fitted). */
-export function useZoom(key: string | null): [Zoom, (next: Zoom | ((current: Zoom) => Zoom)) => void] {
+/** Zoom state for the photo `key`: fit for a new photo, or the last photo's zoom with `carry` (see `carriedZoom`). */
+export function useZoom(key: string | null, carry = false): [Zoom, (next: Zoom | ((current: Zoom) => Zoom)) => void] {
   const [zoom, setZoom] = useState<{ key: string | null; value: Zoom }>({ key, value: FIT });
-  const value = zoom.key === key ? zoom.value : FIT;
+  const value = carriedZoom(zoom, key, carry);
   const set = useCallback((next: Zoom | ((current: Zoom) => Zoom)) => {
     setZoom((current) => {
-      const base = current.key === key ? current.value : FIT;
+      const base = carriedZoom(current, key, carry);
       return { key, value: typeof next === 'function' ? next(base) : next };
     });
-  }, [key]);
+  }, [key, carry]);
   return [value, set];
 }
 
