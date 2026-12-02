@@ -277,3 +277,21 @@ test('a recovery export from disk: the app develops the linked original with the
   assert.equal(reads, 1);
   assert.equal(told.length, 1);
 });
+
+test('a native preparation deadline does not invoke the decoder or fall back to WASM', async () => {
+  const { invokeNativeDevelop } = await import('../../providers/rawDevelop');
+  const { deps, calls } = fakes(true, true);
+  let finish!: (bytes: ArrayBuffer) => void;
+  const reading = new Promise<ArrayBuffer>((resolve) => { finish = resolve; });
+  const file = { size: 16, arrayBuffer: () => { calls.push('reading'); return reading; } } as unknown as Blob;
+  const invoke = async <T,>() => { calls.push('native IPC'); return new ArrayBuffer(16) as T; };
+  deps.developNative = (raw, signal) => invokeNativeDevelop('develop_raw_rgb16', raw, { invoke, android: false, signal });
+  const service = createDevelopService(deps);
+  await assert.rejects(service.developFull(file, { timeoutMs: 5 }), RawDevelopTimedOut);
+  await assert.rejects(service.developHalf(raw), RawDevelopTimedOut);
+  assert.deepEqual(calls, ['reading'], 'the in-flight read is still accounted for');
+  finish(new ArrayBuffer(16));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await service.developHalf(raw);
+  assert.deepEqual(calls, ['reading', 'native-half'], 'the late read was discarded; the next request can proceed');
+});

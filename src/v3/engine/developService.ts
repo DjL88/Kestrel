@@ -32,16 +32,16 @@ export interface DevelopDeps {
   native: () => boolean;
   /** The WebAssembly decoder can run here. */
   web: () => boolean;
-  developNative: (file: Blob) => Promise<ArrayBuffer>;
+  developNative: (file: Blob, signal?: AbortSignal) => Promise<ArrayBuffer>;
   /** The apps' native half-size develop (desktop, phone, tablet) (a quarter of the pixels), with the full develop's size. */
-  developNativeHalf: (file: Blob) => Promise<HalfDeveloped>;
+  developNativeHalf: (file: Blob, signal?: AbortSignal) => Promise<HalfDeveloped>;
   developWasm: (file: Blob, options: RawAskOptions) => Promise<ArrayBuffer>;
   developWasmHalf: (file: Blob, options: RawAskOptions) => Promise<HalfDeveloped>;
   /**
    * The recovery develop (src/core/highlightRecovery.ts) by the apps' native decoder (every core): half size with the full
    * develop's size, as `developNativeHalf`; or full size (fullSize then null).
    */
-  developNativeRecovery: (file: Blob, ev: number, half: boolean) => Promise<HalfDeveloped>;
+  developNativeRecovery: (file: Blob, ev: number, half: boolean, signal?: AbortSignal) => Promise<HalfDeveloped>;
   /** The same by the WebAssembly decoder: the browser's, and the desktop's fallback. */
   developWasmRecovery: (file: Blob, ev: number, half: boolean, options: RawAskOptions) => Promise<HalfDeveloped>;
   /** The half-size recovery from a kept default half develop and its look (one develop instead of two). */
@@ -90,11 +90,11 @@ export interface DevelopService {
 export const defaultDevelopDeps: DevelopDeps = {
   native: hasNativeDevelop16,
   web: webRawAvailable,
-  developNative: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16Native(file),
-  developNativeHalf: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16Half(file),
+  developNative: async (file, signal) => (await import('../../providers/rawDevelop')).developRawRgb16Native(file, signal),
+  developNativeHalf: async (file, signal) => (await import('../../providers/rawDevelop')).developRawRgb16Half(file, signal),
   developWasm: developRaw16InBrowser,
   developWasmHalf: developRaw16HalfInBrowser,
-  developNativeRecovery: async (file, ev, half) => (await import('../../providers/rawDevelop')).developRawRgb16Recovery(file, ev, half),
+  developNativeRecovery: async (file, ev, half, signal) => (await import('../../providers/rawDevelop')).developRawRgb16Recovery(file, ev, half, signal),
   developWasmRecovery: developRaw16RecoveryInBrowser,
   developWasmRecoveryFrom: (file, ev, seed, options) => developRaw16RecoveryFromInBrowser(file, ev, seed.picture.slice(0), seed.settings.slice(0), options),
   recoveryOffset: recoveryOffsetInBrowser,
@@ -104,10 +104,12 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
   // A deadline does not stop Rust/IPC. Keep the real outstanding calls accounted for and fail fast rather than
   // launching another heavy decoder beside a possibly hung one. This is scoped to this engine's develop service.
   const overdue = new Set<Promise<unknown>>();
-  const nativeWithLimit = async <T>(start: () => Promise<T>, timeoutMs: number | undefined): Promise<T> => {
+  const nativeWithLimit = async <T>(start: (signal?: AbortSignal) => Promise<T>, timeoutMs: number | undefined): Promise<T> => {
     if (overdue.size) throw new RawDevelopTimedOut();
-    const work = Promise.resolve().then(start);
-    if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return work;
+    if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return start();
+    // This signal only stops preparing the request. The bridge still owns any already-invoked decode.
+    const preparation = new AbortController();
+    const work = Promise.resolve().then(() => start(preparation.signal));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settled = () => { overdue.delete(work); };
     void work.then(settled, settled);
@@ -115,7 +117,9 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
       return await Promise.race([work, new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           overdue.add(work);
-          reject(new RawDevelopTimedOut());
+          const error = new RawDevelopTimedOut();
+          reject(error);
+          preparation.abort(error);
         }, timeoutMs);
       })]);
     } finally {
@@ -145,12 +149,12 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     const ev = recoveryOf(options);
     if (ev !== undefined) {
       const wasm = async () => (await deps.developWasmRecovery(file, ev, false, wasmOptions(options))).picture;
-      if (via === 'native') return nativeThen(async () => (await nativeWithLimit(() => deps.developNativeRecovery(file, ev, false), options.timeoutMs)).picture, options, wasm);
+      if (via === 'native') return nativeThen(async () => (await nativeWithLimit((signal) => deps.developNativeRecovery(file, ev, false, signal), options.timeoutMs)).picture, options, wasm);
       if (via === 'wasm') return wasm();
       throw new Error('This build cannot bring highlights back here.');
     }
     if (via === 'native') {
-      return nativeThen(() => nativeWithLimit(() => deps.developNative(file), options.timeoutMs), options, () => deps.developWasm(file, wasmOptions(options)));
+      return nativeThen(() => nativeWithLimit((signal) => deps.developNative(file, signal), options.timeoutMs), options, () => deps.developWasm(file, wasmOptions(options)));
     }
     if (via === 'wasm') return deps.developWasm(file, wasmOptions(options));
     throw new Error('This build cannot develop RAW files here.');
@@ -169,14 +173,14 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     if (ev !== undefined) {
       const seed = options.recoverySeed;
       const wasm = () => (seed ? deps.developWasmRecoveryFrom(file, ev, seed, wasmOptions(options)) : deps.developWasmRecovery(file, ev, true, wasmOptions(options)));
-      if (via === 'native') return nativeThen(() => nativeWithLimit(() => deps.developNativeRecovery(file, ev, true), options.timeoutMs), options, wasm);
+      if (via === 'native') return nativeThen(() => nativeWithLimit((signal) => deps.developNativeRecovery(file, ev, true, signal), options.timeoutMs), options, wasm);
       if (via === 'wasm') return wasm();
       throw new Error('This build cannot bring highlights back here.');
     }
     if (via === 'wasm') return deps.developWasmHalf(file, wasmOptions(options));
     if (via === 'native') {
       // The native half develop (every core, a quarter of the pixels); its fallback is WebAssembly's half, the same develop.
-      return nativeThen(() => nativeWithLimit(() => deps.developNativeHalf(file), options.timeoutMs), options, () => deps.developWasmHalf(file, wasmOptions(options)));
+      return nativeThen(() => nativeWithLimit((signal) => deps.developNativeHalf(file, signal), options.timeoutMs), options, () => deps.developWasmHalf(file, wasmOptions(options)));
     }
     throw new Error('This build cannot develop RAW files here.');
   };
