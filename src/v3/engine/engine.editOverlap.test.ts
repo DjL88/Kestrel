@@ -71,7 +71,11 @@ g.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
   return timer;
 }) as typeof setTimeout;
 
-const settle = async (until: () => boolean, ms = 4000) => {
+/**
+ * Longer than the engine's own waits a pick may make before its analyse is sent (OUTLINE_WAIT_MS, 4 s, when the pipeline
+ * is still outlining it, as it may be on a busy CI runner): the test checks order, not speed.
+ */
+const settle = async (until: () => boolean, ms = 15_000) => {
   const start = Date.now();
   while (!until()) {
     if (Date.now() - start > ms) throw new Error('timed out');
