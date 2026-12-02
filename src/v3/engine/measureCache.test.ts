@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { entryFits, fingerprintOf, MEASURE_VERSION, sanitiseMeasureEntry, type MeasureEntry } from './measureCache';
+import { entryFits, fingerprintOf, MEASURE_VERSION, sanitiseMeasureEntry, trimMeasureCache, type MeasureEntry } from './measureCache';
 
 /**
  * The files that decide a photo's measures and tile. When one changes, the kept measures may no longer be what measuring
@@ -75,4 +75,74 @@ test('a kept place is read back strictly: a malformed one is dropped (worked out
   assert.equal(sanitiseMeasureEntry({ ...entry(), place: { country: 'Wales' } })?.place, undefined);
   assert.equal(sanitiseMeasureEntry({ ...entry(), place: 'Rhayader' })?.place, undefined);
   assert.ok(sanitiseMeasureEntry({ ...entry(), place: 'Rhayader' }), 'the measures themselves are still good');
+});
+
+
+/** Minimal event-driven stand-in for the IndexedDB transaction, with no bulk-value API. */
+function trimDb(rows: { key: string; value: unknown }[], abort = false) {
+  const deleted: string[] = [];
+  let scans = 0;
+  let transactions = 0;
+  let completed = false;
+  const tx = { oncomplete: () => {}, onabort: () => {}, error: null, objectStore: (_name: string) => store };
+  const finish = () => queueMicrotask(() => {
+    completed = true;
+    if (abort) tx.onabort();
+    else tx.oncomplete();
+  });
+  const store = {
+    count() {
+      const req = { result: rows.length, onsuccess: () => {} };
+      queueMicrotask(() => { req.onsuccess(); if (!scans) finish(); });
+      return req;
+    },
+    openCursor() {
+      scans++;
+      const req = { result: null as null | { primaryKey: string; value: unknown; continue(): void }, onsuccess: () => {} };
+      let i = 0;
+      const advance = () => queueMicrotask(() => {
+        const row = rows[i++];
+        req.result = row ? { primaryKey: row.key, value: row.value, continue: advance } : null;
+        req.onsuccess();
+        if (!row) finish();
+      });
+      advance();
+      return req;
+    },
+    delete(key: string) { deleted.push(key); },
+  };
+  const db = { transaction(name: string, mode: string) {
+    assert.equal(name, 'measures');
+    assert.equal(mode, 'readwrite');
+    transactions++;
+    return tx;
+  } } as unknown as IDBDatabase;
+  return { db, deleted, scans: () => scans, transactions: () => transactions, completed: () => completed };
+}
+
+test('cache trim scans one record at a time and evicts only the oldest entries in one transaction', async () => {
+  const fake = trimDb([
+    { key: 'a', value: entry({ usedAt: 100 }) },
+    { key: 'b', value: entry({ usedAt: 5 }) },
+    { key: 'c', value: { usedAt: 'invalid' } },
+    { key: 'd', value: entry({ usedAt: 10 }) },
+    { key: 'e', value: entry({ usedAt: 200 }) },
+  ]);
+  await trimMeasureCache(fake.db, 3);
+  assert.deepEqual(fake.deleted, ['c', 'b']);
+  assert.equal(fake.scans(), 1);
+  assert.equal(fake.transactions(), 1);
+  assert.equal(fake.completed(), true);
+});
+
+test('cache trim does not scan values when already within the limit', async () => {
+  const fake = trimDb([{ key: 'a', value: entry() }]);
+  await trimMeasureCache(fake.db, 1);
+  assert.equal(fake.scans(), 0);
+  assert.deepEqual(fake.deleted, []);
+});
+
+test('cache trim reports an aborted transaction rather than claiming completion', async () => {
+  const fake = trimDb([{ key: 'a', value: entry() }], true);
+  await assert.rejects(trimMeasureCache(fake.db, 1), /trim aborted/);
 });
