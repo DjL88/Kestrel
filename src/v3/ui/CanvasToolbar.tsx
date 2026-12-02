@@ -124,8 +124,18 @@ function ViewMenu({ children }: { children: ReactNode }) {
     const away = (event: PointerEvent) => {
       if (!panel.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false);
     };
+    // Esc closes the panel wherever focus is (on View itself too), and goes no further: it must not also mean Back,
+    // which in Edit opens the picks grid over everything (that left a click on the rail waiting for ever).
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
     window.addEventListener('pointerdown', away);
-    return () => window.removeEventListener('pointerdown', away);
+    window.addEventListener('keydown', escape, true);
+    return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', escape, true); };
   }, [open]);
   return (
     <span className="v3-view-menu-wrap">
