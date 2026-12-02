@@ -1,9 +1,9 @@
 /**
  * Which photos the Choose grid shows, in which order, and the order of the picks list. Pure, works on the contract types only.
  *
- * Six chips: Best of bursts, Good, To look at, Your choice, Picked, All (owner, 30 Nov: "50 best, but 150 landed in best",
- * so the measured tier and the picks to edit are told apart). The ⋯ menu holds Kept, Set aside, the camera's own
- * rating (★1 or more … ★5) and its reject mark, and the sort. "Your choice" is the person's keeps and stars plus the camera's own rating or protect mark read
+ * The main status choices: Best of bursts, Good, To look at, Your choice, Picked, All (owner, 30 Nov: "50 best, but 150 landed in best",
+ * so the measured tier and the picks to edit are told apart). Additional choices include Kept, Set aside, the camera's own
+ * rating (★1 or more … ★5) and its reject mark. "Your choice" is the person's keeps and stars plus the camera's own rating or protect mark read
  * from the file: it never changes the measured tier, and a camera reject mark is information only.
  */
 import type { V3EditStatus, V3Photo } from '../contract';
@@ -15,13 +15,13 @@ export type CameraFilter = 'camera1' | 'camera2' | 'camera3' | 'camera4' | 'came
 export type StarFilter = 'stars1' | 'stars2' | 'stars3' | 'stars4' | 'stars5';
 export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'undecided' | 'picks' | StarFilter | CameraFilter;
 
-/** The chips always on screen, in order. */
+/** The main status choices, in order. */
 export const CHOOSE_CHIPS: readonly ChooseFilter[] = ['best', 'good', 'review', 'yours', 'picks', 'all'];
-/** The filters in the ⋯ menu. */
+/** Additional decision filters. */
 export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside', 'undecided'];
-/** At least N stars, yours or else the camera's. In the ⋯ menu. */
+/** At least N stars, yours or else the camera's. */
 export const STAR_FILTERS: readonly StarFilter[] = ['stars1', 'stars2', 'stars3', 'stars4', 'stars5'];
-/** The camera's own marks, read from the file (information only: they never set a decision). In the ⋯ menu. */
+/** The camera's own marks, read from the file (information only: they never set a decision). */
 export const CAMERA_FILTERS: readonly CameraFilter[] = ['camera1', 'camera2', 'camera3', 'camera4', 'camera5', 'cameraRejected'];
 export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS, ...STAR_FILTERS, ...CAMERA_FILTERS];
 /** The stars a camera filter asks for (that many or more), or 0 for the reject mark. */

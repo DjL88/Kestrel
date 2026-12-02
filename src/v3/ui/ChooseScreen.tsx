@@ -73,18 +73,16 @@ import { notYetPicked, type ClientPicked } from './clientPicksChoose';
 import { ClientPicksBar } from './ClientPicksBar';
 import './choose.css';
 
-const CHIP_WORD: Record<ChooseFilter, TextKey> = {
+const FILTER_WORD: Record<ChooseFilter, TextKey> = {
   best: 'chFilterBestBursts', good: 'chFilterGood', review: 'chFilterLook', yours: 'chFilterYours', all: 'chFilterAll',
   kept: 'chFilterKept', setAside: 'chFilterSetAside', undecided: 'chFilterUndecided', picks: 'chFilterPicked',
   stars1: 'chCam1', stars2: 'chCam2', stars3: 'chCam3', stars4: 'chCam4', stars5: 'chCam5',
   camera1:'chCam1', camera2: 'chCam2', camera3: 'chCam3', camera4: 'chCam4', camera5: 'chCam5', cameraRejected: 'chCamRejected',
 };
-const CHIP_TIP: Partial<Record<ChooseFilter, TextKey>> = {
+const FILTER_TIP: Partial<Record<ChooseFilter, TextKey>> = {
   best: 'chTipBestBursts', good: 'chTipGood', review: 'chTipLook', yours: 'chTipYours', picks: 'chTipPicked', all: 'chTipAll',
   undecided: 'chTipUndecidedFilter',
 };
-/** Filters that live in the ⋯ menu: a chip for the one in use shows beside the others, and a press clears it. */
-const MENU_FILTERS: readonly ChooseFilter[] = [...MORE_FILTERS, ...STAR_FILTERS, ...CAMERA_FILTERS];
 
 /** Move on after Keep or Set aside: off unless the person turns it on; kept in this browser. */
 const MOVE_ON_KEY = 'inflight.v3.choose.moveOn';
@@ -568,18 +566,29 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
         )}
       </div>
 
-      <div className="v3-filters" role="group" aria-label={T.chFiltersLabel}>
-        {CHOOSE_CHIPS.map((name) => (
-          <button key={name} type="button" className="v3-filter" aria-pressed={filter === name} onClick={() => setFilter(name)}
-            title={CHIP_TIP[name] ? T[CHIP_TIP[name]!] : undefined} data-filter={name}>
-            <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
-          </button>
-        ))}
-        {MENU_FILTERS.includes(filter) && (
-          <button type="button" className="v3-filter" aria-pressed onClick={() => setFilter('all')} data-filter={filter} title={T.chTipClearFilter}>
-            <span>{T[CHIP_WORD[filter]]}</span> <span className="v3-filter-count">{num(counts[filter])}</span>
-          </button>
-        )}
+      <div className="v3-filters">
+        <label className="v3-choose-filter">
+          <span>{T.chFiltersLabel}</span>
+          <select value={filter} data-testid="v3-choose-filter"
+            title={FILTER_TIP[filter] ? T[FILTER_TIP[filter]!] : filter.startsWith('stars') ? T.chTipStars
+              : filter.startsWith('camera') ? T.chTipCameraRating : undefined}
+            onChange={(event) => setFilter(event.currentTarget.value as ChooseFilter)}>
+            <option value="all">{T.chFilterAll} ({num(counts.all)})</option>
+            {[...CHOOSE_CHIPS.filter(name => name !== 'all'), ...MORE_FILTERS].map(name => (
+              <option key={name} value={name}>{T[FILTER_WORD[name]]} ({num(counts[name])})</option>
+            ))}
+            <optgroup label={T.chStarsHeading}>
+              {STAR_FILTERS.map(name => (
+                <option key={name} value={name}>{T.chStarsHeading}: {T[FILTER_WORD[name]]} ({num(counts[name])})</option>
+              ))}
+            </optgroup>
+            <optgroup label={T.chCameraHeading}>
+              {CAMERA_FILTERS.map(name => (
+                <option key={name} value={name}>{T.chCameraHeading}: {T[FILTER_WORD[name]]} ({num(counts[name])})</option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
         <label className="v3-check" title={T.chTipBursts}>
           <input type="checkbox" checked={stackBursts} onChange={(event) => { setStackBursts(event.currentTarget.checked); setOpenBurst(null); }} />
           <span>{T.chStackBursts}</span>
@@ -591,32 +600,6 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           </button>
           {moreOpen && (
             <div className="v3-more-menu" role="group" aria-label={T.chMoreLabel} data-testid="v3-choose-more-menu">
-              {MORE_FILTERS.map((name) => (
-                <button key={name} type="button" className="v3-menu-item" aria-pressed={filter === name} data-filter={name}
-                  title={CHIP_TIP[name] ? T[CHIP_TIP[name]!] : undefined} onClick={() => { setFilter(name); setMoreOpen(false); }}>
-                  <span>{T[CHIP_WORD[name]]}</span><span className="v3-filter-count">{num(counts[name])}</span>
-                </button>
-              ))}
-              <p className="v3-menu-heading">{T.chStarsHeading}</p>
-              <div className="v3-menu-row" role="group" aria-label={T.chStarsHeading} title={T.chTipStars}>
-                {STAR_FILTERS.map((name) => (
-                  <button key={name} type="button" className="v3-menu-chip" aria-pressed={filter === name} data-filter={name}
-                    aria-label={`${T.chStarsHeading} ${T[CHIP_WORD[name]]}, ${num(counts[name])}`} title={T.chTipStars}
-                    onClick={() => { setFilter(name); setMoreOpen(false); }}>
-                    <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="v3-menu-heading">{T.chCameraHeading}</p>
-              <div className="v3-menu-row" role="group" aria-label={T.chCameraHeading} title={T.chTipCameraRating}>
-                {CAMERA_FILTERS.map((name) => (
-                  <button key={name} type="button" className="v3-menu-chip" aria-pressed={filter === name} data-filter={name}
-                    aria-label={`${T[CHIP_WORD[name]]}, ${num(counts[name])}`} title={T.chTipCameraRating}
-                    onClick={() => { setFilter(name); setMoreOpen(false); }}>
-                    <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
-                  </button>
-                ))}
-              </div>
               <p className="v3-menu-heading">{T.chGroupBy}</p>
               {GROUP_BY_MORE.map(({ by, word, tip }) => (
                 <button key={by} type="button" className="v3-menu-item" aria-pressed={groupBy === by} data-group-by={by}
