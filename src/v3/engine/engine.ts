@@ -19,6 +19,7 @@ import type {
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import type { V3Place } from '../contract';
+import { EDITING_ALL_JOB } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -71,6 +72,7 @@ import type {
   ThreadsJob,
 } from './protocol';
 import { editStageRust, rustStageEnabled } from '../../providers/editStage';
+import { WORKING_COPY_MADE } from './protocol';
 import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -304,7 +306,7 @@ export function createV3Engine(): V3Engine {
     const counts = countsOf(photos);
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
-      jobs: refreshJobs(), detailProgress: detailNow(),
+      jobs: refreshJobs(), detailProgress: detailNow(), editingPaused: editPaused,
       ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
     return current;
@@ -1827,8 +1829,11 @@ export function createV3Engine(): V3Engine {
    * `inPlace`: a re-develop for highlights brought back or let go (redevelopInPlace). The photo stays ready and editable on
    * the develop it has, says what is happening (`brightDetail`), and the new develop is swapped in when it is analysed; if
    * it fails, the photo keeps the develop it had and says so.
+   *
+   * `letGo`: lets this photo's full-size slot go early, once the edit worker has made its working copy and let the
+   * full-size picture go (its 'subject' step, progress 0.3): the next pick's develop then runs beside this one's analyse.
    */
-  const editOne = async (rec: Rec, inPlace = false) => {
+  const editOne = async (rec: Rec, inPlace = false, letGo?: () => void) => {
     if (!live(rec)) return;
     const lane: Lane = inPlace ? 'foreground' : analyseLane(rec);
     const askedNow = rec.urgent;
@@ -1883,7 +1888,12 @@ export function createV3Engine(): V3Engine {
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
         ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
-      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec) && !inPlace) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
+      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => {
+        // The worker has its working copy and has let the full-size picture go (editWorker.ts, step 'subject'); the page
+        // handed its copy over. No full-size picture of this photo is alive now, so its slot can serve the next develop.
+        if (progress >= WORKING_COPY_MADE) letGo?.();
+        if (live(rec) && !inPlace) setEdit(rec, { progress: 0.2 + 0.8 * progress });
+      });
     } catch (error) {
       if (inPlace) { failInPlace(); return; }
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
@@ -2168,9 +2178,14 @@ export function createV3Engine(): V3Engine {
         if (!rec || startWait(rec) > 0) { release(); continue; }
         editQueue.shift();
         started(rec);
-        const run = editOne(rec).catch(() => undefined).finally(release);
-        // One slot: wait for it, exactly as before (the next head is read only once this photo is done).
-        if (heavy.slots() <= 1) await run;
+        // The slot comes free when this photo's full-size picture is gone (its working copy made, `letGo`), or when it
+        // settles: the next pick's develop then runs beside this one's analyse instead of after it.
+        let freed!: () => void;
+        const slotFree = new Promise<void>((resolve) => { freed = resolve; });
+        const letGo = () => { release(); freed(); };
+        const run = editOne(rec, false, letGo).catch(() => undefined).finally(letGo);
+        // One slot: wait until it is free again before the next head is read.
+        if (heavy.slots() <= 1) await Promise.race([run, slotFree]);
       }
     } finally {
       pumping = false;
@@ -2189,6 +2204,8 @@ export function createV3Engine(): V3Engine {
     const at = editQueue.indexOf(rec.id);
     if (at >= 0) editQueue.splice(at, 1);
     if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
+    // Background work on a pick is always part of "Editing your best", so Jobs can pause and stop it (joinEditJob).
+    if (!front && rec.photo.picked && !rec.urgent) joinEditJob([rec.id]);
     if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null, timing: { queuedAt: now() } });
     syncLanes();
     void pumpEdits();
@@ -2231,6 +2248,30 @@ export function createV3Engine(): V3Engine {
     putJob(editReceipt({ ...job, total: settled.length }, settled, Date.now()));
   };
 
+  /**
+   * Background editing of picks is always an "Editing your best" job with an id, so Jobs can offer Pause and Stop for
+   * it (owner, 2 Dec: "can't pause or quit the job"). Picks queued without one (a reopened project's picks drawn again)
+   * join the running job, or start one. Before this, such work showed in Jobs only as a job worked out from the photos,
+   * which has no engine id and so no Pause or Stop.
+   */
+  const joinEditJob = (ids: readonly string[]) => {
+    if (!ids.length) return;
+    let job = editJobId ? jobs.get(editJobId) : undefined;
+    if (!job || isFinished(job)) {
+      const jobId = `j${(nextJobId += 1)}`;
+      editJobId = jobId;
+      editPaused = false;
+      job = newJob(jobId, 'edit-best', null, 0, Date.now());
+      jobs.set(jobId, job);
+      jobPhotos.set(jobId, { ids: [], admitted: true });
+    }
+    const follow = jobPhotos.get(job.id) ?? { ids: [], admitted: true };
+    for (const id of ids) if (!follow.ids.includes(id)) follow.ids.push(id);
+    jobPhotos.set(job.id, follow);
+    jobs.set(job.id, { ...job, total: follow.ids.length });
+    changed();
+  };
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
@@ -2258,7 +2299,10 @@ export function createV3Engine(): V3Engine {
       }
       setRoute(rec, false);
     }
-    const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && waitingForEdit(rec));
+    // Picks still waiting, already queued, or being prepared now: all part of this job. Only those waiting are queued
+    // below; the rest are already on their way.
+    const unfinished = (rec: Rec) => waitingForEdit(rec) || rec.photo.edit.status === 'queued' || preparing(rec);
+    const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && !rec.byHand && unfinished(rec));
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
     if (ids.length) {
@@ -2273,7 +2317,7 @@ export function createV3Engine(): V3Engine {
       jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
       jobPhotos.set(jobId, { ids: [...ids], admitted: true });
     }
-    for (const id of ids) queueEdit(byId.get(id) as Rec, false);
+    for (const id of ids) { const rec = byId.get(id) as Rec; if (!preparing(rec)) queueEdit(rec, false); }
   };
 
   /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
@@ -3194,7 +3238,16 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
+  /** Stop all background editing of picks, job or not: what is queued leaves the queue; the photo being edited finishes. */
+  const stopAllEditing = () => {
+    if (editJobId) { const job = jobs.get(editJobId); if (job && !isFinished(job)) { stopJob(editJobId); return; } }
+    for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+    editPaused = false;
+    changed();
+  };
+
   const stopJob = (jobId: string) => {
+    if (jobId === EDITING_ALL_JOB) { stopAllEditing(); return; }
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style' || job.kind === 'merge') { exportStops.get(jobId)?.abort(); return; }
@@ -3229,6 +3282,12 @@ export function createV3Engine(): V3Engine {
   };
 
   const pauseJob = (jobId: string, paused: boolean) => {
+    if (jobId === EDITING_ALL_JOB) {
+      editPaused = paused === true;
+      changed();
+      if (!editPaused) void pumpEdits();
+      return;
+    }
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'import') {
