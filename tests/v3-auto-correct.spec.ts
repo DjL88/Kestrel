@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 
 /**
  * Settings › Auto Correct (owner, 1 Dec 2026): camera and lens names tidied for display ("NIKON Z 8" → "Nikon Z8").
@@ -12,7 +12,7 @@ import { openV3Settings } from './v3-menu-helpers';
 
 /** Settings is in the account menu on every layout (AccountMenu.tsx). */
 async function openSettings(page: Page) {
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'autoCorrect'); // Auto Correct is its own Settings tab
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   const section = page.getByTestId('v3-auto-correct');
   await section.scrollIntoViewIfNeeded();

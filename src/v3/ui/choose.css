@@ -64,7 +64,7 @@
 }
 .v3-tick.is-on { background: var(--text-primary); color: var(--bg-app); }
 .v3-badge-word.is-yours { font-weight: 700; }
-.v3-source-mark { margin-left: auto; font-size: 11px; color: var(--text-secondary); }
+.v3-tile-source { margin-left: auto; font-size: 11px; color: var(--text-secondary); }
 
 /* This photo */
 .v3-verdict { font-weight: 800; font-size: 16px; }

@@ -220,14 +220,15 @@ export type EditLane = 'foreground' | 'background';
 
 /**
  * Tone helpers for one edit lane: the foreground share less the two edit lanes themselves, given to the lane that uses
- * them, at most MAX_TONE_HELPERS each. Only the foreground lane's renders tone on helpers; the background lane gets half
- * of them while an export runs (the export's own denoise runs its tiles there), otherwise none. With an export and
- * nothing on screen to render (`rendering` false), the export's lane gets them all. 16 cores while importing and
- * editing: 4 = 2 lanes + 2 helpers for the foreground lane; exporting too: 1 helper each.
+ * them, at most MAX_TONE_HELPERS each. The foreground lane's renders tone on helpers. The background lane gets half of
+ * them while it is busy (`backgroundBusy`: an export, or an analyse for the pick queue; both run the own denoise's tiles
+ * there, about 17 s of one core per 45 MP photo at ISO 3200), otherwise none. Busy with nothing on screen to render
+ * (`rendering` false), the background lane gets them all. 16 cores while importing and editing: 4 = 2 lanes + 2 helpers
+ * for the foreground lane; exporting or analysing too: 1 helper each.
  */
-export const toneHelpersFor = (budget: CoreBudget, lane: EditLane, exporting: boolean, rendering = true): number => {
+export const toneHelpersFor = (budget: CoreBudget, lane: EditLane, backgroundBusy: boolean, rendering = true): number => {
   const spare = Math.max(0, budget.foreground - EDIT_LANES);
-  const share = !exporting ? (lane === 'foreground' ? spare : 0)
+  const share = !backgroundBusy ? (lane === 'foreground' ? spare : 0)
     : !rendering ? (lane === 'background' ? spare : 0)
       : lane === 'foreground' ? Math.ceil(spare / 2) : Math.floor(spare / 2);
   return Math.min(MAX_TONE_HELPERS, share);

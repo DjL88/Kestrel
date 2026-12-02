@@ -32,4 +32,12 @@ export const clientPicksWords = {
   clientErrStorage: "Your cloud storage is full. Close an old link or top up, then try again.",
   clientErrOffline: "You're offline. Nothing was sent.",
   clientErrFailed: "The previews could not be sent. Nothing was published; try again.",
+  clientPicksHeading: "Your client's picks",
+  clientPicksCount: "Your client picked {count} photos",
+  clientPicksChanges: "asked for changes on {count}",
+  clientPicksShowOnly: "Show only these",
+  clientPicksShowAll: "Show all",
+  clientPicksAdd: "Add {count} to my picks",
+  clientPicksAddTip: "Adds the client's picks that are not already yours. Nothing else changes.",
+  clientPicksAdded: "{count} added to your picks.",
 };

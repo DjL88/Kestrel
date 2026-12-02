@@ -27,7 +27,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
   encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
-import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOf, type StageCache } from './stagedRender';
+import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
@@ -203,8 +203,9 @@ async function analyse(job: AnalyseJob) {
   const mask = found && found.confidence !== 'low' && found.weights.length === small.width * small.height
     ? await maskOverlay(rgba, small.width, small.height, found.weights) : null;
   if (job.handOver) {
-    // Background lane: render "after" with a stage of its own, then hand the working copy and that stage over.
-    const stage = stageOf(new Map(), null, work, recipe);
+    // Background lane: render "after" with a stage of its own, then hand the working copy and that stage over. The own
+    // denoise (about 17 s of one core on a 45 MP photo's 2560 px copy at ISO 3200) runs its tiles on the lane's helpers.
+    const stage = await stageOfThreaded(new Map(), null, work, recipe, denoiseThreads);
     if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
     const out: Rgb16Image = { width: stage.picture.width, height: stage.picture.height, data: stage.picture.data.slice() };
     finishStageRgb16(out, recipe);
@@ -219,6 +220,8 @@ async function analyse(job: AnalyseJob) {
     return;
   }
   keep(job.id, work);
+  // The stage first, its own denoise on the lane's helpers; the render below finds it kept and only finishes it.
+  await stageOfThreaded(staged, job.id, work, recipe, denoiseThreads);
   const after = await renderJpeg(job.id, work, recipe);
   keepIn(rendered, job.id, { rgba: after.rgba, width: after.width, height: after.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(after.rgba, after.width, after.height);
@@ -266,7 +269,7 @@ async function encode(job: EncodeJob) {
 async function proxy(job: ProxyJob) {
   const work = working.get(job.id);
   if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
-  const stage = stageOf(staged, job.id, work, job.recipe);
+  const stage = await stageOfThreaded(staged, job.id, work, job.recipe, denoiseThreads);
   const made = makeProxy(stage.picture, job.recipe, job.edge, proxyAlphas.get(job.id));
   keepIn(proxyAlphas, job.id, made.maskAlphas, KEEP_PROXY_ALPHAS);
   const bitmap = await toBitmap(made.rgba, made.width, made.height);

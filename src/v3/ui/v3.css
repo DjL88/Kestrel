@@ -435,6 +435,11 @@ html, body { margin: 0; background: #0e1116; }
    in the tile's name for screen readers. */
 .v3-tile-badges > * { flex-shrink: 0; }
 .v3-tile-badges > :last-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A known subject name: it gives way first (its own "…", whole name in the title); the words after it keep their room. */
+.v3-tile-badges > .v3-tile-subject { display: inline-flex; align-items: baseline; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-primary); }
+.v3-tile-badges > .v3-tile-subject ~ * { flex-shrink: 0; }
+.v3-tile-subject-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-tile-subject-mark { flex-shrink: 0; color: var(--text-secondary); }
 
 /* Add, the home screen (owner-approved board, 1 Dec): a 340 px column (logo, line, Add your photos) beside the open
    shoot and Projects. Under 900 px one column: logo, then Projects, then the Add card at the bottom (thumb reach). */

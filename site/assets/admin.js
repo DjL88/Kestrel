@@ -633,7 +633,12 @@ function renderAccounts() {
     ['Income', money(s.incomePence)],
     ['Costs', s.costBasis === 'none' ? 'Not known' : money(s.costPence)],
     [s.profitPence < 0 ? 'Loss' : 'Profit', money(Math.abs(s.profitPence))],
+    ['Spend alert at', money(s.alert.thresholdPence) + (s.alert.reached ? ' (reached: nothing is switched off)' : '')],
   ]);
+  $('accounts-alert').hidden = !s.alert.reached;
+  $('accounts-alert').textContent = s.alert.reached
+    ? 'Cloud cost (' + money(s.costPence) + ') has reached the alert level of ' + money(s.alert.thresholdPence) + ': the higher of 80% of net takings or £20. Nothing has been switched off.'
+    : '';
   $('accounts-basis').textContent = monthName(month) + '. Income is what Paddle paid out to InFlight. Costs are '
     + (s.costBasis === 'billing' ? 'from the Google Cloud bill you chose.' : s.costBasis === 'cost-model' ? 'an estimate from InFlight\'s cost model, not Google\'s bill. Choose the bill below to use Google\'s own figures.' : 'not known: there is no cost model on this server and no bill chosen.')
     + ' Other costs (domain, Apple and Google developer fees, your own time) are not included.';
@@ -643,11 +648,14 @@ function renderAccounts() {
     ['Tax Paddle handled', minor(income.buyerTax)],
     ['Paddle\'s fee', money(income.paddleFeePence)],
     ['Paid out to InFlight', money(income.earningsPence)],
+    ['Of which Pro', income.proSales ? money(income.proEarningsPence) + ' (' + income.proSales + ')' : '—'],
+    ['Of which top-ups', income.topUpSales ? money(income.topUpEarningsPence) + ' (' + income.topUpSales + ')' : '—'],
   ]);
   const notes = [];
   if (!accountsData.paymentsConnected) notes.push('Paddle is not connected on this server, so there is no income to show.');
   if (income.refunded) notes.push(income.refunded + (income.refunded === 1 ? ' sale was' : ' sales were') + ' refunded and count as nothing.');
   if (income.partlyRefunded) notes.push(income.partlyRefunded + ' partly refunded: the refunded amount is not recorded here, so check Paddle\'s dashboard.');
+  if (income.unknownProduct) notes.push(income.unknownProduct + (income.unknownProduct === 1 ? ' sale was' : ' sales were') + ' recorded before the product was kept, so it is in the total but not in Pro or top-ups.');
   if (income.otherCurrency) notes.push(income.otherCurrency + ' paid out in another currency and not added up. Paddle\'s payout report has the pound value.');
   $('accounts-income-notes').textContent = notes.join(' ');
   $('accounts-cost-model').textContent = accountsData.costModel

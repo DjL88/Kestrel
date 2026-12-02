@@ -324,3 +324,19 @@ test('a pick\'s route (by hand or with Auto) is kept with it and read back; anyt
   assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: 'yes' })?.byHand, undefined);
   assert.equal(sanitisePersisted({ picked: true, recipe: null })?.byHand, undefined);
 });
+
+test('a kept Auto result comes back with its recipe; a broken one, or one without a recipe, is dropped, never trusted', () => {
+  const auto = {
+    recipe: { exposure: 1, warmth: 0.2, colour: 0 }, steps: [{ key: 'lift', value: 0.4 }], verdict: 'improved', reason: null,
+    subject: { grid: { w: 2, h: 1, data: 'AAA=' }, box: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }, confidence: 'high', method: 'focus-box', coverage: 0.2 },
+    denoise: { global: 0.5, background: 0, subject: 0 },
+  };
+  const base = { decision: 'keep', rating: 3, picked: true, recipe: { exposure: 1, warmth: 0.2, colour: 0 }, strength: 1 };
+  assert.deepEqual(sanitisePersisted({ ...base, auto })?.auto, auto);
+  assert.equal(sanitisePersisted({ ...base, recipe: null, auto })?.auto, undefined, 'no recipe: nothing was prepared');
+  assert.equal(sanitisePersisted({ ...base, auto: { ...auto, verdict: 'great' } })?.auto, undefined);
+  assert.equal(sanitisePersisted({ ...base, auto: { ...auto, recipe: { exposure: 'x' } } })?.auto, undefined);
+  assert.equal(sanitisePersisted({ ...base, auto: { ...auto, subject: { grid: null, box: auto.subject.box } } })?.auto, undefined);
+  assert.equal(sanitisePersisted({ ...base, auto: { ...auto, denoise: {} } })?.auto, undefined);
+  assert.equal(sanitisePersisted({ ...base, auto: { ...auto, subject: null } })?.auto?.subject, null, 'no subject found is kept as none');
+});

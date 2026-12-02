@@ -6,7 +6,7 @@ import {offlineBuild} from './offline-build.ts';
 import { excludeRedModels } from './scripts/red-model-files.mjs';
 import { excludeResourcePacks } from './scripts/pack-resources.mjs';
 import { buildInfoDefines, buildInfoPlugin, readGit, resolveProvenance } from './scripts/build-provenance.mjs';
-import { appEntryScript, withEntryScript } from './src/core/appEntry.ts';
+import { appEntryScript, V2_ENTRY, withEntryScript } from './src/core/appEntry.ts';
 
 export default defineConfig(({ command }) => {
   // Stamp the source revision into the shipped UI (Settings > Build information) and build-info.json, so an older Windows
@@ -32,7 +32,10 @@ export default defineConfig(({ command }) => {
     define: buildInfoDefines(provenance),
     // Build the on-device runtime up front. Found only when first used, a dev server can re-bundle it mid-session and the
     // page then fails with "Failed to fetch dynamically imported module".
-    optimizeDeps: { include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu'] },
+    // A V2 test build (KESTREL_V2_ROOT=1) opens V2 at /, but the dependency scan reads index.html as written, which loads V3.
+    // Scanning V2's entry too pre-bundles V2's dependencies up front; otherwise the dev server finds them on the first V2
+    // page and reloads it mid-test ("Execution context was destroyed", tests/v2-dev-*.spec.ts).
+    optimizeDeps: { include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu'], ...(entry === V2_ENTRY ? { entries: ['**/*.html', V2_ENTRY.slice(1)] } : {}) },
     // Workers are built as ES modules (they are all started with { type: 'module' }), so onnxruntime stays its own chunk
     // inside a worker too. With the default single-file worker, onnxruntime's thread helpers are started from the
     // worker's own file (import.meta.url), run the worker's code instead of the runtime's, and never answer: on the

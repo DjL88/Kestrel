@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toPence, parseCsv, readGcpBilling, summariseIncome, accountsSummary, monthName, VAT_HELP } from '../../site/assets/admin-accounts.mjs';
+import { toPence, parseCsv, readGcpBilling, summariseIncome, accountsSummary, monthName, spendAlert, VAT_HELP } from '../../site/assets/admin-accounts.mjs';
 
 test('amounts become whole pence without floating-point drift', () => {
   assert.equal(toPence('£1,234.56'), 123456);
@@ -83,7 +83,7 @@ test('profit uses the billing file for the same month in pounds, otherwise the c
   const income = { earningsPence: 10_000 };
   const billing = { ok: true, currency: 'GBP', months: ['2026-11'], totalPence: 2_345 };
   assert.deepEqual(accountsSummary({ income, costModelPence: 340, billing, month: '2026-11' }),
-    { incomePence: 10_000, costPence: 2_345, costBasis: 'billing', profitPence: 7_655, billingNote: null });
+    { incomePence: 10_000, costPence: 2_345, costBasis: 'billing', profitPence: 7_655, billingNote: null, alert: { thresholdPence: 8_000, reached: false, known: true } });
   const modelled = accountsSummary({ income, costModelPence: 340, billing: null, month: '2026-11' });
   assert.equal(modelled.costBasis, 'cost-model');
   assert.equal(modelled.profitPence, 9_660);
@@ -107,4 +107,23 @@ test('month names and VAT help say Paddle handles EU and UK VAT as merchant of r
   assert.match(help, /merchant of record/);
   assert.match(help, /UK VAT and VAT in every EU country/);
   assert.match(help, /not tax advice/);
+});
+
+test('Pro and top-up takings are shown apart; sales from before the product was kept are counted, not guessed', () => {
+  const income = summariseIncome([
+    paid(184, 20, { product: 'pro' }), paid(184, 20, { product: 'pro' }), paid(342, 75, { product: 'top-up' }), paid(1000, 50),
+    paid(184, 20, { product: 'pro', status: 'refunded' }),
+  ]);
+  assert.deepEqual([income.proSales, income.proEarningsPence, income.topUpSales, income.topUpEarningsPence, income.unknownProduct], [2, 368, 1, 342, 1]);
+  assert.equal(income.earningsPence, 368 + 342 + 1000);
+});
+
+test('the spend alert (owner, 1 Dec 2026): the higher of 80% of net takings or 20 pounds; an alert only', () => {
+  assert.deepEqual(spendAlert(10_000, 7_999, 'billing'), { thresholdPence: 8_000, reached: false, known: true });
+  assert.equal(spendAlert(10_000, 8_000, 'billing').reached, true, '100 pounds net: the alert fires at 80 pounds');
+  assert.equal(spendAlert(1_000, 1_999, 'cost-model').thresholdPence, 2_000, '10 pounds net: the 20 pound floor');
+  assert.equal(spendAlert(1_000, 2_000, 'cost-model').reached, true);
+  assert.equal(spendAlert(0, 0, 'cost-model').reached, false);
+  assert.deepEqual(spendAlert(5_000, 99_999, 'none'), { thresholdPence: 4_000, reached: false, known: false }, 'no cost known: never claims it is reached');
+  assert.equal(accountsSummary({ income: { earningsPence: 10_000 }, costModelPence: 9_000, billing: null, month: '2026-11' }).alert.reached, true);
 });

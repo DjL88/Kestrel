@@ -4,6 +4,7 @@
  * same Firebase-to-session swap as Learning from your edits; nothing is stored here.
  */
 import { parseControlPlaneUrl } from '../core/licenceOnline';
+import type { GalleryFeedbackEvent } from '../core/galleryFeedback';
 import { sha256Hex } from '../core/sha256';
 
 const CONTROL_PLANE = parseControlPlaneUrl(import.meta.env?.VITE_KESTREL_CONTROL_PLANE_URL);
@@ -48,7 +49,7 @@ export async function clientPicksStanding(transport: SyncTransport = defaultPick
 
 export interface ClientPhoto { id: string; preview: Blob; thumb: Blob | null }
 export interface SentLink { galleryId: string; linkToken: string; expiresAtMs: number; published: number }
-export interface LinkSummary { galleryId: string; name: string; expiresAtMs: number; photos: number; published: number }
+export interface LinkSummary { galleryId: string; name: string; expiresAtMs: number; photos: number; published: number; photoIds?: string[] }
 
 export class PicksError extends Error {
   constructor(readonly reason: 'signedOut' | 'notPro' | 'off' | 'storage' | 'offline' | 'failed') { super(reason); }
@@ -117,4 +118,24 @@ export async function closeLink(galleryId: string, transport: SyncTransport = de
   if (!token) return false;
   const answer = await transport.request('POST', `/v1/me/galleries/${encodeURIComponent(galleryId)}/revoke`, token).catch(() => null);
   return answer?.status === 200;
+}
+
+/**
+ * The client's feedback for these links (a shoot's own, remembered on this device): one list call to see which still
+ * exist, then each one's events. Links the server no longer knows are returned in `gone` so they can be forgotten.
+ */
+export async function clientFeedback(galleryIds: readonly string[], transport: PicksTransport = defaultPicksTransport, online = navigator.onLine !== false): Promise<{ links: { galleryId: string; photoIds: string[]; events: GalleryFeedbackEvent[] }[]; gone: string[] } | null> {
+  if (!galleryIds.length || !online) return null;
+  const token = await transport.session().catch(() => null);
+  if (!token) return null;
+  const listed = await transport.request('GET', '/v1/me/galleries', token).catch(() => null);
+  if (listed?.status !== 200) return null;
+  const known = new Map(((listed.body as { galleries?: LinkSummary[] } | null)?.galleries ?? []).map((g) => [g.galleryId, g.photoIds ?? []]));
+  const links: { galleryId: string; photoIds: string[]; events: GalleryFeedbackEvent[] }[] = [];
+  for (const galleryId of galleryIds) {
+    if (!known.has(galleryId)) continue;
+    const answer = await transport.request('GET', `/v1/me/galleries/${encodeURIComponent(galleryId)}/feedback`, token).catch(() => null);
+    if (answer?.status === 200) links.push({ galleryId, photoIds: known.get(galleryId)!, events: (answer.body as { events?: GalleryFeedbackEvent[] } | null)?.events ?? [] });
+  }
+  return { links, gone: galleryIds.filter((id) => !known.has(id)) };
 }

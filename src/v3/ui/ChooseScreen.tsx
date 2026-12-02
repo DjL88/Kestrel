@@ -63,9 +63,11 @@ import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
-import { groupWords, hasSpeciesGuess, kindWord, pluralSpecies, useSpeciesNames } from './subjectWords';
+import { groupWords, hasSpeciesGuess, pluralSpecies, useSpeciesNames } from './subjectWords';
 import { PackConsentLine } from './PacksSection';
-import { subjectOf } from './chooseGroups';
+import { subjectChipWords, subjectOf } from './chooseGroups';
+import { notYetPicked, type ClientPicked } from './clientPicksChoose';
+import { ClientPicksBar } from './ClientPicksBar';
 import './choose.css';
 
 const CHIP_WORD: Record<ChooseFilter, TextKey> = {
@@ -120,7 +122,9 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent, follow = null }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent, follow = null, clientPicks = null }: {
+  /** The client's favourites and approvals from links sent from this shoot (Export › Send to a client), or null. */
+  clientPicks?: ClientPicked | null;
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
@@ -201,12 +205,14 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const kindShown = subjectKind && kinds.some((k) => k.kind === subjectKind) ? subjectKind : null;
   // Search by file name, camera and lens: before bursts fold, so a matching frame is never hidden behind its stack.
   const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
+  const [clientOnly, setClientOnly] = useState(false);
   const shown = useMemo(() => {
     const searched = search ? snapshot.photos.filter((photo) => search.ids.has(photo.id)) : snapshot.photos;
     // The selected photo stays its folded burst's visible tile, so a settling ranking never folds it away (filters.ts).
     const visible = visiblePhotos(searched, filter, stackBursts, openBurst, selectedId);
-    return kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
-  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId]);
+    const kinded = kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
+    return clientOnly && clientPicks ? kinded.filter((photo) => clientPicks.ids.has(photo.id)) : kinded;
+  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);
@@ -515,6 +521,10 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           <span className="v3-muted"> · {arriving > 0 || snapshot.importing ? say('measuring', { done: measured, total }) : say('allMeasured', { total: measured })}</span>
           {unreadable > 0 && <span className="v3-muted"> · {say('unreadableCount', { count: unreadable })}</span>}
         </p>
+        {clientPicks && clientPicks.ids.size > 0 && (
+          <ClientPicksBar picked={clientPicks} only={clientOnly} onOnly={setClientOnly}
+            toAdd={notYetPicked(snapshot.photos, clientPicks)} onAdd={(ids) => { for (const id of ids) rawEngine.setPicked(id, true); }} />
+        )}
         {total > 0 && arriving > 0 && (
           <progress className="v3-progress" max={total} value={measured} aria-label={say('measuring', { done: measured, total })} />
         )}
@@ -619,12 +629,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {kinds.length > 0 && (
         <div className="v3-filters v3-subject-chips" role="group" aria-label={T.subjectChipsLabel} data-testid="v3-subject-chips">
           <span className="v3-segmented-label">{T.subjectChipsLabel}</span>
-          {kinds.map(({ kind, count }) => (
+          {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies); return (
             <button key={kind} type="button" className="v3-filter" aria-pressed={kindShown === kind} title={T.tipSubjectChip}
               onClick={() => setSubjectKind((now) => (now === kind ? null : kind))} data-kind={kind} data-testid="v3-subject-chip">
-              <span>{kindWord(kind)}</span> <span className="v3-filter-count">{num(count)}</span>
+              <span>{chip.label}</span>{chip.count !== null && <> <span className="v3-filter-count">{num(chip.count)}</span></>}
             </button>
-          ))}
+          ); })}
         </div>
       )}
 

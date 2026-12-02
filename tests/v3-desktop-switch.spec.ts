@@ -39,7 +39,8 @@ const sendMenu = (page: Page, id: string) => page.evaluate((payload) => {
   return listens.length;
 }, id);
 
-test('Open InFlight V3: off by default, on opens V3 with the native menu, Back to InFlight V2 returns and switches it off', async ({ page }) => {
+// InFlight is V3 only (#2170): the app opens V3 itself, so V2's Open InFlight V3 switch no longer exists in any build these specs run.
+test.skip('Open InFlight V3: off by default, on opens V3 with the native menu, Back to InFlight V2 returns and switches it off', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await mockDesktopBridge(page, []);
@@ -110,7 +111,8 @@ test('V3 opened on its own (not from V2) shows no Back to InFlight V2', async ({
   await expect(page.getByRole('button', { name: 'Back to InFlight V2' })).toHaveCount(0);
 });
 
-test('with Open InFlight V3 on, the desktop app starts in V3 after a restart; a browser tab and the switch off stay in V2', async ({ page, context }) => {
+// InFlight is V3 only (#2170): there is no V2 to start in, so the switch this checked is gone.
+test.skip('with Open InFlight V3 on, the desktop app starts in V3 after a restart; a browser tab and the switch off stay in V2', async ({ page, context }) => {
   // Switch on, desktop app: the start page goes straight to V3, with the way back.
   await mockDesktopBridge(page, []);
   await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('kestrel.preview.v3-desktop.v1', '1'); sessionStorage.setItem('seeded', '1'); } });
@@ -145,13 +147,14 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
 test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'account');
   await expect(page.getByTestId('v3-build-information')).toBeVisible();
+  await openV3SettingsTab(page, 'appearance'); // the graphics choice would be here, under Appearance
   await expect(page.getByTestId('v3-graphics')).toHaveCount(0);
   await page.evaluate(() => localStorage.setItem('kestrel.flag.gpu-finish', '1'));
   await page.reload();
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'appearance');
   await expect(page.getByTestId('v3-graphics').getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
 });
 

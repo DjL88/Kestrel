@@ -92,3 +92,14 @@ test('the copy folder is under the chosen folder, or next to the photo with ../'
   assert.equal(copyFolderFor({ root: null, template: '../{projectName}' }, null, 'D:\\Card\\DCIM\\100NIKON\\a.NEF', v), 'D:\\Card\\DCIM\\Puffins');
   assert.throws(() => copyFolderFor({ root: null, template: '{projectName}' }, null, 'E:\\DCIM\\a.NEF', v), /Choose a folder/);
 });
+
+test('a drive backup goes in "InFlight copies" with the template\'s folders; ../ falls back to the standard folders', async () => {
+  const { driveCopyFolder, readCopyTo } = await import('./copyTemplate');
+  const v = { projectName: 'Puffins', taken: new Date(2026, 11, 1) };
+  assert.equal(driveCopyFolder('{yyyy}/{date} {projectName}', v), 'InFlight copies/2026/2026-12-01 Puffins');
+  assert.equal(driveCopyFolder('../{projectName}', v), 'InFlight copies/2026/2026-12-01 Puffins');
+  const kept = new Map([['kestrel.copyTo.v1', JSON.stringify({ on: true, backupDrive: 'dropbox' })]]);
+  assert.equal(readCopyTo({ getItem: (k: string) => kept.get(k) ?? null }).backupDrive, 'dropbox');
+  kept.set('kestrel.copyTo.v1', JSON.stringify({ on: true, backupDrive: 'myspace' }));
+  assert.equal(readCopyTo({ getItem: (k: string) => kept.get(k) ?? null }).backupDrive, null);
+});
