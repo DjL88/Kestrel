@@ -107,7 +107,9 @@
 .v3-topbar:not(.is-phone) > .v3-topbar-title { justify-self: start; max-width: 100%; overflow-x: clip; column-gap: 12px; }
 .v3-topbar:not(.is-phone) > .v3-topbar-title > h2 { flex: none; }
 .v3-topbar:not(.is-phone) > .v3-topbar-title > :not(h2) { flex: 0 1 auto; min-width: 0; }
-.v3-topbar:not(.is-phone) > .v3-topbar-slot { flex: none; justify-content: center; min-width: 0; max-width: 100%; overflow-x: clip; }
+/* The middle part is not clipped: Edit's ⋯ menu drops from it and is wider than the part (clipped, its items were cut
+   off and could not be pressed). Its row shortens instead (the file name ends in "…", edit.css .v3-edit-nav). */
+.v3-topbar:not(.is-phone) > .v3-topbar-slot { flex: none; justify-content: center; min-width: 0; max-width: 100%; }
 .v3-topbar:not(.is-phone) > .v3-topbar-slot > * { min-width: 0; }
 .v3-topbar:not(.is-phone) > .v3-topbar-end { justify-self: end; }
 .v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
@@ -404,7 +406,7 @@
 .v3-project-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 56px 12px 12px; font-size: 14px; min-inline-size: 0; }
 .v3-project-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-project-here { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
-.v3-project-more { position: absolute; right: 6px; bottom: 6px; z-index: 2; } /* above the swipe layer's card (z-index 1, below) */
+.v3-project-more { position: absolute; right: 6px; bottom: 6px; }
 .v3-project-menu { position: absolute; right: 0; bottom: 48px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px;
   border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 .v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }
@@ -785,7 +787,8 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 /* A project card swiped left on a touch screen shows Remove behind it (owner, 2 Dec: "Just Remove"). The card follows
    the finger; scrolling up and down stays the page's. Calm motion and reduced motion: it moves without easing. Remove
    says its word with its icon, so it never rests on colour. */
-.v3-project-swipe { position: relative; overflow: hidden; border-radius: var(--radius-lg); }
+/* isolation: the card's z-index stays inside this wrapper, so the ⋯ button beside it is still on top and can be pressed. */
+.v3-project-swipe { position: relative; overflow: hidden; border-radius: var(--radius-lg); isolation: isolate; }
 .v3-project-swipe .v3-project-open { position: relative; z-index: 1; background: var(--bg-surface); touch-action: pan-y;
   transition: transform var(--motion-fast, 160ms) ease-out; }
 .v3-project-swipe .v3-project-open:hover { background: var(--bg-surface-hover); }

@@ -435,9 +435,12 @@ html, body { margin: 0; background: #0e1116; }
    in the tile's name for screen readers. */
 .v3-tile-badges > * { flex-shrink: 0; }
 .v3-tile-badges > :last-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* A known subject name: it gives way first (its own "…", whole name in the title); the words after it keep their room. */
-.v3-tile-badges > .v3-tile-subject { display: inline-flex; align-items: baseline; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-primary); }
-.v3-tile-badges > .v3-tile-subject ~ * { flex-shrink: 0; }
+/* A known subject name: on the caption's third line, with "Camera preview" at its right (on the badge line it shrank to
+   nothing beside "Ready to edit"). A long name ends in its own "…", whole in the title; its "?" or "Not sure" mark and
+   "Camera preview" stay whole. */
+.v3-tile-named { justify-content: flex-start; }
+.v3-tile-named > .v3-tile-source { flex-shrink: 0; }
+.v3-tile-named > .v3-tile-subject { display: inline-flex; align-items: baseline; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-primary); }
 .v3-tile-subject-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-tile-subject-mark { flex-shrink: 0; color: var(--text-secondary); }
 
