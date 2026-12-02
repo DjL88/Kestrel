@@ -4,7 +4,7 @@ import { applyToneRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { renderWorking, renderWorkingSplit, type StageCache } from './stagedRender';
 import { ownDenoiseRgb16, ownDenoiseRgb16Parallel, runTileTask } from '../../core/ownDenoiseImage';
-import { MAX_HELPERS, SPLIT_MIN_PIXELS, TonePool, tonePoolSize, toneBands, type HelperRequest, type ToneHelper, type ToneReply } from './tonePool';
+import { MAX_HELPERS, portHelper, SPLIT_MIN_PIXELS, TonePool, tonePoolSize, toneBands, type HelperRequest, type ToneHelper, type ToneReply } from './tonePool';
 
 const RECIPE: PhotoEdit = { exposure: 0.6, warmth: 0.1, colour: 0.15, shadows: 0.4, highlights: -0.3, rolloff: 0.5, vibrance: 0.2 };
 
@@ -213,4 +213,52 @@ test('own denoise tiles: no helpers, or helpers that cannot start or never answe
   assert.ok(silent.every((h) => h.ended), 'helpers that never answer are let go');
   assert.equal(await pool.denoiseTiles(), null);
   assert.deepEqual(silent.map((h) => h.probes), [1, 1], 'helpers let go are not asked again');
+});
+
+test('helpers the page started, reached through ports (the app shells): the same samples, and a port let go is used again', async () => {
+  // Each "page-started helper" answers on its end of a channel exactly as toneWorker.ts does.
+  const channels = Array.from({ length: 3 }, () => new MessageChannel());
+  const answered: number[] = [0, 0, 0];
+  channels.forEach((channel, i) => {
+    channel.port1.onmessage = (event: MessageEvent<HelperRequest>) => {
+      const request = event.data;
+      answered[i] += 1;
+      let reply: ToneReply;
+      if ('probe' in request) reply = { job: request.job, buffer: new ArrayBuffer(0) };
+      else if ('tile' in request) reply = { job: request.job, buffer: runTileTask(request.tile).buffer as ArrayBuffer };
+      else { applyToneRgb16(new Uint16Array(request.buffer), request.edit); reply = { job: request.job, buffer: request.buffer }; }
+      channel.port1.postMessage(reply, 'buffer' in reply ? [reply.buffer] : []);
+    };
+  });
+  const free = channels.map((c) => c.port2);
+  const given: MessagePort[] = [];
+  const pool = new TonePool(3, () => {
+    const port = free.pop();
+    if (!port) throw new Error('no helper');
+    given.push(port);
+    return portHelper(port, (back) => free.push(back));
+  });
+  try {
+    const data = noisy(SPLIT_MIN_PIXELS * 2);
+    const expected = data.slice();
+    applyToneRgb16(expected, RECIPE);
+    await pool.tone(data, RECIPE);
+    assert.deepEqual(data, expected, 'toned on the page-started helpers, value for value');
+    assert.ok(answered.every((n) => n >= 1), `every helper took a band (${answered.join(', ')})`);
+    // Fewer helpers: those let go hand their ports back; more again: the same ports are used, still exact.
+    pool.resize(1);
+    await pool.tone(noisy(SPLIT_MIN_PIXELS * 2), RECIPE);
+    assert.equal(free.length, 2, 'two ports handed back');
+    pool.resize(3);
+    const again = noisy(SPLIT_MIN_PIXELS * 2, 7);
+    const want = again.slice();
+    applyToneRgb16(want, RECIPE);
+    await pool.tone(again, RECIPE);
+    assert.deepEqual(again, want);
+    assert.equal(free.length, 0, 'the ports were used again');
+    // The own denoise's tiles go to them too.
+    assert.ok(await pool.denoiseTiles(), 'denoise tiles are offered on the port helpers');
+  } finally {
+    for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
+  }
 });
