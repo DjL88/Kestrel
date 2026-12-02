@@ -7,12 +7,13 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { Rgba } from './checksInput';
 import { histogramOf, histogramPath, shareText } from './histogramBins';
 import { T, say } from './text';
+import { appNumberFormat } from './displayFormat';
 
 const W = 320;
 const H = 72;
 
 export function shareSaid(share: number): string {
-  const said = shareText(share, (n) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(n));
+  const said = shareText(share, (n) => appNumberFormat({ maximumFractionDigits: 1 }).format(n));
   return say(said.key, { value: said.value });
 }
 

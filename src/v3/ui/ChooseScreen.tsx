@@ -63,6 +63,7 @@ import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
+import { appDateFormat } from './displayFormat';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
@@ -104,7 +105,7 @@ const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey; tip: TextKey }[] = [
 
 export { groupWords } from './subjectWords';
 const clock = (() => {
-  try { return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }); } catch { return null; }
+  try { return appDateFormat({ hour: '2-digit', minute: '2-digit' }); } catch { return null; }
 })();
 function timeRange(group: ShootGroup): string {
   if (!clock || group.startAt === null) return '';

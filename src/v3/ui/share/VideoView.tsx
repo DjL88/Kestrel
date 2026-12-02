@@ -15,6 +15,7 @@ import type { V3Photo } from '../../contract';
 import { Icon } from '../Icons';
 import { photoBase } from '../sharePlan';
 import { T, say } from '../text';
+import { appNumberFormat } from '../displayFormat';
 import {
   CHOICE_WORDS, VIDEO_CHOICES, VIDEO_SHAPES, changeVideo, cropInImage, isZoom, moveBox, NOTICE_WORDS, picturesFor, planBoxes,
   planFor, rawSideOf, reasonWord, resizeBox, subjectPx, type Box, type VideoSettings,
@@ -181,7 +182,7 @@ function StartFrame({ settings, onSettings, preview }: { settings: VideoSettings
   );
 }
 
-const SECONDS = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const SECONDS = appNumberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export function VideoView({ settings, onSettings, preview, rows, phone, reducedMotion, mark = null }: {
   settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview; rows: string[]; phone: boolean; reducedMotion: boolean;

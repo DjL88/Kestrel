@@ -15,6 +15,7 @@ import {
 } from '../../providers/processingSettings';
 import { OfflineBadge } from './HybridStatus';
 import { T, say } from './text';
+import { appDateString } from './displayFormat';
 import { currentRuntime } from '../../core/runtimeStoragePolicy';
 import { publicSiteUrl } from '../../core/publicSite';
 import type { AppRuntime } from '../../core/cloudOffer';
@@ -51,7 +52,7 @@ function AlwaysList() {
         <ul className="v3-plain-list">
           {rows.map((r) => (
             <li key={`${r.stage}|${r.endpoint}`} className="v3-row" data-stage={r.stage}>
-              <span title={r.text}>{say('cloudAlwaysRow', { stage: T[ALWAYS_WORD[r.stage]], host: endpointHost(r.endpoint), date: new Date(r.atMs).toLocaleDateString() })}</span>
+              <span title={r.text}>{say('cloudAlwaysRow', { stage: T[ALWAYS_WORD[r.stage]], host: endpointHost(r.endpoint), date: appDateString(r.atMs) })}</span>
               <button type="button" className="v3-shell-button" data-testid={`v3-cloud-revoke-${r.stage}`} onClick={() => stageConsents.revoke(r.stage)}>{T.cloudRevoke}</button>
             </li>
           ))}
