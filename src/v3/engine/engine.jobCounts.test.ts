@@ -218,3 +218,54 @@ test('resuming an Auto edit job clears the paused state before the next photo se
     engine.dispose();
   }
 });
+
+test('photos being edited always belong to an engine job with an id, so Jobs can offer Pause and Stop (owner, 2 Dec)', async (t) => {
+  sent.length = 0;
+  rows.clear();
+
+  await t.test('pressing "Edit my best" again while picks still wait: they join the new job, never left editing without one', async () => {
+    const { engine, id } = await openShoot();
+    holdBackground = true;
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) engine.setPicked(id(name), true);
+    engine.editPicks({ auto: true });
+    await settle(() => sent.some((s) => s.lane === 'background' && s.job.type === 'analyse'));
+    // The same press again (the owner pressed "Edit 20 picks" while the picks were already queued).
+    engine.editPicks({ auto: true });
+    const running = editJobs(engine).filter((j) => j.status === 'running' || j.status === 'paused');
+    assert.equal(running.length, 1, 'one running "Editing your best" job, with an id');
+    assert.equal(running[0].total, 3, 'it counts every pick still on its way, queued or being prepared');
+    // Pause and Stop act on it.
+    engine.pauseJob(running[0].id, true);
+    assert.equal(editJobs(engine).find((j) => j.id === running[0].id)!.status, 'paused');
+    engine.pauseJob(running[0].id, false);
+    engine.stopJob(running[0].id);
+    assert.ok(editJobs(engine).find((j) => j.id === running[0].id)!.status !== 'running', 'Stop answers at once');
+    releaseBackground();
+    await settle(() => editJobs(engine).every((j) => j.status !== 'running' && j.status !== 'paused'));
+    engine.dispose();
+  });
+
+  sent.length = 0;
+  rows.clear();
+
+  await t.test('Pause and Stop by the editing-all id answer at once, and finished picks stay ready', async () => {
+    const { EDITING_ALL_JOB } = await import('../contract');
+    const { engine, id } = await openShoot();
+    holdBackground = true;
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) engine.setPicked(id(name), true);
+    engine.editPicks({ auto: true });
+    await settle(() => sent.some((s) => s.lane === 'background' && s.job.type === 'analyse'));
+    engine.pauseJob(EDITING_ALL_JOB, true);
+    assert.equal(engine.snapshot().editingPaused, true);
+    engine.pauseJob(EDITING_ALL_JOB, false);
+    assert.equal(engine.snapshot().editingPaused, false);
+    engine.stopJob(EDITING_ALL_JOB);
+    const queued = engine.snapshot().photos.filter((p) => p.edit.status === 'queued');
+    assert.equal(queued.length, 0, 'nothing is left waiting in the queue');
+    assert.ok(editJobs(engine).every((j) => j.status !== 'running'), 'the job is stopped, not left running');
+    releaseBackground();
+    await wait(100);
+    assert.equal(engine.snapshot().photos.filter((p) => p.picked).length, 3, 'stopping never takes photos out of the picks');
+    engine.dispose();
+  });
+});

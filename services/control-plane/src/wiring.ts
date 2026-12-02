@@ -50,7 +50,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'runs' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'runs' | 'spendAlertCheck' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -93,6 +93,12 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
       };
       out.enabled.push('runs');
     }
+  }
+
+  // The daily spend-alert email: only the named Cloud Scheduler account may call the check (its OIDC token, for this audience).
+  if (env.KCP_SPEND_ALERT_CALLER && env.KCP_SPEND_ALERT_AUDIENCE) {
+    out.spendAlertCheck = { caller: env.KCP_SPEND_ALERT_CALLER, audience: env.KCP_SPEND_ALERT_AUDIENCE };
+    out.enabled.push('spend-alert-email');
   }
 
   // App email. Only when Terraform sets KCP_MAIL_ENABLED (smtp_mail_enabled); the `email` admin switch must also be on

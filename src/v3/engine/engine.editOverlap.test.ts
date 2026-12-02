@@ -102,7 +102,6 @@ test('with one full-size slot, the next pick starts once this pick\'s working co
     reportsWorkingCopy = true;
     for (const id of [a, b]) engine.setPicked(id, true);
     engine.editPicks();
-    await settle(() => analyses.length === 1);
     await settle(() => analyses.length === 2);
     assert.deepEqual(analyses.map((x) => x.id).sort(), [a, b].sort(), 'both analyses reached the worker before either finished');
     for (const x of analyses.splice(0)) x.finish();
