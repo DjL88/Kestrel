@@ -60,3 +60,18 @@ test('top bar at 900 wide: the parts give way in turn, never overlap, and the ma
   const main = (await page.getByTestId('v3-primary-slot').locator('button').first().boundingBox())!;
   expect(main.x + main.width, 'the main button is whole').toBeLessThanOrEqual(900);
 });
+
+test('top bar at 1280: the ⋯ menu drops whole from the middle part, and its items can be pressed', async ({ page }) => {
+  // The middle part once clipped sideways (to stop overlap), which cut the wider menu off: its items sat under the photo.
+  await openEditAt(page, 1280);
+  await page.getByTestId('v3-edit-menu').click();
+  const whole = await page.getByTestId('v3-edit-menu-list').evaluate((menu) => {
+    const r = menu.getBoundingClientRect();
+    const inside = (x: number, y: number) => menu.contains(document.elementFromPoint(x, y));
+    return {
+      onPage: r.left >= 0 && r.right <= document.documentElement.clientWidth,
+      corners: inside(r.left + 4, r.top + 4) && inside(r.right - 4, r.top + 4) && inside(r.left + 4, r.bottom - 4) && inside(r.right - 4, r.bottom - 4),
+    };
+  });
+  expect(whole).toEqual({ onPage: true, corners: true });
+});

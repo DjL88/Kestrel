@@ -107,7 +107,7 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu, burstOpen = false, onExpand }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu, burstOpen = false, onExpand, nameLine = false }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -128,6 +128,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   burstOpen?: boolean;
   /** Pressing "×6" on a folded burst shows every frame in place. */
   onExpand?: (id: string) => void;
+  /** The grid has a third caption line (some shown photo is named): the name sits there, with "Camera preview" at its right. */
+  nameLine?: boolean;
 }) {
   const tier = tierWord(photo);
   // V2's translated species names: loaded once a species is named, and the label re-renders when they arrive.
@@ -137,6 +139,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const yours = isYourChoice(photo);
   const ready = readinessBadge(photo);
   const subject = tileSubject(photo);
+  const source = !compact && photo.kind === 'raw';
+  const third = nameLine || !!subject;
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onMenu) return;
@@ -212,7 +216,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || yours || ready || photo.noSubject || subject || (!compact && photo.kind === 'raw')) && (
+        {(photo.decision || photo.picked || yours || ready || photo.noSubject || (source && !third)) && (
           <span className="v3-tile-line v3-tile-badges">
             {photo.noSubject && <span className="v3-badge-word is-no-subject" data-testid="v3-no-subject"><Icon name="review" size={13} /><span>{T.chNoSubject}</span></span>}
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
@@ -228,7 +232,14 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
                 <Icon name={ready.icon} size={13} /><span>{ready.word}</span>
               </span>
             )}
-            {/* The name gives way first when the row is short (cut with "…", whole in its title); the words after it stay whole. */}
+            {source && !third && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
+          </span>
+        )}
+        {/* A third line once any shown photo is named (the grid adds its height, ChooseGrid.tsx): the name, and "Camera
+            preview" at its right. On the badge line the name was squeezed to nothing beside "Ready to edit" and "Camera
+            preview". A long name gives way with "…" (whole in its title); "Camera preview" stays whole. */}
+        {third && (subject || source) && (
+          <span className="v3-tile-line v3-tile-named">
             {subject && (
               <span className="v3-tile-subject" title={subject.title} data-testid="v3-tile-subject" data-mark={subject.mark ?? 'none'}>
                 <span className="v3-tile-subject-name">{subject.name}</span>
@@ -236,7 +247,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
                 {subject.mark === 'not-sure' && <span className="v3-tile-subject-mark">{T.foundNotSure}</span>}
               </span>
             )}
-            {!compact && photo.kind === 'raw' && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
+            {source && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
           </span>
         )}
       </div>
