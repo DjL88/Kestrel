@@ -185,3 +185,61 @@ test('a project reopens its photos from where they were: no folder asked for aga
   expect(choosers).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('a late file permission answer cannot open photos in a different shoot', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'Exercises desktop browser folder permission');
+  const errors: string[] = [];
+  await standIns(page);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('hold-kingfishers') !== 'yes') return;
+    const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+    const w = window as unknown as Record<string, unknown>;
+    let granted = false;
+    let asked = false;
+    proto.queryPermission = async function (this: FileSystemHandle) {
+      return this.name !== 'Kingfishers' || granted ? 'granted' : 'prompt';
+    };
+    proto.requestPermission = async function (this: FileSystemHandle) {
+      if (this.name !== 'Kingfishers' || granted) return 'granted';
+      if (!asked) { asked = true; return 'prompt'; }
+      return new Promise<string>((resolve) => {
+        w.__releaseOldPermission = () => { granted = true; resolve('granted'); };
+      });
+    };
+  });
+  await open(page, errors);
+  await writePhotos(page, 'Kingfishers', ['old-kingfisher.jpg']);
+  await writePhotos(page, 'Wrens', ['current-wren-1.jpg', 'current-wren-2.jpg']);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await photos(page, 1);
+  await expect.poll(() => keptPaths(page)).toHaveLength(1);
+  await places(page).getByRole('button', { name: /^Add/ }).click();
+  await page.getByTestId('v3-new-project').click();
+  await page.getByTestId('v3-new-project-name').fill('Wrens');
+  await page.evaluate(() => sessionStorage.setItem('test-folder', 'Wrens'));
+  await page.getByTestId('v3-new-project-create').click();
+  await photos(page, 2);
+  await expect.poll(() => keptPaths(page)).toHaveLength(3);
+
+  await page.evaluate(() => sessionStorage.setItem('hold-kingfishers', 'yes'));
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible();
+  const projects = page.getByTestId('v3-project');
+  const old = projects.filter({ hasNotText: 'Wrens' }).locator('.v3-project-open');
+  const current = projects.filter({ hasText: 'Wrens' }).locator('.v3-project-open');
+  await old.click();
+  await page.getByTestId('v3-relink-allow').click();
+  await expect.poll(() => page.evaluate(() => typeof (window as unknown as Record<string, unknown>).__releaseOldPermission)).toBe('function');
+  await current.click();
+  await photos(page, 2);
+  await expect.poll(() => currentPlace(page)).toBe('choose');
+
+  await page.evaluate(async () => {
+    (window as unknown as { __releaseOldPermission: () => void }).__releaseOldPermission();
+    // Allow the permission continuation and any stale IndexedDB/file work to run.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+  await photos(page, 2);
+  await expect(page.getByTestId('v3-relink-access')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

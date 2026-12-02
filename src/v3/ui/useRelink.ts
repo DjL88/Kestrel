@@ -121,6 +121,11 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
    */
   const reopen = useCallback(async (projectId: string, { ask = true, settle = false } = {}): Promise<ReopenResult> => {
     const mine = (generation.current += 1);
+    // Once another shoot starts opening, its predecessor's card must not start any more work.
+    if (latest.current && latest.current.projectId !== projectId) {
+      latest.current = null;
+      setView(null);
+    }
     reopening.current = projectId;
     // Opened another project, started a new one or removed this one meanwhile: nothing of this one goes anywhere.
     const stale = () => generation.current !== mine;
@@ -165,6 +170,7 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   const cancel = useCallback(() => {
     generation.current += 1;
     reopening.current = null;
+    latest.current = null;
     setView(null);
   }, []);
 
@@ -192,10 +198,10 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
       setView((v) => (v && v.projectId === now.projectId ? { ...v, questions: result.ask } : v));
       return result.attach.length;
     } catch {
-      tell('error', T.msgAddFailed);
+      if (generation.current === mine) tell('error', T.msgAddFailed);
       return 0;
     } finally {
-      setView((v) => (v ? { ...v, busy: false } : v));
+      if (generation.current === mine) setView((v) => (v?.projectId === now.projectId ? { ...v, busy: false } : v));
     }
   }, [store, attach, tell]);
 
@@ -206,9 +212,14 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   const allow = useCallback(async (): Promise<ReopenResult> => {
     const now = latest.current;
     if (!now?.access || now.busy) return 'stale';
+    const mine = generation.current;
+    const stale = () => generation.current !== mine || latest.current?.projectId !== now.projectId;
     setView({ ...now, busy: true });
     const { files: list } = await store.read(now.projectId);
+    if (stale()) return 'stale';
     const access = await webAccess(list.map((file) => file.path).filter(isWebLink), true).catch(() => ({ granted: 0, needed: 1 }));
+    // Reopen starts a new generation, so a late permission answer must not call it for an old shoot.
+    if (stale()) return 'stale';
     if (access.needed) tell('info', T.msgAccessRefused);
     return reopen(now.projectId, { ask: false, settle: true });
   }, [store, reopen, tell]);
