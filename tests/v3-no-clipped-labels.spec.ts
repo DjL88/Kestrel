@@ -50,7 +50,10 @@ async function clippedLabels(page: Page): Promise<string[]> {
 }
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
-  test(`no control's words are cut in Choose and Edit at ${viewport.width}×${viewport.height}`, async ({ page }, testInfo) => {
+  // fixme: both sizes run past 240 s in CI (run on #2280, 2 Dec) and on the Windows laptop, with no assertion failing,
+  // so the walk through Edit and Choose waits on something that never comes. Held for its author to trace; the long
+  // subject-name case below still runs.
+  test.fixme(`no control's words are cut in Choose and Edit at ${viewport.width}×${viewport.height}`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'phone', 'computer sizes; the phone has its own layout specs');
     test.setTimeout(240_000);
     await page.setViewportSize(viewport);
