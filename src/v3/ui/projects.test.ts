@@ -7,6 +7,7 @@ import {
 } from './projects';
 import { ACCOUNT_HINT_KEY, accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import type { FlagSet } from '../../core/featureFlags';
+import { SWIPE_REVEAL, swipeIntent, swipeOffset, swipeSettles } from './projectSwipe';
 
 function memory(): Storage {
   const data = new Map<string, string>();
@@ -170,4 +171,17 @@ test('the first-run account line: signed out and not dismissed only', () => {
   assert.equal(greetingName({ signedIn: true, displayName: '  Sam ', initial: 'S' }), 'Sam');
   assert.equal(greetingName({ signedIn: true, displayName: null, initial: null }), null);
   assert.equal(greetingName(null), null);
+});
+
+test('project swipe: only a clearly sideways move swipes (scrolling stays the page\'s); the card stops at Remove and settles past half', () => {
+  assert.equal(swipeIntent(4, 3), null);
+  assert.equal(swipeIntent(-30, 6), 'sideways');
+  assert.equal(swipeIntent(-12, 20), 'scroll');
+  assert.equal(swipeIntent(15, 12), 'scroll');
+  assert.equal(swipeOffset(0, -40), -40);
+  assert.equal(swipeOffset(0, -400), -SWIPE_REVEAL);
+  assert.equal(swipeOffset(0, 60), 0);
+  assert.equal(swipeOffset(-SWIPE_REVEAL, 30), -SWIPE_REVEAL + 30);
+  assert.equal(swipeSettles(-SWIPE_REVEAL / 2 - 1), true);
+  assert.equal(swipeSettles(-20), false);
 });

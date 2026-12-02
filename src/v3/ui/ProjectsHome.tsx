@@ -1,11 +1,12 @@
 /**
  * Projects home (from V2's Projects hub, restyled for V3): one card per shoot with its cover, name, counts and when it
- * was last edited, and a ⋯ menu (Rename, Remove from list); New, Carry on and Sort (last edited, name, newest) above,
+ * was last edited, and a ⋯ menu (Rename, Remove from list; on a touch screen a swipe left shows the same Remove); New, Carry on and Sort (last edited, name, newest) above,
  * and V2's Recently deleted (30 days, Restore or Delete now) folded away below. Opening the open shoot goes to
  * Choose; opening another asks for its photos again (its choices come back). A first-run line says no account is
  * needed, once, and can be dismissed. Nothing here is needed to add, choose, edit or share.
  */
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { SWIPE_REVEAL, swipeIntent, swipeOffset, swipeSettles } from './projectSwipe';
 import { language } from '../../i18n/messages';
 import { Icon } from './Icons';
 import {
@@ -171,11 +172,65 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove }: {
   };
   const save = (event: FormEvent) => { event.preventDefault(); onRename(name); setMode('view'); };
 
+  // Swipe left on a touch screen: the card slides to show Remove. Only a clearly sideways move counts, so scrolling the
+  // list up and down stays the page's (touch-action: pan-y); a mouse never swipes. After a swipe, the tap that ends it
+  // does not open the project.
+  const [offset, setOffset] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const gesture = useRef<{ id: number; x: number; y: number; from: number; intent: 'sideways' | 'scroll' | null } | null>(null);
+  const swiped = useRef(false);
+  const revealed = offset <= -SWIPE_REVEAL / 2 && !dragging;
+  const onSwipeDown = (event: ReactPointerEvent) => {
+    if (event.pointerType === 'mouse' || mode !== 'view') return;
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: offset, intent: null };
+    swiped.current = false;
+  };
+  const onSwipeMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const g = gesture.current;
+    if (!g || g.id !== event.pointerId) return;
+    const dx = event.clientX - g.x;
+    if (g.intent === null) {
+      g.intent = swipeIntent(dx, event.clientY - g.y);
+      if (g.intent === 'sideways') {
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer already gone: the moves still come to the card */ }
+        setDragging(true); swiped.current = true;
+      }
+    }
+    if (g.intent === 'sideways') setOffset(swipeOffset(g.from, dx));
+  };
+  const onSwipeEnd = (event: ReactPointerEvent) => {
+    const g = gesture.current;
+    if (!g || g.id !== event.pointerId) return;
+    gesture.current = null;
+    if (g.intent !== 'sideways') return;
+    setDragging(false);
+    setOffset((now) => (swipeSettles(now) ? -SWIPE_REVEAL : 0));
+  };
+  const closeSwipe = () => setOffset(0);
+  useEffect(() => {
+    if (!revealed) return undefined;
+    // A press anywhere else puts the card back.
+    const away = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.(`[data-project-id="${record.id}"]`)) closeSwipe(); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [revealed, record.id]);
+
   return (
     <li className="v3-project" data-testid="v3-project" data-open={open ? 'true' : undefined} data-menu={menu ? 'true' : undefined}
+      data-project-id={record.id} data-swiped={offset < 0 ? 'true' : undefined}
       // Right-click on a computer, a long press on a touch screen (browsers send both as this event): the same ⋯ menu.
       onContextMenu={(event) => { if (mode !== 'view') return; event.preventDefault(); setMenu(true); }}>
-      <button type="button" className="v3-project-open" onClick={onOpen} title={say('projectOpenHint', { name: project.name })}>
+      <div className="v3-project-swipe">
+      {/* Behind the card: Remove, shown by a swipe left. Hidden from the keyboard and screen readers until shown (the ⋯ menu
+          has the same Remove for them). */}
+      <button type="button" className="v3-project-swipe-remove" aria-hidden={revealed ? undefined : 'true'} tabIndex={revealed ? 0 : -1}
+        onClick={() => { closeSwipe(); setMode('remove'); }} data-testid="v3-project-swipe-remove" style={{ width: SWIPE_REVEAL }}>
+        <Icon name="reject" /><span>{T.projectRemove}</span>
+      </button>
+      <button type="button" className="v3-project-open" title={say('projectOpenHint', { name: project.name })}
+        style={offset ? { transform: `translateX(${offset}px)` } : undefined} data-dragging={dragging ? 'true' : undefined}
+        onPointerDown={onSwipeDown} onPointerMove={onSwipeMove} onPointerUp={onSwipeEnd} onPointerCancel={onSwipeEnd}
+        onClick={() => { if (swiped.current || offset < 0) { swiped.current = false; closeSwipe(); return; } onOpen(); }}>
         <span className="v3-project-cover">
           {project.coverUrl
             ? <img src={project.coverUrl} alt="" />
@@ -188,6 +243,7 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove }: {
           {open && <span className="v3-project-here"><Icon name="right" /> {T.projectOpenHere}</span>}
         </span>
       </button>
+      </div>
       <div className="v3-project-more">
         <button ref={menuButton} type="button" className="v3-icon-button" aria-haspopup="menu" aria-expanded={menu}
           aria-label={say('projectMenu', { name: project.name })} title={say('projectMenu', { name: project.name })}
