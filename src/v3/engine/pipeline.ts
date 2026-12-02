@@ -60,6 +60,11 @@ export interface PipelinePhoto {
   role: PhotoRole;
   /** The bounded preview, or null when there is none yet (the photo is skipped until it is added again). */
   picture(): Promise<PipelinePicture | null>;
+  /**
+   * True when the pick came back from an earlier session already prepared (its Auto result and recipe kept): nothing is
+   * developed or edited ahead for it; Edit develops it once, when it is opened. Absent means false.
+   */
+  prepared?(): boolean;
 }
 
 export interface Label { label: string; score: number }
@@ -401,8 +406,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     switch (stage) {
       case 'subject': case 'labels': return true;
       case 'species': case 'mask': return role === 'pick' || role === 'likely' || role === 'best';
-      case 'develop': return (role === 'pick' || role === 'likely') && entry.photo.isRaw && !!runners.develop;
-      case 'edit': return role === 'pick' && !!runners.edit;
+      case 'develop': return (role === 'pick' || role === 'likely') && entry.photo.isRaw && !!runners.develop && !entry.photo.prepared?.();
+      case 'edit': return role === 'pick' && !!runners.edit && !entry.photo.prepared?.();
     }
   };
 
