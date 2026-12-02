@@ -66,6 +66,41 @@ export interface ProbeRequest { job: number; probe: true }
 export type HelperRequest = ToneRequest | TileRequest | ProbeRequest;
 export type ToneReply = { job: number; buffer: ArrayBuffer } | { job: number; error: string };
 
+/** The page hands a tone helper it started one end of a channel; the edit worker uses the other end (`portHelper`). */
+export interface HelperPort { port: MessagePort }
+
+/**
+ * A tone helper the page started, reached through a port (the app shells, where a worker cannot start workers of its
+ * own: desktopShell.ts `canNestWorkers`). Letting it go hands the port back (`giveBack`) for the next helper the pool
+ * makes: the helper keeps nothing between jobs, and a late reply's job is not one the pool still waits for.
+ */
+export function portHelper(port: MessagePort, giveBack: (port: MessagePort) => void): ToneHelper {
+  let messages: ((event: MessageEvent<ToneReply>) => void)[] = [];
+  let errors: ((event: Event) => void)[] = [];
+  let gone = false;
+  port.onmessage = (event: MessageEvent<ToneReply>) => { for (const listener of messages) listener(event); };
+  port.onmessageerror = (event: Event) => { for (const listener of errors) listener(event); };
+  return {
+    postMessage(message, transfer) {
+      if (gone) throw new Error('This helper was let go.');
+      port.postMessage(message, transfer);
+    },
+    addEventListener(type: 'message' | 'error' | 'messageerror', listener: (event: never) => void) {
+      if (type === 'message') messages.push(listener as (event: MessageEvent<ToneReply>) => void);
+      else errors.push(listener as (event: Event) => void);
+    },
+    terminate() {
+      if (gone) return;
+      gone = true;
+      messages = [];
+      errors = [];
+      port.onmessage = null;
+      port.onmessageerror = null;
+      giveBack(port);
+    },
+  } as ToneHelper;
+}
+
 export class TonePool {
   private helpers: (ToneHelper | null)[] | null = null;
   private waiting = new Map<number, { at: number; resolve: (buffer: ArrayBuffer | null) => void }>();

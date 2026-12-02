@@ -22,7 +22,8 @@ function Svg({ children, size }: { children: ReactNode; size?: number }) {
 export type ShellIconName =
   | 'add' | 'choose' | 'edit' | 'share' | 'jobs' | 'settings' | 'help' | 'back' | 'close' | 'more' | 'grip'
   | 'dockLeft' | 'dockRight' | 'float' | 'collapse' | 'undo' | 'redo' | 'tick' | 'warning' | 'saved' | 'up' | 'down'
-  | 'account' | 'appearance' | 'folder' | 'keyboard' | 'devices' | 'plug' | 'autoCorrect' | 'search' | 'reset' | 'next';
+  | 'account' | 'appearance' | 'folder' | 'keyboard' | 'devices' | 'plug' | 'autoCorrect' | 'search' | 'reset' | 'next'
+  | 'language' | 'about' | 'signIn' | 'signOut';
 
 export function ShellIcon({ name, size }: { name: ShellIconName; size?: number }) {
   switch (name) {
@@ -58,6 +59,10 @@ export function ShellIcon({ name, size }: { name: ShellIconName; size?: number }
     case 'autoCorrect': return <Svg size={size}><path d="M3 17 7 5l4 12M4.5 13h5" /><path d="m13 15 3 3 6-7" /></Svg>;
     case 'search': return <Svg size={size}><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></Svg>;
     case 'reset': return <Svg size={size}><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v5h5" /></Svg>;
+    case 'language': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></Svg>;
+    case 'about': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5h.01" /></Svg>;
+    case 'signIn': return <Svg size={size}><path d="M14 4h5v16h-5M4 12h11M11 8l4 4-4 4" /></Svg>;
+    case 'signOut': return <Svg size={size}><path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4" /></Svg>;
     case 'next': return <Svg size={size}><path d="m9 5 7 7-7 7" /></Svg>;
     default: return null;
   }

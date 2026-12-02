@@ -1,7 +1,7 @@
 /** Round 2 (owner feedback, 30 Nov): the photo menu stays in the window, Carry on names the shoot. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { menuPosition } from './ChooseMenu';
+import { menuPosition, starsFor } from './ChooseMenu';
 import { carryOnName } from './projects';
 
 test('the photo menu opens at the pointer and is kept inside the window', () => {
@@ -25,4 +25,11 @@ test('the Edit button counts picks in plain English: "Edit 1 pick", "Edit 3 pick
   // The browser specs press /^Edit N picks?\b/: both forms still match.
   assert.match(editPicksLabel(1), /^Edit 1 picks?\b/);
   assert.match(editPicksLabel(3), /^Edit 3 picks?\b/);
+});
+
+test('Choose menu stars: a press gives that many; the photo\'s own top star again removes them', () => {
+  assert.equal(starsFor(3, 0), 3);
+  assert.equal(starsFor(5, 3), 5);
+  assert.equal(starsFor(1, 4), 1);
+  assert.equal(starsFor(3, 3), 0);
 });

@@ -5,6 +5,7 @@
  * these variables. Pence figures are estimates (spendGuard.ts), not Google's prices.
  */
 import type { AppOptions } from './app.ts';
+import { FirestoreProcessingMeter, FirestoreRunReservations } from './runLedger.ts';
 import { GcsCloudRunner, GcsComplianceStorage, GcsSafeCopyStorage, CloudRunJobTrigger, metadataAccessToken, openGcsBucket, type GcsBucketLike, type GcsListingBucketLike } from './gcsAdapters.ts';
 import { ComplianceDocuments } from './complianceDocs.ts';
 import { FirestoreCloudLedger } from './cloudLedgerFirestore.ts';
@@ -49,7 +50,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'runs' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -83,6 +84,15 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
     try { rules = env.KCP_CREDIT_RULES ? JSON.parse(env.KCP_CREDIT_RULES) : undefined; } catch { console.warn('KCP_CREDIT_RULES is not JSON: the default credit rules are used'); }
     out.credits = { months: new FirestoreCreditMonths(db), rules };
     out.enabled.push('credits');
+    // Cloud-run tickets for the processing service: only with the secret the service signs its usage reports with.
+    if (env.KCP_RUN_USAGE_SECRET) {
+      const price = Number(env.KCP_PROCESSING_POUNDS_PER_SECOND);
+      out.runs = {
+        reservations: new FirestoreRunReservations(db), meter: new FirestoreProcessingMeter(db), usageSecret: env.KCP_RUN_USAGE_SECRET,
+        ...(Number.isFinite(price) && price > 0 && price < 1 ? { poundsPerInstanceSecond: price } : {}),
+      };
+      out.enabled.push('runs');
+    }
   }
 
   // App email. Only when Terraform sets KCP_MAIL_ENABLED (smtp_mail_enabled); the `email` admin switch must also be on
