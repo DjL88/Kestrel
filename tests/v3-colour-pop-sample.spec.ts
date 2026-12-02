@@ -20,7 +20,7 @@ test('Colour Pop samples the photo with keyboard and pointer, widens the range, 
   await page.getByRole('button', { name: /^Edit 1 pick\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
 
-  const chroma = (x: number) => page.getByTestId('v3-edit-image').evaluate(async (element: HTMLImageElement, fx) => {
+  const chromaOnce = (x: number) => page.getByTestId('v3-edit-image').evaluate(async (element: HTMLImageElement, fx) => {
     await element.decode();
     const canvas = document.createElement('canvas');
     canvas.width = 1; canvas.height = 1;
@@ -29,6 +29,16 @@ test('Colour Pop samples the photo with keyboard and pointer, widens the range, 
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
     return Math.max(r, g, b) - Math.min(r, g, b);
   }, x);
+  const chroma = async (x: number) => {
+    // The exact render revokes its previous blob URL; the sampler may catch that image swap.
+    for (let attempt = 0; ; attempt++) {
+      try { return await chromaOnce(x); }
+      catch (error) {
+        if (attempt === 11 || !String(error).includes('EncodingError') || !String(error).includes('cannot be decoded')) throw error;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+    }
+  };
   expect(await chroma(0.85)).toBeGreaterThan(80);
   await page.getByRole('tab', { name: /^Masks/ }).click();
   await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
