@@ -14,10 +14,12 @@
  * - **Write access only when asked.** Dropbox and OneDrive need a separate sign-in with write scopes, asked for only when
  *   the person picks that drive as a Copy to destination (`connectCopyWrites`). Reading for Add stays read-only. Google
  *   Drive's drive.file already lets InFlight create files (and see only those); a NAS uses its own login.
+ * - **Nothing large through the bridge.** In the desktop app, pass the file as `{ path, size }`: the app reads and uploads
+ *   it itself (src-tauri/src/drive_upload.rs, same rules, same result) and only progress comes back to the page.
  */
 import { normalisePath, oneDriveItemUrl, PHOTO_SOURCES } from '../core/cloudPhotoSource';
 import {
-  copyPathParts, DropboxContentHash, UPLOAD_CHUNK, type CopyDestination, type CopyResult, type CopySource,
+  copyPathParts, DropboxContentHash, isCopyFile, UPLOAD_CHUNK, type CopyDestination, type CopyFile, type CopyResult, type CopySource,
 } from '../core/copyDestination';
 import { isConfigured } from '../core/cloudDrive';
 import { Sha256Stream } from '../core/sha256';
@@ -62,7 +64,14 @@ export interface WriteOptions {
   onProgress?: (sent: number, total: number) => void;
   signal?: AbortSignal;
 }
-export interface WriterDeps { fetch?: FetchLike; token?: (kind: 'dropbox' | 'onedrive' | 'googledrive') => Promise<string> }
+type InvokeLike = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+type ListenLike = <T>(event: string, handler: (event: { payload: T }) => void) => Promise<() => void>;
+export interface WriterDeps {
+  fetch?: FetchLike;
+  token?: (kind: 'dropbox' | 'onedrive' | 'googledrive') => Promise<string>;
+  /** The desktop app's own upload (tests pass stand-ins). */
+  native?: { desktop: boolean; invoke: InvokeLike; listen: ListenLike };
+}
 
 /** How a copy ends early (a refusal), carried out of the upload loop. */
 class Stop extends Error { constructor(readonly result: Exclude<CopyResult, { verified: true }>) { super('stop'); } }
@@ -85,12 +94,13 @@ async function defaultToken(kind: 'dropbox' | 'onedrive' | 'googledrive'): Promi
  * Copy `source` to `relativePath` (already expanded by copyTemplate.ts) under the destination. Never overwrites; counts
  * only when verified. Returns how it ended, never throws for an expected refusal.
  */
-export async function writeNew(dest: CopyDestination, relativePath: string, source: CopySource | Blob, options: WriteOptions, deps: WriterDeps = {}): Promise<CopyResult> {
+export async function writeNew(dest: CopyDestination, relativePath: string, source: CopySource | Blob | CopyFile, options: WriteOptions, deps: WriterDeps = {}): Promise<CopyResult> {
   const parts = copyPathParts(dest.kind, relativePath);
   const shown = normalisePath(`${dest.root}/${relativePath}`);
   if (!parts) return { refused: 'failed', path: shown, reason: 'The name is not usable there.' };
-  const fetchImpl = deps.fetch ?? plainFetch;
   const token = deps.token ?? defaultToken;
+  if (isCopyFile(source)) return fromThisDevice(dest, parts, shown, source, options, token, deps.native);
+  const fetchImpl = deps.fetch ?? plainFetch;
   const src = asSource(source);
   try {
     if (dest.kind === 'dropbox') return await toDropbox(dest, parts, src, options, fetchImpl, token);
@@ -103,6 +113,41 @@ export async function writeNew(dest: CopyDestination, relativePath: string, sour
     if (error instanceof SourceError) return { refused: error.reason === 'signIn' ? 'signIn' : error.reason === 'offline' ? 'offline' : 'failed', path: shown };
     if (options.signal?.aborted) return { refused: 'stopped', path: shown };
     return { refused: 'offline', path: shown };
+  }
+}
+
+/**
+ * A file on this device, uploaded by the desktop app itself so its bytes never cross into the page. Same rules and same
+ * result as the web path; progress arrives as `drive-upload-progress` events, and Stop asks the app to stop between pieces.
+ */
+async function fromThisDevice(dest: CopyDestination, parts: { folders: string[]; name: string }, shown: string, file: CopyFile, options: WriteOptions,
+  token: NonNullable<WriterDeps['token']>, native?: WriterDeps['native']): Promise<CopyResult> {
+  if (dest.kind !== 'dropbox' && dest.kind !== 'onedrive' && dest.kind !== 'googledrive') {
+    return { refused: 'failed', path: shown, reason: 'Only Google Drive, Dropbox and OneDrive take a file by its place on this device.' };
+  }
+  if (!(native?.desktop ?? isDesktopApp())) return { refused: 'failed', path: shown, reason: 'Only the desktop app reads a file by its place on this device.' };
+  if (options.signal?.aborted) return { refused: 'stopped', path: shown };
+  let accessToken: string;
+  try { accessToken = await token(dest.kind); } catch (error) {
+    return { refused: error instanceof SourceError && error.reason === 'offline' ? 'offline' : 'signIn', path: shown };
+  }
+  const invoke: InvokeLike = native?.invoke ?? (async (command, args) => (await import('@tauri-apps/api/core')).invoke(command, args));
+  const listen: ListenLike = native?.listen ?? (async (event, handler) => (await import('@tauri-apps/api/event')).listen(event, handler));
+  const jobId = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+  const unlisten = options.onProgress
+    ? await listen<{ jobId: string; sent: number; total: number }>('drive-upload-progress', ({ payload }) => { if (payload.jobId === jobId) options.onProgress?.(payload.sent, payload.total); }).catch(() => null)
+    : null;
+  const stop = () => { void invoke('drive_upload_stop', { jobId }).catch(() => undefined); };
+  options.signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await invoke<CopyResult>('drive_upload', {
+      request: { path: file.path, kind: dest.kind, root: dest.root, folders: parts.folders, name: parts.name, sha256: options.sha256.toLowerCase(), accessToken, jobId },
+    });
+  } catch (error) {
+    return { refused: 'failed', path: shown, reason: error instanceof Error ? error.message : String(error) };
+  } finally {
+    options.signal?.removeEventListener('abort', stop);
+    unlisten?.();
   }
 }
 
@@ -182,7 +227,8 @@ async function toOneDrive(dest: CopyDestination, parts: { folders: string[]; nam
   if (existing.ok) {
     const item = await existing.json() as { file?: { hashes?: { sha256Hash?: string; sha1Hash?: string } } };
     const hashes = item.file?.hashes;
-    return { refused: 'exists', path, existing: hashes?.sha256Hash ? { kind: 'sha256', value: hashes.sha256Hash.toLowerCase() } : hashes?.sha1Hash ? { kind: 'sha1', value: hashes.sha1Hash.toLowerCase() } : null };
+    if (hashes?.sha256Hash) return { refused: 'exists', path, existing: { kind: 'sha256', value: hashes.sha256Hash.toLowerCase() }, same: hashes.sha256Hash.toLowerCase() === options.sha256.toLowerCase() };
+    return { refused: 'exists', path, existing: hashes?.sha1Hash ? { kind: 'sha1', value: hashes.sha1Hash.toLowerCase() } : null };
   }
   if (existing.status !== 404) throw statusRefusal(existing, path) ?? refuse('failed', path);
   const created = await fetchImpl(oneDriveItemUrl(path, 'createUploadSession'), {
@@ -245,7 +291,8 @@ async function toGoogleDrive(dest: CopyDestination, parts: { folders: string[]; 
     parent = (await made.json() as { id: string }).id;
   }
   const existing = await find(parts.name, parent, false);
-  if (existing) return { refused: 'exists', path: shown, existing: existing.sha256Checksum ? { kind: 'sha256', value: existing.sha256Checksum.toLowerCase() } : null };
+  if (existing?.sha256Checksum) return { refused: 'exists', path: shown, existing: { kind: 'sha256', value: existing.sha256Checksum.toLowerCase() }, same: existing.sha256Checksum.toLowerCase() === options.sha256.toLowerCase() };
+  if (existing) return { refused: 'exists', path: shown, existing: null };
   const start = await fetchImpl(`https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size,sha256Checksum&supportsAllDrives=true`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Length': String(src.size) },
     body: JSON.stringify({ name: parts.name, parents: [parent] }),
