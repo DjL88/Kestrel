@@ -342,7 +342,7 @@ export function createV3Engine(): V3Engine {
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
           const doing = next.currentId ? byId.get(next.currentId)?.photo.edit.status : undefined;
-          const waitingFor: V3WaitingFor | null = next.currentId ? null : detailActive !== null ? 'detail' : exportsActive > 0 ? 'export' : null;
+          const waitingFor: V3WaitingFor | null = next.currentId ? null : detailLooked() ? 'detail' : exportsActive > 0 ? 'export' : null;
           const step: V3JobStep | null = waitingFor ? 'waiting' : doing === 'developing' ? 'developing' : doing === 'editing' ? 'editing' : null;
           next = { ...next, step, waitingFor };
         }
@@ -2084,8 +2084,10 @@ export function createV3Engine(): V3Engine {
     if (!gate.ok) return Math.max(50, gate.waitMs);
     if (editPaused) return 250;
     if (exportsActive > 0) return 100;
-    // A photo looked at closely: its full detail goes first, and the Jobs bar says editing your best waits for it.
-    if (detailActive !== null) return 250;
+    // A photo looked at closely: its full detail goes first, and the Jobs bar says editing your best waits for it. Not
+    // once it has failed: the person may stay zoomed in on the review picture (a failed detail is not tried again on
+    // every pan), and the batch used to wait behind it for ever (2 Dec: stopped at 8 of 20 after a timed-out stage).
+    if (detailLooked()) return 250;
     // The photo on screen goes first (#2064): the batch waits while its new picture is on its way, bounded by
     // FOCUS_YIELD_MAX_MS from when this photo first asked, so a render that never lands cannot stop the batch.
     const focus = focusId && focusId !== rec.id ? byId.get(focusId)?.photo.edit ?? null : null;
@@ -2878,6 +2880,8 @@ export function createV3Engine(): V3Engine {
     }
     throw new Error('msgDetailFailed');
   };
+  /** Someone is looking closely at a photo whose full detail has not failed: the batch waits for it (startWait). */
+  const detailLooked = () => detailActive !== null && !(detail?.id === detailActive && detail.state === 'failed');
   /** The photo being looked at closely (DetailTiles on screen, or Share drawing from the full develop). */
   let detailActive: string | null = null;
   let detailSeq = 0;
