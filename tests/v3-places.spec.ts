@@ -394,9 +394,14 @@ test('Controls: a dial turns the slider in use (one Undo step per turn) and its 
     .flat().map((type) => cdp.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n, nativeVirtualKeyCode: 111 + n })));
   const value = async () => Number(await slider.inputValue());
   const turn = 3 * Number(await slider.getAttribute('step'));
+  const render = page.getByTestId('v3-render-state');
+  const beforeTurn = await render.getAttribute('data-seq');
   await turnDial(20, 3);
   await expect.poll(value).toBeCloseTo(auto + turn, 2);
-  await page.waitForTimeout(800); // the engine joins changes to one control within 0.7 s into one step
+  // The slider moves immediately as a draft. Separate the reset from the committed turn, not its first draft input.
+  await expect(render).not.toHaveAttribute('data-seq', beforeTurn!);
+  await expect(render).toHaveAttribute('data-render', 'exact');
+  await page.waitForTimeout(800); // the engine joins committed changes to one control within 0.7 s
   await padKey(21);
   await expect.poll(value).toBeCloseTo(auto, 2);
   // One Undo step per turn: Undo takes back the press, then the whole turn.
