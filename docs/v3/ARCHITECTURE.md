@@ -1,4 +1,6 @@
-# InFlight V3: architecture and build contract
+# InFlight V3: original architecture and build contract
+
+> **Historical (29 November 2026).** The original serial, model-free design below is not the current release baseline. Start with the [current V3 architecture notes and release checklist](RELEASE-CHECKLIST.md), then verify the source and live coordination board before changing the pipeline.
 
 Status: in build on branch `claude/inflight-v3` (29 Nov 2026). V2 is untouched. V3 is served at `/V2Proto/v3.html`
 (and `/V2Proto/v3`) from the same private, owner-only V2Proto build, so it needs no new hosting, auth or service.

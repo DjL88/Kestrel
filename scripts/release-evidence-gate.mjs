@@ -19,6 +19,7 @@ export const REQUIRED_GATES = Object.freeze([
   'windowsInstaller', 'macosInstaller', 'originalShaBeforeAfter',
   'nasRelinkReopen', 'rawProvenance', 'cullDiversity', 'editUndoReopen',
   'exportPixelParity', 'privacyConsent', 'billingEntitlements', 'offlineNoUpload',
+  'nativeScaleRecovery', 'nativeRawFidelity', 'accessibilityUat', 'modelRedistribution',
 ]);
 const SHA40 = /^[a-f0-9]{40}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
