@@ -72,10 +72,15 @@ export function installOverlayBack(): void {
     if (ignorePop) { ignorePop = false; return; }
     // Back used one of ours.
     held = Math.max(0, held - 1);
+    // A dialog that opened since the last frame counts before Back is decided, so Back closes it rather than the place.
+    overlays.sync(visibleDialogs());
     const dialog = overlays.back();
     if (dialog) askToClose(dialog);
     else placeBack?.();
-    // Whatever happened (closed, refused, moved to another place, or stayed), the entries are put right again.
+    // Whatever happened (closed, refused, moved to another place, or stayed), the entries are put right at once: a Back
+    // pressed again before the next frame must still find one (CI caught a second Back leaving the app in that gap).
+    sync();
+    // And again once the page has drawn what Back changed (a sheet gone, the picks grid open, another place).
     later();
   });
   sync();

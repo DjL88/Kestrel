@@ -109,6 +109,15 @@ test.describe('V3 in the phone and tablet app shells', () => {
     await expect(page.getByTestId('v3-picks-grid')).toHaveCount(0);
     expect(await place(page)).toBe('edit');
 
+    // A quick double Back: the second press comes before the page has drawn the first. It must still find an entry
+    // (CI caught it leaving the app when the entries were only put back on the next frame).
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      addEventListener('popstate', () => setTimeout(() => { history.back(); resolve(); }, 0), { once: true });
+      history.back();
+    }));
+    await expect.poll(() => page.evaluate(() => document.querySelector('.v3-shell')?.getAttribute('data-place') ?? 'left the app')).toBe('edit');
+    await expect(page.getByTestId('v3-picks-grid')).toHaveCount(0);
+
     // In Choose, Back goes back a place, to Add.
     await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Choose/ }).click();
     await expect.poll(() => place(page)).toBe('choose');
