@@ -14,7 +14,7 @@ import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetailRgb16, applyPhotoEditLinear, detailParams, hasDetail, isNeutralTone, type PhotoEdit } from './photoEdits';
 import { cropRectangle, DEFAULT_FRAMING, lensCentre, rotationCoverage, type PhotoFraming } from './photoFraming';
 import { THUMB, type Thumb } from './orientMatch';
-import { maskIsActive, validColourPop, validMasks, type Mask } from './maskTypes';
+import { maskIsActive, validMasks, type Mask } from './maskTypes';
 import { effectiveAlpha, lumaFromRgb16 } from './masks';
 import { blendSrgb16 } from './linearRgb16';
 import { hasDenoiseZones, validDenoiseZones } from './denoiseZones';
@@ -371,7 +371,7 @@ function applyDetailMaskRgb16(image: Rgb16Image, mask: Mask, masks: readonly Mas
   const rows = Math.max(margin, Math.floor(bandPixels / width), 1);
   const stride = width * 3;
   let kept: Uint16Array | null = null;
-  const pop = validColourPop(mask.colourPop) ? colourPopCentre(mask.colourPop) : undefined;
+  const pop = colourPopCentre(mask);
   for (let from = 0; from < height; from += rows) {
     const to = Math.min(height, from + rows);
     const first = Math.max(0, from - margin);
@@ -395,7 +395,7 @@ function applyDetailMaskRgb16(image: Rgb16Image, mask: Mask, masks: readonly Mas
       if (a <= 0) continue;
       const original = (from * width + p) * 3;
       const adjusted = ((from - first) * width + p) * 3;
-      if (pop !== undefined) colourPopAt(source, adjusted, 65535, pop);
+      if (pop !== undefined) colourPopAt(source, adjusted, 65535, pop, mask.colourPopWidth);
       for (let c = 0; c < 3; c++) {
         data[original + c] = blendSrgb16(data[original + c], source[adjusted + c], a);
       }
@@ -443,7 +443,7 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
       applyDetailMaskRgb16(image, mask, masks, local, detailBandPixels);
       continue;
     }
-    const pop = validColourPop(mask.colourPop) ? colourPopCentre(mask.colourPop) : undefined;
+    const pop = colourPopCentre(mask);
     const tone = !isNeutralTone(local);
     if (pop === undefined && !tone) continue;
     for (let from = 0; from < height; from += rows) {
@@ -462,10 +462,10 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
           if (strength <= 0) continue;
           const src = (from * width + p) * 3;
           if (strength >= 1) {
-            colourPopAt(data, src, 65535, pop);
+            colourPopAt(data, src, 65535, pop, mask.colourPopWidth);
           } else {
             const r = data[src], g = data[src + 1], b = data[src + 2];
-            colourPopAt(data, src, 65535, pop);
+            colourPopAt(data, src, 65535, pop, mask.colourPopWidth);
             data[src] = blendSrgb16(r, data[src], strength);
             data[src + 1] = blendSrgb16(g, data[src + 1], strength);
             data[src + 2] = blendSrgb16(b, data[src + 2], strength);
@@ -486,7 +486,7 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
         const strength = alpha[p];
         if (strength <= 0) continue;
         const src = (from * width + p) * 3, dst = p * 4;
-        if (pop !== undefined) colourPopAt(rgba, dst, 1, pop);
+        if (pop !== undefined) colourPopAt(rgba, dst, 1, pop, mask.colourPopWidth);
         // Linear-light mix, same convention as the 8-bit preview's blendEncoded8. The adjusted value is display-encoded.
         data[src] = blendSrgb16(data[src], Math.round(rgba[dst] * 65535), strength);
         data[src + 1] = blendSrgb16(data[src + 1], Math.round(rgba[dst + 1] * 65535), strength);

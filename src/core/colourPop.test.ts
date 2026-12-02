@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sampleColourPop } from './colourPop';
 import { createMask, maskIsActive, validMasks, type Mask } from './maskTypes';
 import { applyMasks, fullContext } from './masks';
 import { editRgb16, master16Blocker } from './master16';
@@ -58,4 +59,33 @@ test('a second black-and-white mask can take colour out of a distracting red are
   assert.deepEqual(rgbAt(screen, 1, 4), source.slice(3, 6), 'red subject is unchanged');
   assert.ok(grey(rgbAt(screen, 2, 4)));
   assert.ok(grey(rgbAt(screen, 4, 4)));
+});
+
+test('eyedropper measures hue in picture coordinates, rejects neutral samples, and wraps near red', () => {
+  const picture = { width: 3, height: 1, data: Uint8ClampedArray.of(220,32,34,255, 128,129,130,255, 15,90,220,255) };
+  assert.equal(sampleColourPop(picture, 0, 0), 359);
+  assert.equal(sampleColourPop(picture, 0.5, 0.5), null);
+  assert.equal(sampleColourPop(picture, 1, 1), 218);
+  assert.equal(sampleColourPop(picture, Number.NaN, 0), null);
+});
+
+test('sampled hue and range are shared by both renderers and validated on reload', () => {
+  const brush: Mask = { ...createMask('brush', 'all'), invert: true, colourPop: 'sampled', colourPopSample: 359, colourPopWidth: 5 };
+  const photograph = [215, 65, 38, 24, 140, 220];
+  const render = (mask: Mask) => {
+    const screen = Uint8ClampedArray.from([...photograph.slice(0, 3), 255, ...photograph.slice(3), 255]);
+    const master = Uint16Array.from(photograph.map(x => x * 257));
+    applyMasks(screen, 2, 1, [mask], fullContext(2, 1));
+    editRgb16({ width: 2, height: 1, data: master }, { ...DEFAULT_EDIT, masks: [mask] });
+    for (let p = 0; p < 2; p++) for (let c = 0; c < 3; c++) assert.ok(Math.abs(master[p * 3 + c] / 257 - screen[p * 4 + c]) <= 1);
+    return screen;
+  };
+  assert.ok(render(brush)[0] < photograph[0]);
+  const broad = { ...brush, colourPopWidth: 35 };
+  assert.equal(render(broad)[0], photograph[0]);
+  assert.deepEqual(rgbAt(render(broad), 1, 4), rgbAt(render(brush), 1, 4), 'blue remains neutral outside the range');
+  assert.ok(validMasks(JSON.parse(JSON.stringify([broad]))));
+  assert.equal(validMasks([{ ...brush, colourPopSample: 360 }]), false);
+  assert.equal(validMasks([{ ...brush, colourPopSample: undefined }]), false);
+  assert.equal(validMasks([{ ...brush, colourPopWidth: 999 }]), false);
 });

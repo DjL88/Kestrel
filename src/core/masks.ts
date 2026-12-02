@@ -1,6 +1,6 @@
 import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetail, applyPhotoEdit, blendEncoded8, decodeEncoded, encodeLinear, type PhotoEdit } from './photoEdits';
-import { hasActiveMasks, maskIsActive, maskParts, validColourPop, type Mask } from './maskTypes';
+import { hasActiveMasks, maskIsActive, maskParts, type Mask } from './maskTypes';
 import { applyNoiseReduction, hasNoiseReduction } from './noiseReduction';
 import { denoiseEyes, denoiseMembers, isDenoisePair, regionNoise } from './denoiseRegions';
 
@@ -338,12 +338,12 @@ export function applyMasks(pixels: Uint8ClampedArray, width: number, height: num
     const adjusted = hasNoiseReduction(local) ? applyNoiseReduction(pixels, width, height, local) : new Uint8ClampedArray(pixels);
     applyPhotoEdit(adjusted, local);
     applyDetail(adjusted, width, height, local, context.imageEdge ?? Math.max(width, height));
-    const pop = validColourPop(mask.colourPop) ? colourPopCentre(mask.colourPop) : undefined;
+    const pop = colourPopCentre(mask);
     for (let i = 0; i < alpha.length; i += 1) {
       const a = alpha[i];
       if (a <= 0) continue;
       const j = i * 4;
-      if (pop !== undefined) colourPopAt(adjusted, j, 255, pop);
+      if (pop !== undefined) colourPopAt(adjusted, j, 255, pop, mask.colourPopWidth);
       // Linear-light mix, same convention as the 16-bit master (no dark fringe at feathered edges).
       pixels[j] = blendEncoded8(pixels[j], adjusted[j], a);
       pixels[j + 1] = blendEncoded8(pixels[j + 1], adjusted[j + 1], a);

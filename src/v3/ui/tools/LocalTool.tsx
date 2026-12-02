@@ -11,8 +11,9 @@
  * Alt-click, a long press or "Take away" removes a part. The subject outline pack answers when it is usable here, else
  * the built-in similar-colour selection.
  */
+import { gradeHueFamily } from '../../../core/colourGrade';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { COLOUR_POP_CHOICES, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
+import { COLOUR_POP_CHOICES, COLOUR_POP_WIDTH, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
 import { DEFAULT_FRAMING } from '../../../core/photoFraming';
 import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/similarArea';
 import {
@@ -30,6 +31,7 @@ import { samplePicture } from '../live/sample';
 import { useV3Settings, OVERLAY_STYLES, type OverlayStyle } from '../settings';
 import { useSay } from '../shellContext';
 import { T, known, say, signedValue, percent, type TextKey } from '../text';
+import { ColourPopPicker } from './ColourPopPicker';
 import { NumberField } from './CropTool';
 import { useMaskPen, type PenResult, type PlaceMode } from './BrushLayer';
 import { MaskHandles } from './MaskHandles';
@@ -54,7 +56,7 @@ const LAYER_SLIDERS: Record<V3LayerKey, TextKey> = {
 const LAYER_GROUP_WORDS: Record<(typeof V3_LAYER_GROUPS)[number]['id'], TextKey> = { light: 'adjGroupLight', colour: 'adjGroupColour', detail: 'adjGroupDetail' };
 const POP_WORDS: Record<ColourPop, TextKey> = {
   red: 'mixerRed', orange: 'mixerOrange', yellow: 'mixerYellow', green: 'mixerGreen', aqua: 'mixerAqua',
-  blue: 'mixerBlue', purple: 'mixerPurple', magenta: 'mixerMagenta', monochrome: 'maskPopMono',
+  blue: 'mixerBlue', purple: 'mixerPurple', magenta: 'mixerMagenta', monochrome: 'maskPopMono', sampled: 'maskPopSampled',
 };
 const WHOLE_PREFIX = 'v3-whole-';
 const kindWord = (mask: Mask): TextKey => mask.kind === 'brush' && mask.id.startsWith(WHOLE_PREFIX)
@@ -92,6 +94,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const selectedId = selectedState?.photo === id ? selectedState.mask : null;
   const select = (next: string | null) => { lastSelected = next ? { photo: id, mask: next } : null; setSelectedState(lastSelected); };
   const selected = layers.find((m) => m.id === selectedId) ?? null;
+  const [pickOwner, setPickOwner] = useState<string | null>(null);
+  const sampleButton = useRef<HTMLButtonElement>(null);
+  const sampleKey = selected ? `${id}|${selected.id}` : null;
+  const sampling = pickOwner !== null && pickOwner === sampleKey;
+  const closeSampler = () => { setPickOwner(null); sampleButton.current?.focus(); };
   const [mode, setMode] = useState<PlaceMode | null>(null);
   const [erase, setErase] = useState(false);
   const [brushSize, setBrushSize] = useState(6);
@@ -118,7 +125,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const subject = photo.edit.auto?.subject ?? null;
   const subjectFor = subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null;
 
-  useEffect(() => { setConfirmRemove(false); }, [selectedId]);
+  useEffect(() => { setConfirmRemove(false); setPickOwner(null); }, [selectedId, id]);
   // Whether taps go to the subject outline pack (asked once per photo; never downloads).
   useEffect(() => {
     let live = true;
@@ -137,6 +144,9 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   useEffect(() => { if (mode !== 'tap') tapping.current = null; }, [mode]);
   // The picture on screen, small, for brightness ranges and for Tap an area.
   const url = photo.edit.afterUrl ?? photo.thumbUrl;
+  // Use the before picture while resampling so a previous Colour Pop can never erase the next colour to pick.
+  // The picker displays this exact source, so the target and sampled pixel always agree.
+  const sampleUrl = photo.edit.beforeUrl ?? url;
   // The outline pack reads the unedited review preview: it does not change with each edit, so the one reading (the
   // encoder, the slow step) serves every tap on this photo; the geometry is the same as the picture on screen.
   const samUrl = photo.edit.beforeUrl ?? url;
@@ -231,7 +241,10 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     const built = similarLayer(maskId, selectionToGrid(selection), fk, drawnBy);
     if (!built.ok) { tell('info', refusalWord(built.reason)); return; }
     if (building) {
-      const next = updateLayer(masks, maskId, (m) => ({ ...built.mask, id: m.id, edit: m.edit, invert: m.invert, hidden: m.hidden, feather: m.feather } as Mask));
+      const next = updateLayer(masks, maskId, (m) => ({
+        ...built.mask, id: m.id, edit: m.edit, invert: m.invert, hidden: m.hidden, feather: m.feather,
+        colourPop: m.colourPop, colourPopSample: m.colourPopSample, colourPopWidth: m.colourPopWidth,
+      } as Mask));
       tapping.current = { maskId, taps };
       commit(next, say('histMaskChanged', { n: numberOf(maskId), what: remove ? T.maskTapRemove : T.maskTapAdd }));
       return;
@@ -269,7 +282,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const onTapRef = useRef(onTap);
   onTapRef.current = onTap;
   useEffect(() => {
-    if (mode !== 'tap') return undefined;
+    if (mode !== 'tap' || sampling) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || keyContext(event.target).inField || document.querySelector('dialog[open]')) return;
       if (event.key === 'Enter') {
@@ -287,8 +300,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [mode, tapRemove]);
-  const stroke = useMaskPen(setPen, ready ? mode : null, brushSize, erase, onPen);
+  }, [mode, tapRemove, sampling]);
+  const stroke = useMaskPen(setPen, ready && !sampling ? mode : null, brushSize, erase, onPen);
   // With no area selected, the mask view shows the subject found automatically (what Subject would add).
   const previewKey = subjectFor ? `${subjectFor.confidence}|${subjectFor.grid.w}x${subjectFor.grid.h}|${subjectFor.grid.data.length}|${fk}` : '';
   const preview = useMemo(() => {
@@ -307,7 +320,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   return (
     <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
       {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{photo.edit.status === "queued" ? T.statusQueued : say("summaryWorking", { done: 0, total: 1 })}</p>}
-      <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
+      <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show && !sampling} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
         stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null}
         taps={mode === 'tap' ? (tapping.current?.taps ?? []) : []} tapPoint={mode === 'tap' ? tapPoint : null}
         tapPointLabel={say('maskTapPoint', { x: Math.round(tapPoint.x * 100), y: Math.round(tapPoint.y * 100) })} />
@@ -453,16 +466,43 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             <select value={selected.colourPop ?? ''} data-testid="v3-mask-colour-pop"
               onChange={(event) => {
                 const value = event.currentTarget.value;
+                if (value === 'sampled') return;
                 const colourPop = validColourPop(value) ? value : undefined;
                 if (colourPop) setShow(false);
-                change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPop })),
+                change(updateLayer(masks, selected.id, (mask) => ({
+                  ...mask, colourPop, colourPopSample: undefined,
+                  colourPopWidth: !colourPop || colourPop === 'monochrome' ? undefined : mask.colourPopWidth,
+                })),
                   `${T.maskPop}: ${colourPop ? T[POP_WORDS[colourPop]] : T.maskPopOff}`, false);
               }}>
               <option value="">{T.maskPopOff}</option>
+              {selected.colourPop === 'sampled' && <option value="sampled">{say('maskPopSampled', {
+                colour: T[POP_WORDS[gradeHueFamily(selected.colourPopSample ?? 0)]],
+              })}</option>}
               {COLOUR_POP_CHOICES.map((choice) => <option key={choice} value={choice}>{T[POP_WORDS[choice]]}</option>)}
             </select>
             <span className="v3-muted v3-tool-hint">{T.maskPopHint}</span>
           </label>
+          <div className="v3-tool-row">
+            <button type="button" ref={sampleButton} className="v3-button v3-small" disabled={!sampleUrl}
+              aria-expanded={sampling} data-testid="v3-pop-pick"
+              onClick={() => sampling ? closeSampler() : setPickOwner(sampleKey)}>{T.maskPopPick}</button>
+          </div>
+          {sampling && sampleUrl && <ColourPopPicker url={sampleUrl} onCancel={closeSampler} onPick={(hue) => {
+            setShow(false);
+            closeSampler();
+            change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPop: 'sampled', colourPopSample: hue })),
+              say('maskPopSampled', { colour: T[POP_WORDS[gradeHueFamily(hue)]] }), false);
+          }} />}
+          {selected.colourPop && selected.colourPop !== 'monochrome' && (
+            <CommitSlider label={T.maskPopWidth} min={COLOUR_POP_WIDTH.min} max={COLOUR_POP_WIDTH.max} step={1}
+              value={selected.colourPopWidth ?? COLOUR_POP_WIDTH.normal} autoValue={COLOUR_POP_WIDTH.normal} format={(v) => `${v}°`}
+              testId="v3-pop-width" onCommit={(width) => {
+                setShow(false);
+                change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPopWidth: width })), T.maskPopWidth, false);
+              }} />
+          )}
+
 
           {/* V2's eight area sliders and V3's own (13), in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
           {V3_LAYER_GROUPS.map((group) => (
