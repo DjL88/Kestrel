@@ -479,29 +479,60 @@ function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered,
   const [held, setHeld] = useState<{ generation: string; map: Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }> }>(
     () => ({ generation, map: new Map() }),
   );
-  const tiles = useMemo(() => (held.generation === generation ? held.map : new Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>()), [held, generation]);
   const edge = TILE * step;
-  const rects = useMemo(() => tileRects(visible, pixels, edge), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The complete viewport needs exact tiles. A fixed tile limit leaves the outer part on the review picture
+  // indefinitely on large or high-density displays.
+  const rects = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY),
+    [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
+  const origins = useMemo(() => new Set(key.split(' ')), [key]);
+  const tiles = useMemo(() => new Map(held.generation === generation
+    ? [...held.map].filter(([origin]) => origins.has(origin)) : []), [held, generation, origins]);
+  const owned = useRef(new Set<ImageBitmap>());
+  const latest = useRef(held);
   useEffect(() => {
     let live = true;
-    const wanted = tilesToAsk(rects, { generation: held.generation, origins: held.map }, generation);
+    // Keep only overlapping tiles when the viewport moves. A long pan should not keep the whole photo in bitmaps.
+    const prior = latest.current;
+    const map = new Map(prior.generation === generation ? [...prior.map].filter(([origin]) => origins.has(origin)) : []);
+    if (prior.generation !== generation || map.size !== prior.map.size) {
+      latest.current = { generation, map };
+      setHeld(latest.current);
+    }
+    const wanted = tilesToAsk(rects, { generation, origins: map }, generation);
     if (!wanted.length) return undefined;
     const timer = window.setTimeout(() => {
       void engine.detailTiles(id, wanted, step).then((got) => {
-        if (!live || !got.length) return;
-        setHeld((now) => {
-          const next = new Map(now.generation === generation ? now.map : undefined);
-          for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
-          return { generation, map: next };
-        });
+        if (!live) {
+          for (const tile of got) tile.bitmap.close();
+          return;
+        }
+        if (!got.length) return;
+        for (const tile of got) owned.current.add(tile.bitmap);
+        const next = new Map(latest.current.map);
+        for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
+        latest.current = { generation, map: next };
+        setHeld(latest.current);
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
-  const visibleCount = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
-  const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
+  }, [engine, id, generation, key, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const retained = new Set([...tiles.values(), ...latest.current.map.values()].map((tile) => tile.bitmap));
+    for (const bitmap of owned.current) {
+      if (retained.has(bitmap)) continue;
+      bitmap.close();
+      owned.current.delete(bitmap);
+    }
+  }, [tiles]);
+  useEffect(() => {
+    const bitmaps = owned.current;
+    return () => {
+      for (const bitmap of bitmaps) bitmap.close();
+      bitmaps.clear();
+    };
+  }, []);
+  const covered = rects.length > 0 && tiles.size === rects.length;
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const tellCount = useRef(onCount);
