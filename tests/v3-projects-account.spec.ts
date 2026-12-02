@@ -54,8 +54,12 @@ test('signed out and offline: add, choose, edit, share and Projects all work; no
   await addDrawnPhotos(page, 1);
   await expect.poll(() => currentPlace(page)).toBe('choose');
   await expect(page.getByText('All 1 measured', { exact: true })).toHaveCount(1, { timeout: 60_000 });
+  // The shell must have taken control before simulating a network drop, and the Add transition must
+  // have finished updating the place before injecting files into an input that exists on every screen.
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)), { timeout: 30_000 }).toBe(true);
   await context.setOffline(true);
   await placeButton(page, 'Add').click();
+  await expect.poll(() => currentPlace(page)).toBe('add');
   await addDrawnPhotos(page, 2, 'offline');
   await expect.poll(() => currentPlace(page)).toBe('choose');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
