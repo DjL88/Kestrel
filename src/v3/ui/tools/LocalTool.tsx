@@ -91,6 +91,9 @@ const refusalWord = (reason: MaskRefusal) => known(`maskRefused${reason[0].toUpp
 /** The selected area, kept while moving between tabs (only for the photo it belongs to). */
 let lastSelected: { photo: string; mask: string } | null = null;
 
+const placementFor = (area: Mask | null | undefined): PlaceMode | null =>
+  area?.kind === 'radial' ? 'oval' : area?.kind === 'linear' ? 'gradient' : area?.kind === 'brush' ? 'brush' : null;
+
 export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
   const tell = useSay();
   const settings = useV3Settings();
@@ -98,7 +101,6 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const layers = userLayers(masks);
   const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
   const selectedId = selectedState?.photo === id ? selectedState.mask : null;
-  const select = (next: string | null) => { lastSelected = next ? { photo: id, mask: next } : null; setSelectedState(lastSelected); };
   const selected = layers.find((m) => m.id === selectedId) ?? null;
   const [pickOwner, setPickOwner] = useState<string | null>(null);
   const sampleButton = useRef<HTMLButtonElement>(null);
@@ -117,6 +119,18 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const [tapPoint, setTapPoint] = useState<{ x: number; y: number }>(TAP_POINT_START);
   /** The area being built by taps (its id and the taps so far), so a further tap adds to it. */
   const tapping = useRef<{ maskId: string; taps: AreaTap[] } | null>(null);
+  // Invalidate any pending outline result before an explicit switch of tools.
+  const tapTicket = useRef(0);
+  const stopTap = (next: PlaceMode | null) => {
+    tapTicket.current++;
+    tapping.current = null;
+    setMode(next);
+  };
+  const select = (next: string | null, keepTapping = false) => {
+    if (mode === 'tap' && !keepTapping) stopTap(placementFor(layers.find((area) => area.id === next)));
+    lastSelected = next ? { photo: id, mask: next } : null;
+    setSelectedState(lastSelected);
+  };
   const altDown = useRef(false);
   const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -170,10 +184,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     if (url) void samplePicture(url, SIMILAR_EDGE).then((rgba) => { if (live) setPicture(rgba); });
     return () => { live = false; };
   }, [url]);
+  useEffect(() => () => { tapTicket.current++; }, [id, fk]);
   // Placing follows the selected area: an oval or gradient is redrawn by a drag, a brush paints.
   useEffect(() => {
     if (mode === 'tap') return;
-    setMode(selected?.kind === 'radial' ? 'oval' : selected?.kind === 'linear' ? 'gradient' : selected?.kind === 'brush' ? 'brush' : null);
+    setMode(placementFor(selected));
   }, [selected?.id, selected?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   // O shows or hides the mask (not in a text field, no modifiers).
   useEffect(() => {
@@ -249,7 +264,9 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     if (!building && remove) { tell('info', T.maskTapFirstAdds); return; }
     const taps: AreaTap[] = [...(building?.taps ?? []), { x: point.x, y: point.y, add: !remove }];
     const maskId = building?.maskId ?? nextMaskId(masks);
+    const ticket = ++tapTicket.current;
     let selection = samUrl ? await packTapArea(samUrl, tapKey, taps) : null;
+    if (ticket !== tapTicket.current) return;
     const drawnBy = selection ? 'outline-pack' as const : 'built-in' as const;
     if (!selection) {
       if (!picture) return;
@@ -272,7 +289,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     const newId = added.masks[added.masks.length - 1].id;
     tapping.current = { maskId: newId, taps };
     commit(added.masks, say('histMaskAdded', { n: layers.length + 1, kind: T[KIND_WORDS[layerKind(added.masks[added.masks.length - 1])]] }));
-    select(newId);
+    select(newId, true);
   };
 
   const onPen = (result: PenResult) => {
@@ -296,6 +313,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   };
   // Tap an area from the keyboard: arrows move the tap point, Enter adds there, Shift+Enter takes away. Taken before
   // Edit's own arrow keys (photo to photo) only while Tap an area is on and the focus is not in a field.
+  const stopTapRef = useRef(() => stopTap(placementFor(selected)));
+  stopTapRef.current = () => stopTap(placementFor(selected));
   const tapPointRef = useRef(tapPoint);
   const onTapRef = useRef(onTap);
   onTapRef.current = onTap;
@@ -309,7 +328,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
         void onTapRef.current(tapPointRef.current, tapRemove !== event.shiftKey);
         return;
       }
-      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); setMode(null); return; }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); stopTapRef.current(); return; }
       const next = moveTapPoint(tapPointRef.current, event.key, event.shiftKey);
       if (!next) return;
       event.preventDefault(); event.stopImmediatePropagation();
@@ -357,7 +376,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
           <ul className="v3-mask-list" data-testid="v3-mask-list">
             {layers.map((mask) => (
               <li key={mask.id}>
-                <button type="button" className="v3-mask-row" aria-pressed={mask.id === selectedId} onClick={() => select(mask.id === selectedId ? null : mask.id)}
+                <button type="button" className="v3-mask-row" aria-pressed={mask.id === selectedId} onClick={() => select(mask.id === selectedId && mode !== 'tap' ? null : mask.id)}
                   data-testid="v3-mask-row" data-kind={layerKind(mask)} data-invert={mask.invert ? 'yes' : 'no'}>
                   <span className="v3-mask-name">{nameOf(mask)}</span>
                   {atmosphereKind(mask) && <span className="v3-muted"> · {T[ATMOSPHERE_WORDS[atmosphereKind(mask)!].name]}</span>}
@@ -377,7 +396,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             const refused = refusedOf(kind);
             return (
               <button key={kind} type="button" className="v3-chip" disabled={Boolean(refused)} aria-pressed={kind === 'tap' ? mode === 'tap' : undefined}
-                title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]} onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
+                title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]} onClick={() => kind === 'tap' && mode === 'tap' ? stopTap(placementFor(selected)) : add(kind)} data-testid={`v3-mask-add-${kind}`}>
                 {T[word]}
               </button>
             );
@@ -403,7 +422,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
         <div className="v3-studio-pills" role="group" aria-label={T.maskAddTap}>
           <button type="button" className="v3-chip" aria-pressed={!tapRemove} onClick={() => setTapRemove(false)} data-testid="v3-tap-add">{T.maskTapAdd}</button>
           <button type="button" className="v3-chip" aria-pressed={tapRemove} onClick={() => setTapRemove(true)} title={T.tipMaskTapRemove} data-testid="v3-tap-remove">{T.maskTapRemove}</button>
-          <button type="button" className="v3-chip" onClick={() => setMode(null)} data-testid="v3-tap-done">{T.maskTapDone}</button>
+          <button type="button" className="v3-chip" onClick={stopTapRef.current} data-testid="v3-tap-done">{T.maskTapDone}</button>
         </div>
       )}
 
