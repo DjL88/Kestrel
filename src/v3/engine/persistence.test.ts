@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PersistedPhoto } from './helpers';
-import { openPhotoStore, type PhotoSaveState } from './persistence';
+import { indexedDbBackend, openPhotoStore, type PhotoSaveState } from './persistence';
 
 const value = (rating: number): PersistedPhoto => ({ decision: null, rating, picked: false, recipe: null, strength: 1 });
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -90,5 +90,27 @@ test('retry can reopen IndexedDB when the first open failed', async () => {
     await retry;
     assert.equal(db.written.get('same')?.rating, 4);
     assert.deepEqual(states, ['saving', 'failed', 'saving', 'saved']);
+  } finally { db.restore(); }
+});
+
+
+test('strict location storage waits for transaction completion and can retry after abort', async () => {
+  const db = fakeIndexedDb();
+  try {
+    const backend = indexedDbBackend('locations-test', 'projects', true)!;
+    let completed = false;
+    const first = backend.put('project', value(1)).then(() => { completed = true; });
+    const rejected = assert.rejects(first, /did not commit/);
+    await turn();
+    assert.equal(completed, false);
+    db.transactions[0].abort();
+    await rejected;
+    const retry = backend.put('project', value(3)).then(() => { completed = true; });
+    await turn();
+    assert.equal(completed, false);
+    db.transactions[1].commit();
+    await retry;
+    assert.equal(completed, true);
+    assert.equal(db.written.get('project')?.rating, 3);
   } finally { db.restore(); }
 });
