@@ -745,3 +745,21 @@ button.v3-project-name { text-decoration: underline; text-decoration-style: dott
 /* Jobs: new results are a small dot beside "Jobs" (the warning sign when one failed); the word is its name. */
 .v3-jobs-new { display: inline-flex; align-items: center; margin-left: 2px; }
 .v3-jobs-new-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+/* A project card swiped left on a touch screen shows Remove behind it (owner, 2 Dec: "Just Remove"). The card follows
+   the finger; scrolling up and down stays the page's. Calm motion and reduced motion: it moves without easing. Remove
+   says its word with its icon, so it never rests on colour. */
+.v3-project-swipe { position: relative; overflow: hidden; border-radius: var(--radius-lg); }
+.v3-project-swipe .v3-project-open { position: relative; z-index: 1; background: var(--bg-surface); touch-action: pan-y;
+  transition: transform var(--motion-fast, 160ms) ease-out; }
+.v3-project-swipe .v3-project-open:hover { background: var(--bg-surface-hover); }
+.v3-project-swipe .v3-project-open[data-dragging="true"] { transition: none; }
+.v3-project-swipe-remove {
+  position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  padding: 8px; border: 0; background: var(--semantic-danger, #b3261e); color: #fff; font: inherit; font-size: 13px; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.v3-project[data-swiped="true"] .v3-project-more { visibility: hidden; }
+.v3-shell[data-calm-motion="true"] .v3-project-swipe .v3-project-open { transition: none; }
+@media (prefers-reduced-motion: reduce) { .v3-project-swipe .v3-project-open { transition: none; } }
+@media (forced-colors: active) { .v3-project-swipe-remove { border: 2px solid ButtonText; } }
