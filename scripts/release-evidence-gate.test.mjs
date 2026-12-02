@@ -122,3 +122,17 @@ test('release checkout fails closed outside Git and with malformed SHA', () => {
   assert.ok(checkReleaseCheckout('bad-sha').some(e => e.includes('Invalid')));
   assert.ok(checkReleaseCheckout('a'.repeat(40), '/tmp').some(e => e.includes('Cannot verify')));
 });
+
+test('V3 public-release evidence must include measured scale, native RAW fidelity, accessibility and model redistribution', async t => {
+  const { root, manifest } = await fixture(t);
+  const names = ['nativeScaleRecovery', 'nativeRawFidelity', 'accessibilityUat', 'modelRedistribution'];
+  for (const key of names) delete manifest.checks[key];
+  assert.deepEqual(await checkReleaseEvidence(manifest, root), names.map(key => `${key}: not PASS`));
+});
+
+test('a previous build’s redistribution decision is not evidence for the tested build', async t => {
+  const { root, manifest } = await fixture(t);
+  assert.ok(manifest.checks.modelRedistribution);
+  manifest.checks.modelRedistribution.releaseSha = 'b'.repeat(40);
+  assert.ok((await checkReleaseEvidence(manifest, root)).includes('modelRedistribution: tested SHA differs from releaseSha'));
+});
