@@ -142,8 +142,9 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const subject = tileSubject(photo);
   const source = !compact && photo.kind === 'raw';
   const third = nameLine || !!subject;
-  // A rating or working copy is a status in its own right, even without a pick or a decision.
-  const showBadges = !!(photo.decision || photo.picked || yours || ready || photo.noSubject || copy || (compact && photo.rating > 0) || (source && !third));
+  // A working copy is a status in its own right. When the grid reserves a subject line, reserve the
+  // preceding status line too: a subject should not jump up or down when a pick or readiness changes.
+  const showBadges = third || !!(photo.decision || photo.picked || yours || ready || photo.noSubject || copy || (source && !third));
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onMenu) return;
@@ -220,7 +221,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           {!compact && <Stars rating={photo.rating} />}
         </span>
         {showBadges && (
-          <span className="v3-tile-line v3-tile-badges">
+          <span className="v3-tile-line v3-tile-badges" style={third ? { minHeight: '1lh' } : undefined}>
             {photo.noSubject && <span className="v3-badge-word is-no-subject" data-testid="v3-no-subject"><Icon name="review" size={13} /><span>{T.chNoSubject}</span></span>}
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
