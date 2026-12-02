@@ -39,16 +39,27 @@ async function measure(page: Page) {
 }
 
 /**
- * The row under the photo: the source words show in full (never cut, never only in a tooltip), every button is inside
- * the row and the window (nothing clipped or scrolled away), and the messages are never over the photo.
+ * The row under the photo: the source words show in full (never cut, never only in a tooltip) where they live (the
+ * bar on a phone, else View › This photo, owner 2 Dec), every button is inside the row and the window (nothing clipped
+ * or scrolled away), and the messages are never over the photo.
  */
 async function rowIsWhole(page: Page) {
   const source = page.getByTestId('v3-source');
-  await expect(source).toBeVisible();
   await expect(source).toContainText(/\d/);
+  const inBar = (await page.locator('.v3-picture-status [data-testid="v3-source"]').count()) > 0;
+  if (!inBar) {
+    await page.getByTestId('v3-view-menu').click();
+    await expect(source).toBeVisible();
+    const cut = await source.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > window.innerWidth + 1);
+    expect(cut, 'the source words in View › This photo are not cut short').toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('v3-view-panel')).toBeHidden();
+  } else {
+    await expect(source).toBeVisible();
+  }
   const facts = await page.evaluate(() => {
     const box = (el: Element | null) => { const b = el!.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
-    const src = document.querySelector('[data-testid="v3-source"]') as HTMLElement;
+    const src = (document.querySelector('.v3-picture-status [data-testid="v3-source"]') ?? document.querySelector('[data-testid="v3-source"]')) as HTMLElement;
     const row = document.querySelector('.v3-photo-row')!;
     const tools = document.querySelector('.v3-photo-row .v3-picture-tools') as HTMLElement;
     const out = [...tools.querySelectorAll('button, select, input, .v3-zoom-level')]
@@ -62,8 +73,10 @@ async function rowIsWhole(page: Page) {
       view: { w: window.innerWidth, h: window.innerHeight },
     };
   });
-  expect(facts.source.w, 'the source words have room').toBeGreaterThan(40);
-  expect(facts.source.scroll, 'the source words are not cut short').toBeLessThanOrEqual(facts.source.client + 1);
+  if (inBar) {
+    expect(facts.source.w, 'the source words have room').toBeGreaterThan(40);
+    expect(facts.source.scroll, 'the source words are not cut short').toBeLessThanOrEqual(facts.source.client + 1);
+  }
   expect(facts.toolsScroll, 'the photo buttons do not scroll sideways').toBeLessThanOrEqual(1);
   for (const c of facts.controls) {
     expect(c.r, `${c.name} is inside the row`).toBeLessThanOrEqual(facts.row.r + 1);

@@ -519,6 +519,12 @@
 .v3-view-panel { width: max-content; max-width: min(380px, calc(100vw - 32px)); }
 .v3-view-select select { flex: 1 1 auto; min-width: max-content; }
 
+/* View › This photo (owner, 2 Dec): the picture's settled facts, out of the bar under the photo, in full and wrapping. */
+.v3-view-about { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px; color: var(--text-secondary); white-space: normal; max-width: 34ch; }
+.v3-view-about-head { margin: 0 0 2px; font-size: 12px; font-weight: 700; color: var(--text-primary); }
+.v3-view-about .v3-screen-word { max-width: none; overflow: visible; }
+
 /* Edit's tabs, as the owner-approved board (1 Dec): the open tab is raised (the panel's raised surface, a thin outline)
    as well as underlined and bold, so it reads at a glance in the dark theme. Hover shows which one a click opens. */
 .v3-edit-tabs [role="tab"] { border-radius: var(--radius-md) var(--radius-md) 0 0; }
@@ -527,3 +533,9 @@
   background: var(--bg-surface-raised); box-shadow: inset 0 0 0 1px var(--border-default);
 }
 @media (forced-colors: active) { .v3-edit-tabs [role="tab"][aria-selected="true"] { outline: 2px solid CanvasText; outline-offset: -2px; } }
+
+/* Not full detail on screen (2 Dec): the short words and Try again lead the row and never shrink or cut; the long
+   explanation is their tooltip. An icon, not colour alone, says it failed or is still being made. */
+.v3-render-word[data-alert] { order: -1; flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.v3-render-word[data-alert]::before { content: none; }
+.v3-picture-status [data-testid="v3-detail-retry"] { order: -1; flex: none; min-height: 0; }
