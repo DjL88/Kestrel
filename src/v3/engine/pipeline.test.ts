@@ -464,3 +464,62 @@ test('replacing the same id invalidates an outstanding answer for its old file',
     assert.equal(reads, 2);
   } finally { p.dispose(); }
 });
+
+test('a model run that never answers falls back after its limit, and the photos behind it on that model are not held', async () => {
+  // The owner's desktop test (1 Dec): tiles stayed on "Finding subject". One run that never settles held its own photo,
+  // and, because each model runs one photo at a time, every photo queued behind it on the same model.
+  const runners = stubRunners();
+  let maskRuns = 0;
+  runners.mask = () => { maskRuns += 1; return new Promise(() => {}); };
+  const p = createPhotoPipeline({ plan, runners, runTimeoutMs: 20 });
+  try {
+    p.add(photo('first', { role: 'pick' }));
+    p.add(photo('second', { role: 'pick' }));
+    await waitForPipeline(() => p.readiness('first').edit === 'done' && p.readiness('second').edit === 'done');
+    for (const id of ['first', 'second']) {
+      assert.equal(p.readiness(id).mask, 'classical', `${id}: the classical outline after the limit`);
+      assert.equal(p.readiness(id).readyToEdit, true);
+    }
+    assert.equal(p.readiness('first').subject, 'done', 'other models still ran');
+    assert.equal(maskRuns, 1, 'after one run went silent the model is not asked again this session');
+  } finally { p.dispose(); }
+});
+
+test('a bird the finder boxed is still named when the whole frame reads as the river or the sky', async () => {
+  // The owner's dipper on river rocks (1 Dec): "Bird" and never a species. The frame's label ("the sea", "a landscape")
+  // made the photo non-living, so BioCLIP 2 was never asked, although the finder had boxed a bird.
+  for (const frame of ['seascape', 'landscape', 'sky']) {
+    const log: string[] = [];
+    const runners = stubRunners(log);
+    runners.labels = async () => [{ label: frame, score: 0.07 }];
+    runners.boxes = async () => [{ label: 'bird', score: 0.8, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }];
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick' }));
+    await settle();
+    assert.deepEqual(p.results('a')!.labels, [], `${frame}: the background is not the photo's kind`);
+    assert.equal(p.readiness('a').species, 'done', `${frame}: the species model runs on the bird`);
+    assert.deepEqual(p.results('a')!.species, { common: 'Dipper', scientific: 'Cinclus cinclus', share: 0.9 });
+    p.dispose();
+  }
+});
+
+test('a camera on a table is not called a vehicle when the finder saw no car', async () => {
+  const runners = stubRunners();
+  runners.labels = async () => [{ label: 'vehicle', score: 0.07 }];
+  runners.boxes = async () => [];
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a'));
+  await settle();
+  assert.equal(p.readiness('a').labels, 'done');
+  assert.deepEqual(p.results('a')!.labels, [], 'unknown, not "Vehicle"');
+  p.dispose();
+});
+
+test('a pick that came back prepared from an earlier session is not developed or edited ahead, and is still ready to edit', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a', { role: 'pick', prepared: () => true }));
+  await settle();
+  assert.deepEqual(p.readiness('a'), { subject: 'done', labels: 'done', species: 'done', mask: 'done', develop: 'skipped', edit: 'skipped', readyToEdit: true });
+  assert.ok(!log.includes('develop') && !log.includes('edit'), 'nothing heavy runs again on reopening');
+});

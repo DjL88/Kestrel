@@ -30,6 +30,8 @@ export const found = {
   kindScene: "Scenes",
   /** A kind group with several sure species: "Birds · 3 kinds". */
   chGroupKinds: "{kind} · {count} kinds",
+  /** A kind group or chip whose named photos all agree, the rest unnamed: "White-throated Dippers · named on 38 of 102". */
+  chGroupNamedOf: "{species} · named on {named} of {count}",
   chBySubjectsHintPack: "By what each photo shows, then by look-alike subjects",
   chTipKindGroup: "Found by the subject labels pack on this device. Check before you share.",
   // The subject chip row in Choose.
@@ -37,6 +39,8 @@ export const found = {
   tipSubjectChip: "Show only these photos. Press again to show all.",
   /** A species named below the sure share. */
   foundNotSure: "Not sure",
+  /** Said (not shown) for a model's name on a tile, shown there as "?": a suggestion to confirm, never a fact. */
+  foundSuggested: "Suggested",
   tipSpeciesSure: "Suggested by the species pack: the closest name among those it knows, not a certainty. Check before you share.",
   tipSpeciesMayBe: "A suggestion, not certain. Check it yourself.",
   // Readiness badges (tiles and Edit), from the background pipeline.

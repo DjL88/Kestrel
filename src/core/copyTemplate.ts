@@ -169,9 +169,19 @@ export interface CopyToSettings {
   template: string;
   /** A second, backup folder, copied the same way; null for none. */
   backupRoot: string | null;
+  /**
+   * Or a drive for the backup copy (the integrations lane's driveWriter.ts), in its "InFlight copies" folder. The main copy
+   * stays on this computer or a mounted NAS, so the project can read it with the card unplugged. Null for none.
+   */
+  backupDrive: BackupDrive | null;
 }
 
-export const DEFAULT_COPY_TO: CopyToSettings = { on: false, originals: 'auto', root: null, template: '{yyyy}/{date} {projectName}', backupRoot: null };
+export type BackupDrive = 'dropbox' | 'onedrive' | 'googledrive';
+export const BACKUP_DRIVES: readonly BackupDrive[] = ['dropbox', 'onedrive', 'googledrive'];
+/** The folder a drive's copies go in, at the top of the drive (InFlight sees only what it made on Google Drive). */
+export const DRIVE_COPY_FOLDER = 'InFlight copies';
+
+export const DEFAULT_COPY_TO: CopyToSettings = { on: false, originals: 'auto', root: null, template: '{yyyy}/{date} {projectName}', backupRoot: null, backupDrive: null };
 export const COPY_TO_KEY = 'kestrel.copyTo.v1';
 
 export function readCopyTo(storage: Pick<Storage, 'getItem'> | null): CopyToSettings {
@@ -185,6 +195,7 @@ export function readCopyTo(storage: Pick<Storage, 'getItem'> | null): CopyToSett
       root: text(saved.root, 1000),
       template: text(saved.template, 200) ?? DEFAULT_COPY_TO.template,
       backupRoot: text(saved.backupRoot, 1000),
+      backupDrive: (BACKUP_DRIVES as readonly unknown[]).includes(saved.backupDrive) ? saved.backupDrive as BackupDrive : null,
     };
   } catch { return { ...DEFAULT_COPY_TO }; }
 }
@@ -209,4 +220,13 @@ export function copyFolderFor(settings: Pick<CopyToSettings, 'root' | 'template'
   if (!root) throw new TemplateError('Choose a folder for the copies in Settings.');
   const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
   return [root.replace(/[\\/]+$/, ''), ...expanded.segments].join(sep);
+}
+
+/**
+ * Where a photo's backup copy goes on a drive: the drive's "InFlight copies" folder, then the template's folders. A
+ * template relative to the photo (../) means nothing on a drive, so the standard one is used there.
+ */
+export function driveCopyFolder(template: string, values: TemplateValues): string {
+  const usable = template.trim().replace(/\\/g, '/').startsWith('..') ? DEFAULT_COPY_TO.template : template;
+  return [DRIVE_COPY_FOLDER, ...expandTemplate(usable, values, { allowUp: false }).segments].join('/');
 }

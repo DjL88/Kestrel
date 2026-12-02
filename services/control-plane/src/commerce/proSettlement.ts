@@ -110,6 +110,7 @@ export function paddleProBilling(d: Dependencies) {
       paidAt,
       retainThrough: String(Number(supplyDate.slice(0, 4)) + 10) + '-12-31',
       invoiceNumber: order.invoiceNumber,
+      product: 'pro',
     });
     return sale.status === 'paid' && sale.accountId === order.accountId;
   }

@@ -101,6 +101,11 @@ With Test A or Test D running, the card on Add shows **Camera**.
 6. With Test A or D: start Shoot tethered with Copy to on. It should not ask for a folder: frames land in the copy
    folder's project folder.
 7. Check the card on the computer: every original is still there, same names, nothing moved or renamed.
+8. Backup to a drive: in Copy to, press **Back up to Dropbox** (or Google Drive) and allow InFlight to add
+   files when the drive asks. Add a few photos from the card again. The receipt should say the card is safe to format
+   only once the drive copies are made too; the files are in the drive's **InFlight copies** folder. Then switch Wi-Fi
+   off and add another photo: the receipt should say the backup was not made because the computer is offline, while
+   the copy on this computer was made.
 
 ## Results (copy one table per camera and connection)
 

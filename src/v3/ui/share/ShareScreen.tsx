@@ -343,7 +343,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         </button>
       )}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
-      {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} />}
+      {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} projectId={projectId} />}
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />

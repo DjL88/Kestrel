@@ -9,14 +9,30 @@
  * Desktop app on a computer only (a browser has no paths to copy). Drive destinations come with the integrations lane.
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { DEFAULT_COPY_TO, TemplateError, copyFolderFor, readCopyTo, saveCopyTo, sourceKindOfPath, type CopyToSettings } from '../../core/copyTemplate';
-import { canCopyOriginals, copyOriginals, filesToCopy, type CopyProgress } from '../../providers/copyOriginals';
+import { BACKUP_DRIVES, DEFAULT_COPY_TO, TemplateError, copyFolderFor, readCopyTo, saveCopyTo, sourceKindOfPath, type BackupDrive, type CopyToSettings } from '../../core/copyTemplate';
+import { photoSourceBlock } from '../../providers/cloudPhotoSources';
+import { canWriteTo } from '../../providers/driveWriter';
+import { canBackUpToDrive, canCopyOriginals, copyOriginals, filesToCopy, type CopyProgress, type DriveRefusal } from '../../providers/copyOriginals';
+import { SOURCE_NAME } from './addSources';
 import type { V3LinkedFile } from '../contract';
 import type { Receipt, ShellJob } from './jobs';
 import { T, say } from './text';
 import './liveShoot.css';
 
 const deviceStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
+
+/** Why a drive backup was not made, in words that say what to do. */
+export function driveRefusalWords(kind: BackupDrive, code: DriveRefusal): string {
+  const name = SOURCE_NAME[kind];
+  if (code === 'signIn') return say('copyDriveSignIn', { name });
+  if (code === 'offline') return say('copyDriveOffline', { name });
+  if (code === 'quota') return say('copyDriveQuota', { name });
+  if (code === 'stopped') return T.jobStoppedWord;
+  return say('copyDriveFailed', { name });
+}
+
+/** A drive as a Copy to destination, for driveWriter's checks (the root is the top of the drive). */
+const driveDestination = (kind: BackupDrive) => ({ kind, label: SOURCE_NAME[kind], root: kind === 'googledrive' ? 'root' : '', template: '' });
 
 export interface CopyOriginalsJobs {
   job: ShellJob | null;
@@ -66,7 +82,7 @@ export function useCopyOriginals(): CopyOriginalsJobs {
             ...(fromCard ? [result.safeToFormat ? T.copySafeToFormat : T.copyNotSafe] : []),
             ...(controller.signal.aborted ? [T.jobStoppedWord] : []),
           ],
-          items: result.failed.map((item) => ({ name: item.name, reason: say('copyFailedReason', { reason: item.reason }) })),
+          items: result.failed.map((item) => ({ name: item.name, reason: item.drive ? driveRefusalWords(item.drive.kind, item.drive.code) : say('copyFailedReason', { reason: item.reason }) })),
           failed: result.failed.length > 0,
           ...(result.folder ? { reveal: result.folder } : {}),
         }, ...prev]);
@@ -101,13 +117,36 @@ export function useCopyOriginals(): CopyOriginalsJobs {
 /** Settings › Copy to (desktop app on a computer only). */
 export function CopyToSection() {
   const [settings, setSettings] = useState<CopyToSettings>(() => readCopyTo(deviceStorage()));
+  const [driveProblem, setDriveProblem] = useState<string | null>(null);
+  const [, redraw] = useState(0);
   if (!canCopyOriginals()) return null;
   const update = (patch: Partial<CopyToSettings>) => { const next = { ...settings, ...patch }; setSettings(next); saveCopyTo(deviceStorage(), next); };
   const choose = async (key: 'root' | 'backupRoot') => {
     const { open } = await import('@tauri-apps/plugin-dialog');
     const folder = await open({ directory: true, multiple: false, recursive: true, title: T.copyChooseFolder });
-    if (typeof folder === 'string') update({ [key]: folder });
+    if (typeof folder === 'string') update(key === 'backupRoot' ? { backupRoot: folder, backupDrive: null } : { root: folder });
   };
+  // A drive for the backup copy: write access is asked for here, from the click, and only for the drive picked.
+  // OneDrive is not offered yet: a personal OneDrive gives only SHA-1, so its copy is checked by reading every byte back
+  // through the desktop bridge, which the desktop memory budget does not allow for now (integrations lane, 1 Dec).
+  // No drive in the desktop app until uploads go natively, not through the web view (canBackUpToDrive).
+  const offeredDrives = canBackUpToDrive() ? BACKUP_DRIVES.filter((kind) => kind !== 'onedrive' && photoSourceBlock(kind) === null) : [];
+  const pickDrive = async (kind: BackupDrive) => {
+    setDriveProblem(null);
+    try {
+      if (!canWriteTo(driveDestination(kind))) {
+        const { connectCopyWrites } = await import('../../providers/driveWriter');
+        await connectCopyWrites(kind);
+      }
+      update({ backupDrive: kind, backupRoot: null });
+    } catch (error) {
+      setDriveProblem(say('copyConnectFailed', { name: SOURCE_NAME[kind], reason: error instanceof Error ? error.message : String(error) }));
+    } finally {
+      redraw((n) => n + 1);
+    }
+  };
+  const drive = canBackUpToDrive() ? settings.backupDrive : null;
+  const driveReady = drive ? canWriteTo(driveDestination(drive)) : false;
   let example: string;
   try {
     example = copyFolderFor(settings, settings.root ?? (settings.template.trim().startsWith('..') ? null : 'D:\\Photos'), 'E:\\DCIM\\100NIKON\\DSC_0001.NEF',
@@ -147,11 +186,26 @@ export function CopyToSection() {
           </label>
           <div className="v3-copy-to-folder">
             <span className="v3-copy-to-label">{T.copyBackup}</span>
-            <span className="v3-copy-to-path">{settings.backupRoot ?? T.copyBackupRemove}</span>
+            <span className="v3-copy-to-path" data-testid="v3-copy-to-backup">{drive ? SOURCE_NAME[drive] : settings.backupRoot ?? T.copyBackupRemove}</span>
             <button type="button" className="v3-button v3-small" onClick={() => { void choose('backupRoot'); }}>{T.copyChooseFolder}</button>
-            {settings.backupRoot && <button type="button" className="v3-button v3-small v3-quiet" onClick={() => update({ backupRoot: null })}>{T.copyBackupRemove}</button>}
+            {offeredDrives.map((kind) => (
+              <button key={kind} type="button" className="v3-button v3-small" aria-pressed={drive === kind} title={say('copyConnectTip', { name: SOURCE_NAME[kind] })}
+                onClick={() => { void pickDrive(kind); }} data-testid={`v3-copy-to-drive-${kind}`}>
+                {say('copyBackupToDrive', { name: SOURCE_NAME[kind] })}
+              </button>
+            ))}
+            {(settings.backupRoot || drive) && <button type="button" className="v3-button v3-small v3-quiet" onClick={() => update({ backupRoot: null, backupDrive: null })}>{T.copyBackupRemove}</button>}
           </div>
-          <p className="v3-muted">{T.copyDrivesLater}</p>
+          {drive && (driveReady
+            ? <p className="v3-muted" data-testid="v3-copy-to-drive-on">{say('copyBackupDriveOn', { name: SOURCE_NAME[drive] })}</p>
+            : (
+              <p className="v3-note" data-testid="v3-copy-to-drive-connect">
+                <span>{say('copyNeedsConnect', { name: SOURCE_NAME[drive] })}</span>{' '}
+                <button type="button" className="v3-button v3-small" onClick={() => { void pickDrive(drive); }}>{say('copyConnect', { name: SOURCE_NAME[drive] })}</button>
+              </p>
+            ))}
+          {driveProblem && <p className="v3-note" role="alert">{driveProblem}</p>}
+          {offeredDrives.length > 0 && <p className="v3-muted">{T.copyDrivesNote}</p>}
         </>
       )}
     </section>

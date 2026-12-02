@@ -203,6 +203,8 @@ interface Rec {
   subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
   /** The late outline has been asked for (once per analysis). */
   outlineAsked?: boolean;
+  /** Came back from an earlier session already prepared (its Auto result was kept): the pipeline develops nothing ahead. */
+  cameBackReady?: boolean;
   /** The RAW's as-shot white (`asShotWhite`), asked for once per file. */
   asShot?: Promise<{ kelvin: number; duv: number } | null>;
   /** The recovery develop the worker's working copy was made with (highlightRecovery.ts); undefined = the default develop. */
@@ -665,6 +667,8 @@ export function createV3Engine(): V3Engine {
       inPipeline.add(rec.id);
       pipeline.add({
         id: rec.id, key: rec.key, isRaw: rec.kind === 'raw', focusBox: p.exif.focusBox ?? null, role: roleOf(p),
+        // A pick that came back ready needs no develop ahead: it is developed once, when it is opened.
+        prepared: () => byId.get(rec.id)?.cameBackReady === true,
         picture: () => previewPicture(byId.get(rec.id)?.photo.thumbUrl ?? null, rec.file.name, rec),
       });
     } else {
@@ -709,6 +713,8 @@ export function createV3Engine(): V3Engine {
     if (framing && !isWholeFrame(framing)) value.framing = framing;
     if (rec.byHand !== null) value.byHand = rec.byHand;
     if (rec.personName) value.subjectName = rec.personName;
+    // Auto's result once the pick has been prepared, so it comes back ready on reopening instead of being analysed again.
+    if (rec.photo.edit.auto && value.recipe) value.auto = rec.photo.edit.auto;
     if (!rec.copyOf) {
       const copies = copiesOf(rec).map((copy) => copy.copyNumber);
       for (const pending of rec.pendingCopies) if (!copies.includes(pending.n)) copies.push(pending.n);
@@ -738,14 +744,14 @@ export function createV3Engine(): V3Engine {
       ...root.photo, id, copyOf: root.id, copyNumber: n,
       decision: saved ? saved.decision : source.photo.decision, rating: saved ? saved.rating : source.photo.rating,
       picked: saved ? saved.picked : true,
-      edit: { ...emptyEdit(), recipe, strength, framing, ...(byHand !== null ? { byHand } : {}) },
+      edit: { ...emptyEdit(), recipe, strength, framing, ...(byHand !== null ? { byHand } : {}), ...(saved ? preparedEdit(saved) : {}) },
     };
     const rec: Rec = {
       id, file: root.file, key: `${root.key}#copy${n}`, order: root.order, kind: root.kind, photo, history: null, strength,
       restoredRecipe: recipe, restoredManual: saved ? saved.manual : currentManual(source), restoredOff: saved ? saved.off : currentOff(source),
       restoredFraming: framing, editRestored: false, sensorMeasureTried: true, fullPixels: root.fullPixels,
       touched: { decision: !saved, rating: !saved, picked: !saved, edit: false }, renderTimer: null, renderSeq: 0,
-      exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand, copyOf: root, copyNumber: n, pendingCopies: [],
+      exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand, copyOf: root, copyNumber: n, pendingCopies: [], cameBackReady: Boolean(saved?.recipe && saved.auto),
       // A copy shows the same subject: the name the person gave the original comes with it (or the copy's own, saved).
       personName: saved ? cleanSubjectName(saved.subjectName) : source.personName ?? null,
     };
@@ -859,7 +865,7 @@ export function createV3Engine(): V3Engine {
     for (const { n, saved } of pending) {
       if (copiesOf(root).some((copy) => copy.copyNumber === n)) continue;
       const rec = addCopy(root, n, saved);
-      if (rec.photo.picked && rec.restoredRecipe) queueEdit(rec, false);
+      if (rec.photo.picked && rec.restoredRecipe && !needsRedraw(rec)) queueEdit(rec, false);
     }
     scheduleRegroup();
   };
@@ -885,8 +891,9 @@ export function createV3Engine(): V3Engine {
       rec.restoredOff = saved.off;
       rec.restoredFraming = saved.framing ?? null;
       rec.strength = saved.strength;
-      patch.edit = { ...rec.photo.edit, recipe: saved.recipe, strength: saved.strength, framing: saved.framing ?? null };
+      patch.edit = { ...rec.photo.edit, recipe: saved.recipe, strength: saved.strength, framing: saved.framing ?? null, ...preparedEdit(saved) };
       rec.editRestored = true;
+      rec.cameBackReady = Boolean(saved.auto);
     }
     // The pick's own route comes back with it: a pick prepared by hand stays by hand after a reload.
     if (rec.byHand === null && typeof saved.byHand === 'boolean') {
@@ -909,6 +916,22 @@ export function createV3Engine(): V3Engine {
       restoreCopies(rec);
     }
   };
+
+  /**
+   * A pick prepared in an earlier session (its Auto result was kept with the recipe) comes back ready, as it was: it is
+   * drawn again only when it is opened (setFocus, an export), never analysed again by itself and never put back in the
+   * edit queue. Without a kept Auto result (kept before 1 Dec 2026) it is prepared again, as before.
+   */
+  const preparedEdit = (saved: PersistedPhoto): Partial<V3EditState> => {
+    if (!saved.recipe || !saved.auto) return {};
+    return {
+      status: saved.auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto: saved.auto,
+      autoParts: partsState(saved.auto.recipe, saved.off), renderState: 'preview', exactAt: null,
+    };
+  };
+  /** A reopened pick that is ready but has no working copy in this session yet: it needs drawing when it is opened. */
+  const needsRedraw = (rec: Rec) => !rec.history && !!rec.restoredRecipe
+    && (rec.photo.edit.status === 'ready' || rec.photo.edit.status === 'left-as-shot');
 
   /** A pick that came back with its recipe from an earlier session is rendered again once it has been measured. */
   const editRestoredPick = (rec: Rec) => {
@@ -1888,6 +1911,8 @@ export function createV3Engine(): V3Engine {
       timing: { ...rec.photo.edit.timing, analyseMs }, brightDetail: null,
     });
     persist(rec);
+    // Kept as each pick finishes, not on close: a crash or a forced close never loses a prepared pick.
+    void store.flush();
     // A change made while it was developing: show it now.
     if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
     else if (rec.id === focusId) upgradeToExact(rec); // opened while the background lane had it
@@ -2547,6 +2572,8 @@ export function createV3Engine(): V3Engine {
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
     if (rec.photo.picked && waitingForEdit(rec)) editNow(rec.id);
+    // A pick that came back ready from an earlier session: drawn again now (one develop, its kept recipe as the base).
+    else if (needsRedraw(rec)) { rec.urgent = true; queueEdit(rec, true); }
     else if (rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
     // A background pick on screen: its JPEG is upgraded to the exact picture, if its working copy is still kept.
     else upgradeToExact(rec);
