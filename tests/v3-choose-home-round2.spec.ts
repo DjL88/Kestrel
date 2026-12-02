@@ -88,6 +88,9 @@ test('Choose: Best of bursts and Picked are told apart; any photo opens in Edit 
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem').first()).toHaveText(/^Edit \(adds to picks\)/);
     for (const item of await menu.getByRole('menuitem').all()) expect(await item.getAttribute('title')).toBeTruthy();
+    // The board's groups: Decide with the photo's own decision ticked (nothing decided yet), and five stars.
+    await expect(menu.getByRole('menuitemradio', { name: /^Undecided/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(menu.getByTestId('v3-choose-menu-stars').getByRole('menuitemradio')).toHaveCount(5);
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     // Double-click opens it in Edit straight away.

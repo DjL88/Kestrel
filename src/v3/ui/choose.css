@@ -323,3 +323,19 @@
 .v3-burst-expand:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
 .v3-choose.is-phone .v3-bx-frame { width: 148px; }
 @media (prefers-reduced-motion: reduce) { .v3-bx-frames { scroll-behavior: auto; } }
+
+/* The photo's menu, the board's groups (owner, 1 Dec): Decide with the photo's own decision ticked (a tick, never only
+   a colour), then a row of five stars (filled up to the photo's own), then Open the burst and Select. */
+.v3-choose-menu .v3-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.v3-menu-item-end { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.v3-choose-menu .v3-menu-item[aria-checked="true"] { font-weight: 700; }
+.v3-choose-menu .v3-menu-item[aria-checked="true"] .v3-menu-item-end { color: var(--text-primary); }
+.v3-choose-menu .v3-menu-heading { margin: 4px 0 0; }
+.v3-menu-stars { display: flex; gap: 2px; padding: 2px 6px 4px; }
+.v3-menu-star {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.v3-menu-star:has(svg[fill="currentColor"]) { color: var(--brand-accent); }
+.v3-menu-star:hover, .v3-menu-star:focus-visible { background: var(--bg-surface-hover); }
+.v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-menu-star { width: 44px; height: 44px; }
