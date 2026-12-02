@@ -12,7 +12,7 @@
  * the built-in similar-colour selection.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { framingKey, MAX_MASKS, TONAL_BANDS, type Mask, type TonalBand } from '../../../core/maskTypes';
+import { COLOUR_POP_CHOICES, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
 import { DEFAULT_FRAMING } from '../../../core/photoFraming';
 import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/similarArea';
 import {
@@ -52,7 +52,14 @@ const LAYER_SLIDERS: Record<V3LayerKey, TextKey> = {
   denoise: 'maskColourNoise', denoiseLuminance: 'maskGrainNoise',
 };
 const LAYER_GROUP_WORDS: Record<(typeof V3_LAYER_GROUPS)[number]['id'], TextKey> = { light: 'adjGroupLight', colour: 'adjGroupColour', detail: 'adjGroupDetail' };
-type AddKind = 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
+const POP_WORDS: Record<ColourPop, TextKey> = {
+  red: 'mixerRed', orange: 'mixerOrange', yellow: 'mixerYellow', green: 'mixerGreen', aqua: 'mixerAqua',
+  blue: 'mixerBlue', purple: 'mixerPurple', magenta: 'mixerMagenta', monochrome: 'maskPopMono',
+};
+const WHOLE_PREFIX = 'v3-whole-';
+const kindWord = (mask: Mask): TextKey => mask.kind === 'brush' && mask.id.startsWith(WHOLE_PREFIX)
+  ? 'maskWholePhoto' : KIND_WORDS[layerKind(mask)];
+type AddKind = 'whole' | 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
 const ADD_KINDS: readonly { kind: AddKind; word: TextKey; tip: TextKey }[] = [
   { kind: 'subject', word: 'maskKindSubject', tip: 'tipMaskSubject' },
   { kind: 'background', word: 'maskKindBackground', tip: 'tipMaskSubject' },
@@ -61,6 +68,7 @@ const ADD_KINDS: readonly { kind: AddKind; word: TextKey; tip: TextKey }[] = [
   { kind: 'oval', word: 'maskKindOval', tip: 'tipMaskOval' },
   { kind: 'brush', word: 'maskKindBrush', tip: 'tipMaskBrush' },
   { kind: 'range', word: 'maskAddRange', tip: 'tipMaskRange' },
+  { kind: 'whole', word: 'maskWholePhoto', tip: 'maskWholePhoto' },
 ];
 
 /** What drew a subject-kind area, in words (nothing claimed for an older area that did not record it). */
@@ -163,15 +171,15 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const commit = (next: Mask[], label: string) => {
+  const commit = (next: Mask[], label: string, draft = true) => {
     if (!recipe) return;
-    onDraft({ ...recipe, masks: next });
+    onDraft(draft ? { ...recipe, masks: next } : null);
     namedStep(engine, id, label, () => engine.setMasks(id, next));
     onCommit();
   };
-  const nameOf = (mask: Mask) => say('maskName', { n: layers.findIndex((m) => m.id === mask.id) + 1, kind: T[KIND_WORDS[layerKind(mask)]] });
+  const nameOf = (mask: Mask) => say('maskName', { n: layers.findIndex((m) => m.id === mask.id) + 1, kind: T[kindWord(mask)] });
   const numberOf = (maskId: string) => layers.findIndex((m) => m.id === maskId) + 1;
-  const change = (next: Mask[], what: string) => { if (selected) commit(next, say('histMaskChanged', { n: numberOf(selected.id), what })); };
+  const change = (next: Mask[], what: string, draft = true) => { if (selected) commit(next, say('histMaskChanged', { n: numberOf(selected.id), what }), draft); };
 
   const buildFor = (kind: AddKind, maskId: string): MaskBuild | null => {
     switch (kind) {
@@ -180,19 +188,23 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
       case 'gradient': return gradientLayer(maskId);
       case 'oval': return ovalLayer(maskId);
       case 'brush': return brushLayer(maskId);
+      case 'whole': {
+        const brush = brushLayer(maskId);
+        return brush.ok ? { ok: true, mask: { ...brush.mask, invert: true } } : brush;
+      }
       case 'range': return rangeLayer(maskId, 'highlights');
       default: return null;
     }
   };
   const add = (kind: AddKind) => {
     if (kind === 'tap') { setMode((now) => (now === 'tap' ? null : 'tap')); return; }
-    const maskId = nextMaskId(masks);
+    const maskId = nextMaskId(masks, kind === 'whole' ? WHOLE_PREFIX : undefined);
     const build = buildFor(kind, maskId);
     if (!build) return;
     const result = addUserLayer(masks, build);
     if (!result.ok) { tell('info', refusalWord(result.reason)); return; }
     const added = result.masks[result.masks.length - 1];
-    commit(result.masks, say('histMaskAdded', { n: layers.length + 1, kind: T[KIND_WORDS[layerKind(added)]] }));
+    commit(result.masks, say('histMaskAdded', { n: layers.length + 1, kind: T[kindWord(added)] }));
     select(maskId);
   };
   const refusedOf = (kind: AddKind): MaskRefusal | null => {
@@ -435,6 +447,22 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
               </select>
             </label>
           )}
+
+          <label className="v3-select">
+            <span>{T.maskPop}</span>
+            <select value={selected.colourPop ?? ''} data-testid="v3-mask-colour-pop"
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                const colourPop = validColourPop(value) ? value : undefined;
+                if (colourPop) setShow(false);
+                change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPop })),
+                  `${T.maskPop}: ${colourPop ? T[POP_WORDS[colourPop]] : T.maskPopOff}`, false);
+              }}>
+              <option value="">{T.maskPopOff}</option>
+              {COLOUR_POP_CHOICES.map((choice) => <option key={choice} value={choice}>{T[POP_WORDS[choice]]}</option>)}
+            </select>
+            <span className="v3-muted v3-tool-hint">{T.maskPopHint}</span>
+          </label>
 
           {/* V2's eight area sliders and V3's own (13), in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
           {V3_LAYER_GROUPS.map((group) => (
