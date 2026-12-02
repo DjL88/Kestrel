@@ -82,9 +82,13 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
   const header = showHeaders ? GROUP_HEADER : 0;
   const layout = useMemo(() => sectionLayout(sections.map((s) => ({ id: s.id, count: s.photos.length })), geometry, header), [sections, geometry, header]);
   useEffect(() => onLayout(layout, height), [layout, height, onLayout]);
+  const sectionsById = useMemo(() => new Map(sections.map((section) => [section.id, section])), [sections]);
   const view = sectionWindow(layout, scrollTop, height);
 
-  const selectedIndex = selectedId ? flat.findIndex((photo) => photo.id === selectedId) : -1;
+  const selectedIndex = useMemo(
+    () => selectedId ? flat.findIndex((photo) => photo.id === selectedId) : -1,
+    [flat, selectedId],
+  );
   useEffect(() => {
     const element = focusRef.current;
     if (!element || selectedIndex < 0) return;
@@ -98,7 +102,7 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
   const groups: ReactNode[] = [];
   let activeVisible = false;
   for (const part of view) {
-    const section = sections.find((s) => s.id === part.section.id);
+    const section = sectionsById.get(part.section.id);
     if (!section) continue;
     const tiles: ReactNode[] = [];
     for (let index = part.startIndex; index < part.endIndex; index += 1) {

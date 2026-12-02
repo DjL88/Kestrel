@@ -53,6 +53,18 @@ export function sectionLayout(input: readonly SectionInput[], geometry: GridGeom
 
 export interface VisibleSection { section: SectionBox; firstRow: number; endRow: number; startIndex: number; endIndex: number }
 
+/** First section that reaches the given pixel, including its bottom edge. */
+function firstSectionReaching(sections: readonly SectionBox[], pixel: number): number {
+  let start = 0;
+  let end = sections.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (sections[middle].bottom < pixel) start = middle + 1;
+    else end = middle;
+  }
+  return start;
+}
+
 /** Each group with rows in view (plus `overscan` rows of the grid's height either side), and which of its rows. */
 export function sectionWindow(layout: SectionLayout, scrollTop: number, viewportHeight: number, overscan = 2): VisibleSection[] {
   const { geometry } = layout;
@@ -60,8 +72,9 @@ export function sectionWindow(layout: SectionLayout, scrollTop: number, viewport
   const from = Math.max(0, (Number.isFinite(scrollTop) ? scrollTop : 0) - pad);
   const to = Math.max(0, (Number.isFinite(scrollTop) ? scrollTop : 0)) + Math.max(0, Number.isFinite(viewportHeight) ? viewportHeight : 0) + pad;
   const out: VisibleSection[] = [];
-  for (const section of layout.sections) {
-    if (section.bottom < from || section.top > to) continue;
+  for (let index = firstSectionReaching(layout.sections, from); index < layout.sections.length; index += 1) {
+    const section = layout.sections[index];
+    if (section.top > to) break;
     const firstRow = Math.max(0, Math.min(section.rows - 1, Math.floor((from - section.rowsTop) / geometry.rowHeight)));
     const endRow = Math.max(firstRow + 1, Math.min(section.rows, Math.ceil((to - section.rowsTop) / geometry.rowHeight)));
     const cols = Math.max(1, geometry.columns);
@@ -109,13 +122,11 @@ export function revealTile(layout: SectionLayout, index: number, scrollTop: numb
 
 /** The first photo whose row is at or below a scroll position: which group is "on screen" for the group bar. */
 export function firstVisibleIndex(layout: SectionLayout, scrollTop: number): number {
-  for (const s of layout.sections) {
-    if (s.bottom < scrollTop) continue;
-    const cols = Math.max(1, layout.geometry.columns);
-    const row = Math.max(0, Math.floor((scrollTop - s.rowsTop) / layout.geometry.rowHeight));
-    return Math.min(s.start + s.count - 1, s.start + row * cols);
-  }
-  return layout.total - 1;
+  const section = layout.sections[firstSectionReaching(layout.sections, scrollTop)];
+  if (!section) return layout.total - 1;
+  const cols = Math.max(1, layout.geometry.columns);
+  const row = Math.max(0, Math.floor((scrollTop - section.rowsTop) / layout.geometry.rowHeight));
+  return Math.min(section.start + section.count - 1, section.start + row * cols);
 }
 
 export type GridMove =
