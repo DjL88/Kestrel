@@ -14,6 +14,7 @@ import { CLIENT_DAYS, CLIENT_PREVIEW_EDGE, clientLink, clientPhotoId, photosToSe
 import { Icon } from '../Icons';
 import { Sheet } from '../Sheet';
 import { T, say, type TextKey } from '../text';
+import { forgetLink, rememberLink } from '../clientPicksChoose';
 import { useOnline } from '../useAccount';
 
 const SITE = (import.meta.env?.VITE_KESTREL_SITE_URL as string | undefined) ?? (typeof location === 'undefined' ? '' : location.origin);
@@ -43,7 +44,7 @@ const ERROR_WORDS: Record<PicksError['reason'], TextKey> = {
   signedOut: 'clientErrSignIn', notPro: 'clientNotPro', off: 'clientErrOff', storage: 'clientErrStorage', offline: 'clientErrOffline', failed: 'clientErrFailed',
 };
 
-export function ClientPicks({ engine, photos, defaultName }: { engine: V3Engine; photos: readonly V3Photo[]; defaultName: string }) {
+export function ClientPicks({ engine, photos, defaultName, projectId = null }: { engine: V3Engine; photos: readonly V3Photo[]; defaultName: string; projectId?: string | null }) {
   const online = useOnline();
   const [standing, setStanding] = useState<PicksStanding>('hidden');
   const [open, setOpen] = useState(false);
@@ -55,12 +56,12 @@ export function ClientPicks({ engine, photos, defaultName }: { engine: V3Engine;
       <button type="button" className="v3-button" onClick={() => setOpen(true)} disabled={!photos.length} data-testid="v3-client-open" title={T.clientTip}>
         <Icon name="export" size={16} /> {T.clientButton}
       </button>
-      {open && <ClientPicksSheet engine={engine} photos={photos} defaultName={defaultName} onClose={() => setOpen(false)} />}
+      {open && <ClientPicksSheet engine={engine} photos={photos} defaultName={defaultName} projectId={projectId} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function ClientPicksSheet({ engine, photos, defaultName, onClose }: { engine: V3Engine; photos: readonly V3Photo[]; defaultName: string; onClose: () => void }) {
+function ClientPicksSheet({ engine, photos, defaultName, projectId, onClose }: { engine: V3Engine; photos: readonly V3Photo[]; defaultName: string; projectId: string | null; onClose: () => void }) {
   const { send, left } = photosToSend(photos);
   const [name, setName] = useState(defaultName);
   const [days, setDays] = useState<ClientDays>(30);
@@ -81,6 +82,8 @@ function ClientPicksSheet({ engine, photos, defaultName, onClose }: { engine: V3
     try {
       const sent = await sendToClient({ name: name.trim() || defaultName, days, allowFavourites: true, allowApproval: approval }, previews(), send.map(clientPhotoId),
         (done, total) => setProgress({ done, total }));
+      // Remembered on this device only, so Choose can show this shoot's client picks.
+      if (projectId) rememberLink(projectId, sent.galleryId);
       setLink({ url: clientLink(SITE, sent.linkToken), failed: send.length - sent.published, galleryId: sent.galleryId });
       refresh();
     } catch (error) {
@@ -121,7 +124,7 @@ function ClientPicksSheet({ engine, photos, defaultName, onClose }: { engine: V3
             </label>
             <div className="v3-row">
               <button type="button" className="v3-button" onClick={() => { void navigator.clipboard?.writeText(link.url).then(() => setCopied(true), () => undefined); }}>{copied ? T.clientCopied : T.clientCopy}</button>
-              <button type="button" className="v3-button v3-quiet" onClick={() => { void closeLink(link.galleryId).then(() => { setLink(null); refresh(); }); }} data-testid="v3-client-close-new">{T.clientClose}</button>
+              <button type="button" className="v3-button v3-quiet" onClick={() => { void closeLink(link.galleryId).then(() => { forgetLink(link.galleryId); setLink(null); refresh(); }); }} data-testid="v3-client-close-new">{T.clientClose}</button>
             </div>
           </div>
         )}
@@ -132,7 +135,7 @@ function ClientPicksSheet({ engine, photos, defaultName, onClose }: { engine: V3
               {links.map((l) => (
                 <li key={l.galleryId} className="v3-row">
                   <span>{say('clientLinkRow', { name: l.name, count: l.published, date: new Date(l.expiresAtMs).toLocaleDateString() })}</span>
-                  <button type="button" className="v3-button v3-small v3-quiet" onClick={() => { void closeLink(l.galleryId).then(refresh); }}>{T.clientClose}</button>
+                  <button type="button" className="v3-button v3-small v3-quiet" onClick={() => { void closeLink(l.galleryId).then(() => { forgetLink(l.galleryId); refresh(); }); }}>{T.clientClose}</button>
                 </li>
               ))}
             </ul>

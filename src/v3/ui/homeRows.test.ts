@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { carryOnPhotos, homePlaces, homeSubjects } from './homeInsights';
+import { carryOnPhotos, homePlaces, homeSubjects } from './homeRows';
 import type { V3Photo } from '../contract';
 
 const photo = (id: string, over: Partial<V3Photo> = {}): V3Photo => ({

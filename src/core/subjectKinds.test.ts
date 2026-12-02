@@ -58,3 +58,28 @@ test('chips count kinds, biggest first, unknown left out', () => {
   ]);
   assert.deepEqual(kindCounts([null]), []);
 });
+
+test('a whole-frame label the subject finder contradicts becomes unknown; an aircraft label still beats a "bird" box', async () => {
+  const { labelsTheSubjectAllows } = await import('./subjectKinds');
+  const bird = { label: 'bird', source: 'detector' as const };
+  const none = { label: null, source: 'focus-point' as const };
+  const one = (label: string) => [{ label, score: 0.08 }];
+  // The owner's dipper and kingfisher frames (1 Dec): the finder boxed a bird; the frame read as the river, the sky, a
+  // branch, a person or a car. Those describe the background (or are wrong), not the subject: unknown, never shown.
+  for (const label of ['landscape', 'seascape', 'sky', 'building', 'plant', 'flower', 'person', 'vehicle']) {
+    assert.deepEqual(labelsTheSubjectAllows(one(label), bird, true), [], label);
+  }
+  // A distant aircraft is often boxed as a bird; the labels' aircraft wins (as livingSubjectFrom has it).
+  assert.deepEqual(labelsTheSubjectAllows(one('aircraft'), bird, true), one('aircraft'));
+  assert.deepEqual(labelsTheSubjectAllows(one('waterbird'), bird, true), one('waterbird'));
+  // The finder looked and found no one and no car: a person or a car is not claimed (a camera read as "Vehicle").
+  assert.deepEqual(labelsTheSubjectAllows(one('person'), none, true), []);
+  assert.deepEqual(labelsTheSubjectAllows(one('vehicle'), none, true), []);
+  assert.deepEqual(labelsTheSubjectAllows(one('landscape'), none, true), one('landscape'), 'a landscape with no subject stays a landscape');
+  assert.deepEqual(labelsTheSubjectAllows(one('aircraft'), none, true), one('aircraft'), 'a speck of an aircraft the finder missed');
+  // No finder on this device (switched off, not installed): the labels stand alone, as before.
+  assert.deepEqual(labelsTheSubjectAllows(one('person'), none, false), one('person'));
+  assert.deepEqual(labelsTheSubjectAllows(one('plant'), null, false), one('plant'));
+  assert.deepEqual(labelsTheSubjectAllows([], bird, true), []);
+  assert.equal(labelsTheSubjectAllows(null, bird, true), null);
+});

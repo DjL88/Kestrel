@@ -46,6 +46,7 @@ import { PlanSection } from './PlanSection';
 import { usePlanState } from './plans';
 import { usePlanSync } from './usePlan';
 import { RelinkCard } from './RelinkCard';
+import { AutoCorrectSection } from './AutoCorrectSection';
 import { SettingsSheet } from './SettingsSheet';
 import { SECTION_TAB, type SettingsTab } from './settingsTabs';
 import { UsageSection } from './UsageSection';
@@ -77,6 +78,7 @@ import { drivesToConnect } from './accountSyncRules';
 import { DRIVES } from './addSources';
 import { useDriveStates } from './DrivesSection';
 import './skins.css';
+import { useClientPicks } from './useClientPicks';
 import './design.css';
 
 type SheetName = 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
@@ -156,6 +158,9 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // The client's picks for the open shoot (Export › Send to a client): asked only in Choose, online, and only for a shoot
+  // that sent a link from this device.
+  const clientPicks = useClientPicks({ projectId: projects.state.activeId, photos: snapshot.photos, online, active: place === 'choose' });
   // Settings › Auto Correct: the shared name list is downloaded at most once a day when online (never anything sent),
   // and the camera and lens names in these photos are remembered on this device, so the tab lists only your own.
   useEffect(() => { if (online) void checkSharedNames(); }, [online]);
@@ -531,7 +536,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                     />}
                     />
                   )}
-                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest} clientPicks={clientPicks}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
@@ -547,6 +552,8 @@ export default function App({ engine }: { engine: V3Engine }) {
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          // Settings › Auto Correct (camera and lens names, #2210): its own tab.
+          autoCorrect={<AutoCorrectSection />}
           // Settings › Files: Copy to (preview, off by default). Only where it can run (the desktop app on a computer), so the
           // tab is not shown empty elsewhere.
           files={canCopyOriginals() ? <CopyToSection /> : null}

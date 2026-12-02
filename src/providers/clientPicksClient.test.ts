@@ -57,3 +57,18 @@ test('closing a link asks the server to revoke it', async () => {
   assert.equal(await closeLink('g/1', transport), true);
   assert.deepEqual(calls, ['POST /v1/me/galleries/g%2F1/revoke']);
 });
+
+test('feedback: only for the links asked about, after one list call; links the server no longer knows come back as gone; offline asks nothing', async () => {
+  const { clientFeedback } = await import('./clientPicksClient.ts');
+  const { transport, calls } = server((_m, path) => {
+    if (path === '/v1/me/galleries') return { status: 200, body: { galleries: [{ galleryId: 'g1', photoIds: ['a'.repeat(64)] }, { galleryId: 'other', photoIds: [] }] } };
+    if (path === '/v1/me/galleries/g1/feedback') return { status: 200, body: { events: [{ visitor: 'v', photoId: 'a'.repeat(64), kind: 'favourite', text: null, atMs: 1 }] } };
+    return { status: 404 };
+  });
+  const answer = await clientFeedback(['g1', 'closed'], transport, true);
+  assert.deepEqual(answer!.gone, ['closed']);
+  assert.deepEqual(answer!.links.map((l) => [l.galleryId, l.photoIds.length, l.events.length]), [['g1', 1, 1]]);
+  assert.deepEqual(calls, ['GET /v1/me/galleries', 'GET /v1/me/galleries/g1/feedback']);
+  assert.equal(await clientFeedback([], transport, true), null);
+  assert.equal(await clientFeedback(['g1'], transport, false), null);
+});

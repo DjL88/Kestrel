@@ -109,7 +109,8 @@ export function readGcpBilling(text) {
  * refund has no recorded amount yet, so it is counted and flagged rather than guessed.
  */
 export function summariseIncome(transactions) {
-  const out = { sales: 0, earningsPence: 0, paddleFeePence: 0, buyerPaid: {}, buyerTax: {}, refunded: 0, partlyRefunded: 0, otherCurrency: 0 };
+  const out = { sales: 0, earningsPence: 0, paddleFeePence: 0, buyerPaid: {}, buyerTax: {}, refunded: 0, partlyRefunded: 0, otherCurrency: 0,
+    proEarningsPence: 0, proSales: 0, topUpEarningsPence: 0, topUpSales: 0, unknownProduct: 0 };
   for (const t of transactions ?? []) {
     if (t.status === 'refunded') { out.refunded++; continue; }
     if (t.currency !== 'GBP') { out.otherCurrency++; continue; }
@@ -117,6 +118,9 @@ export function summariseIncome(transactions) {
     out.sales++;
     out.earningsPence += t.netPence ?? 0;
     out.paddleFeePence += t.storeFeeMinor ?? 0;
+    if (t.product === 'pro') { out.proSales++; out.proEarningsPence += t.netPence ?? 0; }
+    else if (t.product === 'top-up') { out.topUpSales++; out.topUpEarningsPence += t.netPence ?? 0; }
+    else out.unknownProduct++;
     if (t.buyer?.currency) {
       out.buyerPaid[t.buyer.currency] = (out.buyerPaid[t.buyer.currency] ?? 0) + (t.buyer.totalMinor ?? 0);
       out.buyerTax[t.buyer.currency] = (out.buyerTax[t.buyer.currency] ?? 0) + (t.buyer.taxMinor ?? 0);
@@ -141,7 +145,19 @@ export function accountsSummary({ income, costModelPence, billing, month }) {
       ? 'The billing file is in ' + billing.currency + ', so it is not used. Export it in pounds.'
       : 'The billing file covers ' + billing.months.join(', ') + ', not ' + month + ', so it is not used.';
   }
-  return { incomePence, costPence, costBasis, profitPence: incomePence - costPence, billingNote };
+  return { incomePence, costPence, costBasis, profitPence: incomePence - costPence, billingNote, alert: spendAlert(incomePence, costPence, costBasis) };
+}
+
+/**
+ * The owner's spend alert (1 Dec 2026; the same rule as the control plane's spendAlert.ts): the month's cloud cost reaching
+ * the HIGHER of 80% of net takings or £20. An alert only: nothing is ever switched off by it.
+ */
+export const SPEND_ALERT_FLOOR_PENCE = 2000;
+export function spendAlert(netTakingsPence, costPence, costBasis) {
+  const net = Math.max(0, Math.round(netTakingsPence || 0));
+  const thresholdPence = Math.max(SPEND_ALERT_FLOOR_PENCE, Math.round(net * 0.8));
+  const known = costBasis === 'billing' || costBasis === 'cost-model';
+  return { thresholdPence, reached: known && costPence >= thresholdPence, known };
 }
 
 /** A month like "2026-11" → "November 2026". */

@@ -2,11 +2,11 @@
  * "Your subjects" and "Places" under the Add card on the home screen (owner-approved board "Add (home)", 1 Dec 2026):
  * short lists from the open shoot, most photos first, each with a small photo and its count. "See all" opens Choose
  * grouped that way. Only names a person typed or confirmed are listed, and places come from the files' own GPS, worked
- * out on this device (homeInsights.ts). Nothing shows when there is nothing to list: no empty headings.
+ * out on this device (homeRows.ts). Nothing shows when there is nothing to list: no empty headings.
  */
 import { useMemo } from 'react';
 import type { V3Photo } from '../contract';
-import { homePlaces, homeSubjects, type HomeRow } from './homeInsights';
+import { homePlaces, homeSubjects, type HomeRow } from './homeRows';
 import { T, photoCount } from './text';
 
 function List({ id, title, note, seeAll, seeAllLabel, rows, onSeeAll }: {
