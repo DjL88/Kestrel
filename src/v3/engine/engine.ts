@@ -3262,7 +3262,7 @@ export function createV3Engine(): V3Engine {
     syncLanes();
     const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
     putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
-    // A Share save (a Formats save, kind 'share', or a carousel save, kind 'export') goes ahead of the edit queue, as an export does.
+    // A Share save (Formats or Carousel) goes ahead of the edit queue, as an export does.
     const exporting = request.kind === 'export' || request.kind === 'share';
     if (exporting) exportsActive += 1;
     const report = (done: number, total: number) => {

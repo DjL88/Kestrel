@@ -158,6 +158,19 @@ function engineReceiptTitle(job: V3Job): string {
   return T.jobExport;
 }
 
+/** Share counts only files actually written or handed to the browser, not processed panels or failed ZIP parts. */
+function shareWritten(job: Pick<V3Job, 'saved' | 'total'>): number {
+  return Math.min(job.saved?.count ?? 0, job.total);
+}
+
+/** The Formats/Carousel status line when it has no more specific format-and-photo receipt. */
+export function shareSaveProgressWords(job: Pick<V3Job, 'status' | 'done' | 'total' | 'saved'>): string {
+  if (job.status === 'running' || job.status === 'paused') return say('saveProgress', { done: job.done, total: job.total });
+  const count = shareWritten(job);
+  if (job.status === 'stopped') return say('saveStopped', { count });
+  return count > 0 ? say('saveDone', { count }) : T.savedNothing;
+}
+
 function engineSummary(job: V3Job): string {
   const failed = job.failed.length;
   if (job.kind === 'import') {
@@ -170,7 +183,7 @@ function engineSummary(job: V3Job): string {
   }
   // A Share save counts files (every chosen format of every photo), never photos.
   // It counts only the files really written (or handed to the browser), as the engine recorded them in `saved`.
-  if (job.kind === 'share') return say('receiptShare', { saved: Math.min(job.saved?.count ?? 0, job.total), total: job.total });
+  if (job.kind === 'share') return say('receiptShare', { saved: shareWritten(job), total: job.total });
   // A Share video is one file: its receipt says it was saved, or why not (the reason is also its item).
   if (job.kind === 'video') {
     if (job.status === 'stopped') return T.videoErrCancelled;

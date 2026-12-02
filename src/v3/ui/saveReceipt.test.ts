@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { V3Job, V3Snapshot } from '../contract';
+import type { V3Engine, V3Job, V3Snapshot, V3TaskRequest } from '../contract';
 import { endJob, newJob } from '../engine/jobs';
-import { contractJobs } from './jobs';
+import { contractJobs, shareSaveProgressWords } from './jobs';
+import { startCarouselSave } from './share/shareSave';
 import { T, say } from './text';
 
 const snap = (jobs: V3Job[]) => ({ jobs }) as unknown as V3Snapshot;
@@ -69,4 +70,26 @@ test('a Formats save (kind share) counts only the files really saved, says where
   const [none] = contractJobs(snap([formats({ failed: [{ id: 'a', name: 'A.NEF', message: 'msgExportFailed' }] })])).receipts;
   assert.equal(none.summary, T.savedNothing);
   assert.equal(none.failed, true);
+});
+
+test('Carousel starts a file-count Share job rather than a photo-count export job', () => {
+  const requests: V3TaskRequest[] = [];
+  const engine = { startTask(request: V3TaskRequest) { requests.push(request); return 'carousel'; } } as V3Engine;
+  assert.equal(startCarouselSave(engine, [], 92, true), 'carousel');
+  assert.equal(requests[0]?.kind, 'share');
+});
+
+test('the Share progress line and Jobs receipt count only the written Carousel panels', () => {
+  const base = newJob('c1', 'share', 'Carousel', 8, 0);
+  const failed = [{ id: 'zip', name: 'Carousel part 1.zip', message: 'msgExportFailed' }];
+  const partial = endJob({ ...base, done: 8, failed, saved: { count: 2, where: null } }, 1, false);
+  assert.equal(shareSaveProgressWords(partial), say('saveDone', { count: 2 }));
+  assert.equal(contractJobs(snap([partial])).receipts[0].summary, say('receiptShare', { saved: 2, total: 8 }));
+  const stopped = endJob({ ...base, done: 7, saved: { count: 2, where: null } }, 1, true);
+  assert.equal(shareSaveProgressWords(stopped), say('saveStopped', { count: 2 }));
+  assert.equal(contractJobs(snap([stopped])).receipts[0].summary, say('receiptShare', { saved: 2, total: 8 }));
+  const nothing = endJob({ ...base, done: 8, failed }, 1, false);
+  assert.equal(shareSaveProgressWords(nothing), T.savedNothing);
+  assert.equal(contractJobs(snap([nothing])).receipts[0].summary, T.savedNothing);
+  assert.equal(shareSaveProgressWords({ ...base, done: 5 }), say('saveProgress', { done: 5, total: 8 }));
 });

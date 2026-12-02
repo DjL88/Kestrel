@@ -574,8 +574,8 @@ export interface V3Job {
  */
 export interface V3TaskRequest {
   /**
-   * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
-   * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
+   * 'share': a Share Formats or Carousel save, whose job and receipt count written files. Formats can add a line for
+   * each output format. Export and Share jobs run ahead of the edit queue (preparing needed photos at their priority).
    * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
    * 'batch': a change to several photos at once (Set subject…, Apply edits to selected…): its receipt says what changed.
    * 'merge': several photos combined into a new one (a panorama or a focus stack); it can be stopped.
