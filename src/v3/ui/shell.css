@@ -224,6 +224,20 @@
   border-top: 1px solid var(--border-subtle); background: var(--bg-surface-raised); color: var(--text-primary); font: inherit; font-size: max(11px, 0.87em); text-align: left; cursor: pointer;
 }
 .v3-jobs-line progress { flex: 1; width: auto; }
+/* Phone Edit: save feedback shares the existing Jobs band, not a second row above the photo. */
+.v3-jobs-band { display: contents; }
+.v3-jobs-band:has(> .v3-phone-edit-jobs-save) { display: flex; flex: none; position: relative; background: var(--bg-surface-raised); }
+.v3-jobs-band:has(> .v3-phone-edit-jobs-save) .v3-jobs-line {
+  position: static; flex: 1 1 0; width: auto; min-width: 0; padding-inline-end: 8px;
+}
+.v3-jobs-band:has(> .v3-phone-edit-jobs-save) .v3-jobs-line progress { min-width: 0; }
+.v3-phone-edit-jobs-save {
+  display: flex; align-items: center; flex: 0 1 auto; max-width: calc(100% - 104px); min-width: 0;
+  padding-inline: 8px 12px; border-top: 1px solid var(--border-subtle); font-size: 0.8em; overflow-wrap: anywhere;
+}
+.v3-phone-edit-jobs-save .v3-saved { padding-inline: 0; text-align: start; line-height: 1.2; }
+.v3-phone-edit-jobs-save .v3-saved svg { flex: none; }
+.v3-phone-edit-jobs-save .v3-saved.is-failed { min-height: 44px; }
 .v3-jobs-list { display: flex; flex-direction: column; gap: 10px; }
 .v3-job-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .v3-job-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); }

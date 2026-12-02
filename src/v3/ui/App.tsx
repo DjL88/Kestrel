@@ -495,7 +495,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
             menu={menu}
           />
-          {phone && snapshot.saveState && <div className="v3-phone-photo-save">
+          {phone && !phoneEditTop && snapshot.saveState && <div className="v3-phone-photo-save">
             <SavedLine state={snapshot.saveState} onRetry={retryPhotoSave} />
           </div>}
           <div className="v3-stage-area">
@@ -564,8 +564,13 @@ export default function App({ engine }: { engine: V3Engine }) {
           </div>
           {phone && !phoneEditTop && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
           <CloudOfferCard snapshot={snapshot} onSettings={() => openSettingsAt('v3-set-cloud')} />
+          <div className="v3-jobs-band">
           <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
+            {phoneEditTop && snapshot.saveState && <div className="v3-phone-edit-jobs-save">
+              <SavedLine state={snapshot.saveState} onRetry={retryPhotoSave} />
+            </div>}
+          </div>
           {phone && <TabBar props={navProps} />}
         </div>
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />

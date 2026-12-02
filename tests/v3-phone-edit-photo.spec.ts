@@ -10,6 +10,9 @@ test('Phone Edit: the photo is the biggest thing, and the Jobs line is there and
   test.skip(testInfo.project.name !== 'phone', 'the phone layout');
   await openEdit(page, 2, { rest: true });
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-layout', 'phone');
+  const save = page.getByTestId('v3-photo-save-state');
+  await expect(save).toHaveAttribute('data-state', 'saved');
+  await expect(save).toBeVisible();
   const share = await page.evaluate(() => {
     const f = document.querySelector('.v3-edit-place .v3-frame')!.getBoundingClientRect();
     return (f.width * f.height) / (innerWidth * innerHeight);
@@ -21,6 +24,13 @@ test('Phone Edit: the photo is the biggest thing, and the Jobs line is there and
   await expect(page.getByTestId('v3-edit-sheet')).toHaveAttribute('data-sheet', 'half');
   const line = page.getByTestId('v3-jobs-line');
   await expect(line).toBeVisible();
+  const jobsBox = (await line.boundingBox())!;
+  const saveBox = (await save.boundingBox())!;
+  expect(jobsBox.width).toBeGreaterThanOrEqual(44);
+  expect(jobsBox.height).toBeGreaterThanOrEqual(44);
+  expect(saveBox.y).toBeGreaterThanOrEqual(jobsBox.y);
+  expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(jobsBox.y + jobsBox.height);
+  expect(saveBox.x).toBeGreaterThanOrEqual(jobsBox.x + jobsBox.width);
   await line.click();
   await expect(page.getByTestId('v3-jobs-list')).toBeVisible();
 });
