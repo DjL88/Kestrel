@@ -115,3 +115,22 @@ export function readinessBadge(photo: Pick<V3Photo, 'ready' | 'picked' | 'tier'>
   if (pending(ready.develop) || pending(ready.edit)) return { word: T.readyDeveloping, icon: 'sensor', kind: 'developing' };
   return ready.readyToEdit ? { word: T.readyToEdit, icon: 'tick', kind: 'ready' } : null;
 }
+
+/**
+ * What the row under the photo says when the picture on screen is not full detail (owner, 2 Dec: "Full detail t…" was
+ * all he could read, and a soft 100% looked like a bad photo). Short words that always fit, said ahead of everything
+ * else in the row, and the full explanation (what failed, what is on screen) as the tooltip. Null when the screen shows
+ * full detail, or the picture is not zoomed past what the review picture holds.
+ */
+export function detailAlert(progress: V3DetailProgress | null | undefined, nowMs: number, screen: string | null, enlarged: boolean):
+  { short: string; long: string; failed: boolean } | null {
+  const said = detailWords(progress, nowMs);
+  const joined = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' ');
+  if (said?.state === 'failed') return { short: T.detailNotFull, long: joined(said.word, screen), failed: true };
+  if (said?.state === 'waiting') return { short: T.detailShortWaiting, long: joined(said.word, screen), failed: false };
+  if (said) {
+    const seconds = Math.max(0, Math.round((nowMs - (progress?.startedAt ?? nowMs)) / 1000));
+    return { short: say('detailShortMaking', { seconds }), long: joined(said.word, screen), failed: false };
+  }
+  return enlarged ? { short: T.detailNotFullYet, long: screen ?? T.detailNotFullYet, failed: false } : null;
+}

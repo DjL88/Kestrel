@@ -426,7 +426,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={onGeometry} detailProgress={detail} touchFirst={phone}
               onProxy={setProxy} grid={lines} edited={edited}
-              tools={(
+              tools={(about) => (
                 <>
                   {phone && (
                     <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
@@ -436,7 +436,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} about={about} />
                 </>
               )} />
           </div>

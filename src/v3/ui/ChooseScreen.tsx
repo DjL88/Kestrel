@@ -37,7 +37,7 @@ import { useV3Settings } from './settings';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
-import { ChooseMenu, commonValue, type ChooseMenuAction, type ChooseMenuSeveral } from './ChooseMenu';
+import { ChooseMenu, commonValue, offersEditNext, type ChooseMenuAction, type ChooseMenuSeveral } from './ChooseMenu';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
 } from './chooseGroups';
@@ -45,7 +45,7 @@ import { moveInSections, sectionOf, type SectionLayout } from './chooseLayout';
 import { DockLayout } from './dock/DockLayout';
 import {
   CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, STAR_FILTERS, filterCounts, nextUndecided, searchPhotos, visiblePhotos,
-  type ChooseFilter, type ChooseSort,
+  type ChooseFilter, type ChooseSort, isEditing,
 } from './filters';
 import { recordingEngine, type CullStep } from './cullHistory';
 import { FocusCheck } from './FocusCheck';
@@ -372,6 +372,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     switch (action.type) {
       case 'edit': openInEdit(id); return;
       case 'large': setSelectedId(id); setLarge(true); return;
+      // To the front of Edit's queue (the engine's editNow), said in the usual message, nothing over the photo.
+      case 'editNext': engine.editNow(id); tell('info', T.msgEditNext); break;
       // Only from the person's click on Keep, Set aside or Undecided in the menu; each is one Undo step.
       case 'decision': cull.group(() => { for (const one of on) cull.setDecision(one, action.value); }); break;
       case 'rating': cull.group(() => { for (const one of on) cull.setRating(one, action.value); }); break;
@@ -535,7 +537,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {focusOpen && selected && <FocusCheck engine={cull} photo={selected} onClose={closeFocus} />}
       {compare && <BurstCompare engine={cull} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
       {menu && byId.get(menu.id) && (
-        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} several={several} />
+        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} several={several}
+          editNext={offersEditNext(byId.get(menu.id)!, snapshot.photos.some((p) => isEditing(p.edit.status)))} />
       )}
     </div>
   );

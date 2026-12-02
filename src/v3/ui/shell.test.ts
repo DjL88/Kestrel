@@ -338,3 +338,18 @@ test('jobs list: engine jobs carry Stop (exports, editing your best) and Pause (
   const reading = jobsFromSnapshot(snap([photo('a'), photo('b', { stage: 'arriving' })])).running[0];
   assert.equal(reading.canStop, undefined);
 });
+
+test('jobs: "Editing your best" always offers Pause and Stop, even when worked out from the photos (owner, 2 Dec)', async () => {
+  const { EDITING_ALL_JOB } = await import('../contract');
+  const photos = [
+    photo('a', { picked: true, edit: { ...photo('a').edit, status: 'ready' } }),
+    photo('b', { picked: true, edit: { ...photo('b').edit, status: 'queued' } }),
+  ];
+  const running = jobsFromSnapshot(snap(photos)).running.find((job) => job.id === 'edit')!;
+  assert.equal(running.engineId, EDITING_ALL_JOB, 'it has an id the engine answers to');
+  assert.equal(running.canStop, true);
+  assert.equal(running.canPause, true);
+  const paused = jobsFromSnapshot({ ...snap(photos), editingPaused: true }).running.find((job) => job.id === 'edit')!;
+  assert.equal(paused.state, 'paused', 'Pause shows as Resume');
+  assert.equal(paused.status, 'Paused');
+});

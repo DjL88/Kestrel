@@ -61,6 +61,8 @@ export interface CanvasToolbarProps {
   phone?: boolean;
   /** Edit's Zoom to eye (E): also offered in the zoom menu, so it is reachable where the row has no room for its button. */
   onZoomEye?: () => void;
+  /** "This photo" from the picture (where it comes from, its size, full detail): first in the View panel. */
+  about?: ReactNode;
 }
 
 export function CanvasToolbar(props: CanvasToolbarProps) {
@@ -84,6 +86,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         pressed={grid !== 'off'} onClick={props.onGrid} testId="v3-grid-toggle" />
       {!phone && (
         <ViewMenu>
+          {props.about}
           {props.marks}
           <button type="button" className="v3-view-item" aria-pressed={focusMode} aria-keyshortcuts="Shift+F" onClick={props.onFocusMode}
             title={focusMode ? T.focusModeExitTip : T.focusModeTip} data-testid="v3-focus-mode">

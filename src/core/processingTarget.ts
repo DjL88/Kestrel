@@ -656,7 +656,7 @@ export const LOOPBACK_BYTES_PER_SECOND = 500_000_000;
 // ---------------------------------------------------------------- where each stage's items ran
 
 /** Why an item that was routed to the cloud ran here instead. */
-export type FallbackReason = 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
+export type FallbackReason = 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off' | 'no-runs';
 
 export interface StageTally {
   stage: PipelineStage;
@@ -671,7 +671,7 @@ export interface StageTally {
 export const emptyTally = (stage: PipelineStage): StageTally => ({ stage, cloud: 0, device: 0, fellBack: 0, lastFallback: null });
 
 export const FALLBACK_WORDS: Readonly<Record<FallbackReason, string>> = {
-  offline: 'connection lost', timeout: 'the service took too long', refused: 'the service refused', error: 'the service failed', 'switched-off': 'cloud processing switched off',
+  offline: 'connection lost', timeout: 'the service took too long', refused: 'the service refused', error: 'the service failed', 'switched-off': 'cloud processing switched off', 'no-runs': 'no cloud runs left',
 };
 
 /** "12 in the cloud, 4 on this device — connection lost". Never claims more than the counts. */
