@@ -8,7 +8,8 @@ import type { V3Photo } from '../contract';
 import { firstVisibleIndex, revealTile, sectionLayout, sectionWindow, type SectionLayout } from './chooseLayout';
 import { gridGeometry } from './gridWindow';
 import { T } from './text';
-import { Tile, tileDomId } from './Tile';
+import { useSpeciesNames } from './subjectWords';
+import { Tile, tileDomId, tileSubject } from './Tile';
 
 export interface GridSection {
   id: string;
@@ -23,6 +24,8 @@ export interface GridSection {
 
 /** Header line height per group, px (0 when there is one group and nothing to say). */
 export const GROUP_HEADER = 34;
+/** The tile caption: two lines (50 px, 40 px on a phone), and one more line when a shown photo has a subject name. */
+export const NAME_LINE = 18;
 /** Owner, 30 Nov: 4 to 6 columns at 1440 px, so each photo is big enough to judge. */
 export const CHOOSE_MAX_COLUMNS = 6;
 
@@ -71,7 +74,11 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
 
   const width = size.width || 960;
   const height = size.height || 800;
-  const geometry = useMemo(() => gridGeometry({ width, count: flat.length, captionHeight: compact ? 40 : 50, maxColumns: CHOOSE_MAX_COLUMNS }), [width, flat.length, compact]);
+  // A named subject has its own line on the tile, so every row is one line taller once any shown photo is named.
+  const speciesNames = useSpeciesNames(false);
+  const named = useMemo(() => flat.some((photo) => tileSubject(photo, speciesNames) !== null), [flat, speciesNames]);
+  const captionHeight = (compact ? 40 : 50) + (named ? NAME_LINE : 0);
+  const geometry = useMemo(() => gridGeometry({ width, count: flat.length, captionHeight, maxColumns: CHOOSE_MAX_COLUMNS }), [width, flat.length, captionHeight]);
   const header = showHeaders ? GROUP_HEADER : 0;
   const layout = useMemo(() => sectionLayout(sections.map((s) => ({ id: s.id, count: s.photos.length })), geometry, header), [sections, geometry, header]);
   useEffect(() => onLayout(layout, height), [layout, height, onLayout]);
@@ -104,7 +111,7 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
         <Tile key={photo.id} photo={photo} top={header + row * geometry.rowHeight} left={col * (geometry.tileWidth + geometry.gap)}
           width={geometry.tileWidth} height={geometry.rowHeight - geometry.gap} selected={photo.id === selectedId}
           checked={checked.has(photo.id)} selecting={selecting} compact={compact}
-          onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} burstOpen={photo.groupSize > 1 && photo.groupId === openBurst} onExpand={onExpand} />,
+          onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} burstOpen={photo.groupSize > 1 && photo.groupId === openBurst} onExpand={onExpand} nameLine={named} />,
       );
     }
     groups.push(
