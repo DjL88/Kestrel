@@ -1,0 +1,94 @@
+name: Phone and tablet test builds
+
+# Test builds for the owner's own devices, started by hand (Actions › Phone and tablet test builds › Run workflow).
+# Nothing here publishes anywhere: no Play Store, no TestFlight, no website. The Android APK is signed with a throwaway
+# key made inside this job (never stored, never a store key), so it can only be side-loaded for testing, and Android
+# will not update it over a store build. The same as scripts/android/Build-Kestrel.ps1 on the laptop, but optimised
+# (release) Rust, because a debug build is far too slow for RAW photos on a phone.
+# iOS: the Rust library is compiled for iPhone and the simulator; installing on an iPhone needs the owner's Apple
+# signing certificate and profile, which this repository does not hold.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/mobile.yml']
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android-arm64
+      - name: Android SDK platform 37, build tools and NDK
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" "ndk;27.2.12479018" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - name: Version parity
+        run: node scripts/check-release-version.mjs
+      - name: Build the Android ARM64 APK (optimised)
+        run: npx --no-install tauri android build --apk --target aarch64
+      - name: Sign with a throwaway test key (side-loading only)
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          test -n "$unsigned" || { echo "No release APK was built."; exit 1; }
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/test.jks" -storepass testonly -keypass testonly \
+            -alias test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=InFlight test build, O=Not for distribution"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          version=$(node -p "require('./package.json').version")
+          out="InFlight-$version-android-arm64-${GITHUB_SHA::12}-test.apk"
+          "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:testonly --ks-key-alias test --out "$out" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify "$out"
+          rm -f "$RUNNER_TEMP/test.jks"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+          ls -l "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-test-apk
+          path: ${{ steps.apk.outputs.file }}
+          retention-days: 14
+
+  ios-compile:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ios
+      - name: The app's Rust library compiles for iPhone and the simulator (optimised)
+        run: |
+          cargo build --release --lib --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios
+          cargo build --release --lib --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim
