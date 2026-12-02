@@ -12,6 +12,8 @@ import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
+import { HomeInsights } from './HomeInsights';
+import { saveGroupBy } from './chooseGroups';
 import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
 import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
@@ -28,7 +30,8 @@ import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { CommandSearch } from './CommandSearch';
 import { LiveShootCard, useLiveShoot } from './LiveShoot';
-import { useCopyOriginals } from './CopyTo';
+import { CopyToSection, useCopyOriginals } from './CopyTo';
+import { canCopyOriginals } from '../../providers/copyOriginals';
 import { withLiveShoot } from './liveShootJob';
 import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
@@ -43,6 +46,7 @@ import { PlanSection } from './PlanSection';
 import { usePlanState } from './plans';
 import { usePlanSync } from './usePlan';
 import { RelinkCard } from './RelinkCard';
+import { AutoCorrectSection } from './AutoCorrectSection';
 import { SettingsSheet } from './SettingsSheet';
 import { SECTION_TAB, type SettingsTab } from './settingsTabs';
 import { UsageSection } from './UsageSection';
@@ -493,6 +497,12 @@ export default function App({ engine }: { engine: V3Engine }) {
                       projectCount={projects.state.projects.length}
                       onConnectDrive={() => openSettingsAt('v3-set-drives')}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
+                      onCarryOnEdit={content.photos > 0 ? () => go('edit') : undefined}
+                      insightsSlot={content.photos > 0 ? (
+                        <HomeInsights photos={snapshot.photos}
+                          onSeeSubjects={() => { saveGroupBy('subjects'); go('choose'); }}
+                          onSeePlaces={() => { saveGroupBy('place'); go('choose'); }} />
+                      ) : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
                       onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
@@ -542,6 +552,11 @@ export default function App({ engine }: { engine: V3Engine }) {
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          // Settings › Auto Correct (camera and lens names, #2210): its own tab.
+          autoCorrect={<AutoCorrectSection />}
+          // Settings › Files: Copy to (preview, off by default). Only where it can run (the desktop app on a computer), so the
+          // tab is not shown empty elsewhere.
+          files={canCopyOriginals() ? <CopyToSection /> : null}
           usage={proOn ? <UsageSection signedIn={account.profile !== null} onTopUp={() => setSheet('pro')} /> : null}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
