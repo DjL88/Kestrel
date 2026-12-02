@@ -125,18 +125,27 @@ export function pluralEn(name: string): string {
 export type KindGroupName =
   | { form: 'kind'; kind: SubjectKind }
   | { form: 'species'; kind: SubjectKind; species: string }
+  /** Every sure name in the group is this one, but not every photo has one: "White-throated Dippers · named on 38 of 102". */
+  | { form: 'named'; kind: SubjectKind; species: string; named: number; count: number }
   | { form: 'kinds'; kind: SubjectKind; count: number };
 
 /**
  * The name of one kind group from the sure species of its photos (one entry per photo, null when not sure): every photo
- * the same sure species → the species ("Puffins"); two or more sure species → the kind with a count ("Birds · 3 kinds");
- * otherwise the kind ("Birds"). A "may be", or a photo with no species, never lets a species name the group.
+ * the same sure species → the species ("Puffins"); some photos named, all the same, the rest unnamed → the species with
+ * how many carry it ("White-throated Dippers · named on 38 of 102", owner's decision 1 Dec 2026: the species model runs
+ * on the best and the picks only, so a whole shoot is rarely named); two or more sure species → the kind with a count
+ * ("Birds · 3 kinds"); otherwise the kind ("Birds"). A "may be" counts as unnamed and never names the group, and an
+ * unnamed photo is never claimed: the count says so.
  */
 export function kindGroupName(kind: SubjectKind, sureSpecies: readonly (string | null | undefined)[]): KindGroupName {
   if (!kindTakesSpecies(kind)) return { form: 'kind', kind };
   const names = new Set(sureSpecies.map((s) => s?.trim()).filter((s): s is string => Boolean(s)));
   const everyOne = sureSpecies.length > 0 && sureSpecies.every((s) => Boolean(s?.trim()));
   if (names.size === 1 && everyOne) return { form: 'species', kind, species: [...names][0] };
+  if (names.size === 1) {
+    const named = sureSpecies.filter((s) => Boolean(s?.trim())).length;
+    return { form: 'named', kind, species: [...names][0], named, count: sureSpecies.length };
+  }
   if (names.size > 1) return { form: 'kinds', kind, count: names.size };
   return { form: 'kind', kind };
 }

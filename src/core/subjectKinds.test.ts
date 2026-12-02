@@ -29,7 +29,10 @@ test('a species is plain only when sure, "may be" below, nothing when unknown or
 
 test('kind groups: one sure species names the group, several give a count, a "may be" never names it', () => {
   assert.deepEqual(kindGroupName('bird', ['Atlantic Puffin', 'Atlantic Puffin']), { form: 'species', kind: 'bird', species: 'Atlantic Puffin' });
-  assert.deepEqual(kindGroupName('bird', ['Atlantic Puffin', null, 'Atlantic Puffin']), { form: 'kind', kind: 'bird' }, 'one photo not sure: the kind');
+  // Owner's dippers (1 Dec): 38 of 102 named, all the same, the rest unnamed. The group says the name and how many carry it;
+  // the unnamed photos are never claimed. One sure name that disagrees still gives the count of kinds.
+  assert.deepEqual(kindGroupName('bird', ['Atlantic Puffin', null, 'Atlantic Puffin']), { form: 'named', kind: 'bird', species: 'Atlantic Puffin', named: 2, count: 3 });
+  assert.deepEqual(kindGroupName('bird', ['Atlantic Puffin', null, 'Razorbill']), { form: 'kinds', kind: 'bird', count: 2 });
   assert.deepEqual(kindGroupName('bird', ['Atlantic Puffin', 'Northern Gannet', 'Razorbill']), { form: 'kinds', kind: 'bird', count: 3 });
   assert.deepEqual(kindGroupName('bird', [null, undefined]), { form: 'kind', kind: 'bird' });
   assert.deepEqual(kindGroupName('aircraft', ['Atlantic Puffin']), { form: 'kind', kind: 'aircraft' });

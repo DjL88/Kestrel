@@ -128,7 +128,9 @@ test('subjects: labelled kinds first (a sure species names its group), look-alik
   const grouping = autoGrouping(photos, 'subjects');
   assert.deepEqual(grouping.groups.map((g) => g.photoIds), [['a', 'b', 'c'], ['d'], ['e'], ['f']]);
   assert.deepEqual(grouping.groups.map((g) => g.defaultKey), ['groupKind', 'groupKind', 'groupSubject', 'groupNoSubject']);
-  assert.deepEqual(grouping.groups[0].kindName, { form: 'kind', kind: 'bird' }, 'one bird has no sure species: "Birds"');
+  // One bird has no sure species: the group says the agreeing name and how many carry it (lead's decision, 1 Dec 2026).
+  assert.deepEqual(grouping.groups[0].kindName, { form: 'named', kind: 'bird', species: 'Atlantic Puffin', named: 2, count: 3 });
+  assert.equal(groupLabel(grouping.groups[0]), 'Atlantic Puffin · named on 2 of 3', 'never the bare name for a partly named group');
   assert.equal(grouping.groups[0].approximate, false);
   assert.equal(grouping.groups[2].approximate, true, 'look-alike groups stay approximate');
   const puffins = autoGrouping(photos.filter((p) => p.id !== 'b'), 'subjects');

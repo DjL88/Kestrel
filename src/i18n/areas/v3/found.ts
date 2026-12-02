@@ -30,6 +30,8 @@ export const found = {
   kindScene: "Scenes",
   /** A kind group with several sure species: "Birds · 3 kinds". */
   chGroupKinds: "{kind} · {count} kinds",
+  /** A kind group or chip whose named photos all agree, the rest unnamed: "White-throated Dippers · named on 38 of 102". */
+  chGroupNamedOf: "{species} · named on {named} of {count}",
   chBySubjectsHintPack: "By what each photo shows, then by look-alike subjects",
   chTipKindGroup: "Found by the subject labels pack on this device. Check before you share.",
   // The subject chip row in Choose.

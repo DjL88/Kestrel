@@ -83,3 +83,23 @@ test('a tile shows a known name only: a model\'s marked as a suggestion, "Not su
   assert.equal(tileSubject(kindOnly, undefined), null, 'no name: nothing, not "Birds" on every tile');
   assert.equal(tileSubject({ found: undefined }, undefined), null);
 });
+
+test('a group whose named photos all agree says the name and how many carry it (owner\'s dippers, 1 Dec)', async () => {
+  const { groupWords } = await import('./subjectWords');
+  const group = { id: 'g', photoIds: ['a'], defaultKey: 'groupKind', index: 1, kindName: { form: 'named', kind: 'bird', species: 'White-throated Dipper', named: 38, count: 102 } } as unknown as ShootGroup;
+  assert.equal(groupName(group, groupWords(), (name) => pluralSpecies(name, undefined, 'en-GB')), 'White-throated Dippers · named on 38 of 102');
+});
+
+test('the Subjects chip names the kind from agreeing named photos, and never from a "may be"', async () => {
+  const { groupWords } = await import('./subjectWords');
+  const { subjectChipWords } = await import('./chooseGroups');
+  const words = groupWords();
+  const bird = (name: string | null, sure = true) => ({ found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null },
+    subjectName: name ? { name, sure, source: 'model' } : null }) as unknown as V3Photo;
+  const en = (name: string) => pluralSpecies(name, undefined, 'en-GB');
+  assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird(null), bird('White-throated Dipper')], words, en),
+    { label: 'White-throated Dippers · named on 2 of 3', count: null });
+  assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('White-throated Dipper')], words, en), { label: 'White-throated Dippers', count: 2 });
+  assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper', false), bird(null)], words, en), { label: 'Birds', count: 2 }, 'a "may be" never names it');
+  assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('Grey Wagtail')], words, en), { label: 'Birds', count: 2 });
+});

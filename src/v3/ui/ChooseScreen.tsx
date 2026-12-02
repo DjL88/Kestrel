@@ -63,9 +63,9 @@ import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
-import { groupWords, hasSpeciesGuess, kindWord, pluralSpecies, useSpeciesNames } from './subjectWords';
+import { groupWords, hasSpeciesGuess, pluralSpecies, useSpeciesNames } from './subjectWords';
 import { PackConsentLine } from './PacksSection';
-import { subjectOf } from './chooseGroups';
+import { subjectChipWords, subjectOf } from './chooseGroups';
 import { notYetPicked, type ClientPicked } from './clientPicksChoose';
 import { ClientPicksBar } from './ClientPicksBar';
 import './choose.css';
@@ -629,12 +629,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {kinds.length > 0 && (
         <div className="v3-filters v3-subject-chips" role="group" aria-label={T.subjectChipsLabel} data-testid="v3-subject-chips">
           <span className="v3-segmented-label">{T.subjectChipsLabel}</span>
-          {kinds.map(({ kind, count }) => (
+          {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies); return (
             <button key={kind} type="button" className="v3-filter" aria-pressed={kindShown === kind} title={T.tipSubjectChip}
               onClick={() => setSubjectKind((now) => (now === kind ? null : kind))} data-kind={kind} data-testid="v3-subject-chip">
-              <span>{kindWord(kind)}</span> <span className="v3-filter-count">{num(count)}</span>
+              <span>{chip.label}</span>{chip.count !== null && <> <span className="v3-filter-count">{num(chip.count)}</span></>}
             </button>
-          ))}
+          ); })}
         </div>
       )}
 
