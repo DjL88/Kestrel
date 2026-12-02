@@ -1,3 +1,4 @@
+import { motionBlurKernel, motionBlurPixel, validMotionBlur } from './motionBlur';
 import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetail, applyPhotoEdit, blendEncoded8, decodeEncoded, encodeLinear, type PhotoEdit } from './photoEdits';
 import { hasActiveMasks, maskIsActive, maskParts, type Mask } from './maskTypes';
@@ -336,6 +337,8 @@ export function applyMasks(pixels: Uint8ClampedArray, width: number, height: num
     const local = { exposure: 0, warmth: 0, colour: 0, ...mask.edit } as PhotoEdit;
     if (consumed.has(mask.id)) { delete local.denoise; delete local.denoiseLuminance; }
     const adjusted = hasNoiseReduction(local) ? applyNoiseReduction(pixels, width, height, local) : new Uint8ClampedArray(pixels);
+    const blur = validMotionBlur(mask.motionBlur) ? motionBlurKernel(mask.motionBlur, context.imageEdge ?? Math.max(width, height)) : null;
+    const blurSample = new Uint8ClampedArray(4);
     applyPhotoEdit(adjusted, local);
     applyDetail(adjusted, width, height, local, context.imageEdge ?? Math.max(width, height));
     const pop = colourPopCentre(mask);
@@ -343,11 +346,14 @@ export function applyMasks(pixels: Uint8ClampedArray, width: number, height: num
       const a = alpha[i];
       if (a <= 0) continue;
       const j = i * 4;
-      if (pop !== undefined) colourPopAt(adjusted, j, 255, pop, mask.colourPopWidth);
+      if (blur) motionBlurPixel(adjusted, width, height, i, alpha, blur.taps, blurSample);
+      const sample = blur ? blurSample : adjusted;
+      const k = blur ? 0 : j;
+      if (pop !== undefined) colourPopAt(sample, k, 255, pop, mask.colourPopWidth);
       // Linear-light mix, same convention as the 16-bit master (no dark fringe at feathered edges).
-      pixels[j] = blendEncoded8(pixels[j], adjusted[j], a);
-      pixels[j + 1] = blendEncoded8(pixels[j + 1], adjusted[j + 1], a);
-      pixels[j + 2] = blendEncoded8(pixels[j + 2], adjusted[j + 2], a);
+      pixels[j] = blendEncoded8(pixels[j], sample[k], a);
+      pixels[j + 1] = blendEncoded8(pixels[j + 1], sample[k + 1], a);
+      pixels[j + 2] = blendEncoded8(pixels[j + 2], sample[k + 2], a);
     }
   }
 }

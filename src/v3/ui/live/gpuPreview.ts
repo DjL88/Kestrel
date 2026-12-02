@@ -10,6 +10,7 @@
  *
  * The pure parts (what is drawn) are unit-tested in gpuPreview.test.ts; the drawing needs a browser.
  */
+import { validMotionBlur } from '../../../core/motionBlur';
 import { MASK_EDIT_KEYS, maskIsActive, validColourPop, type LocalEdit, type Mask } from '../../../core/maskTypes';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../../core/photoEdits';
 import { renderEditOnGpu } from '../../../providers/webglEdit';
@@ -76,7 +77,7 @@ export function gpuAvailable(): boolean {
 
 // The current shader lacks Colour Pop. Do not swap in an unfiltered or stale draft.
 export const draftHasExactOnlyMasks = (recipe: PhotoEdit): boolean =>
-  Boolean(recipe.masks?.some(mask => maskIsActive(mask) && validColourPop(mask.colourPop)));
+  Boolean(recipe.masks?.some(mask => maskIsActive(mask) && (validMotionBlur(mask.motionBlur) || validColourPop(mask.colourPop))));
 
 export interface DraftSource {
   bitmap: ImageBitmap | HTMLCanvasElement;

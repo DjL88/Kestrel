@@ -11,7 +11,7 @@ import { isCombined, isDenoiseKey, type Mask } from './maskTypes';
  * `<id>-instance-N-<label>` subject masks override the subject strength per individual; `<id>-eye-N` radial masks
  * override it again inside an eye. Each carries only `denoise` (colour) and `denoiseLuminance` (grain), 0 to 2.
  */
-const noiseOnly = (mask: Mask) => mask.colourPop === undefined && Object.keys(mask.edit).every(isDenoiseKey);
+const noiseOnly = (mask: Mask) => mask.motionBlur === undefined && mask.colourPop === undefined && Object.keys(mask.edit).every(isDenoiseKey);
 
 export function isDenoisePair(background: Mask, subject: Mask | undefined): subject is Extract<Mask, { kind: 'subject' }> {
   return background.kind === 'subject' && subject?.kind === 'subject' &&

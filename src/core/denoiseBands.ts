@@ -3,7 +3,7 @@ import { isDenoiseKey, type Mask } from './maskTypes';
 /** Only denoise-only recipes can use this bounded path. Other local operations
  * may have wider or sequential neighbourhood dependencies. */
 export function denoiseOnlyMasks(masks: readonly Mask[] | undefined): boolean {
-  return !!masks?.length && masks.every(mask => Object.keys(mask.edit).every(isDenoiseKey));
+  return !!masks?.length && masks.every(mask => mask.motionBlur === undefined && mask.colourPop === undefined && Object.keys(mask.edit).every(isDenoiseKey));
 }
 
 export interface DenoiseBand { y: number; rows: number; start: number; height: number }

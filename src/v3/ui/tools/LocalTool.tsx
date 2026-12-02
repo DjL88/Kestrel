@@ -23,6 +23,7 @@ import {
   type MaskRefusal, type V3LayerKey, type V3LayerKind,
 } from '../../../core/v3Masks';
 import { addUserLayer, selectionToGrid, userLayers } from '../adjustLogic';
+import { MaskMotionBlur } from './MaskMotionBlur';
 import { CommitSlider } from '../CommitSlider';
 import type { EditTabSlotProps } from '../editTabSlots';
 import { namedStep } from '../historyStore';
@@ -425,6 +426,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                 onDraft={setBrushSize} onCommit={setBrushSize} testId="v3-brush-size" />
             </>
           )}
+
+          <MaskMotionBlur key={selected.id} value={selected.motionBlur} onChange={(motionBlur, what) => {
+            if (motionBlur) setShow(false);
+            change(updateLayer(masks, selected.id, (layer) => ({ ...layer, motionBlur })), what, false);
+          }} />
 
           <CommitSlider label={T.maskFeather} min={0} max={100} step={1} value={Math.round(selected.feather * 100)} format={(v) => percent(v)}
             hint={T.tipMaskFeather} testId="v3-mask-feather"

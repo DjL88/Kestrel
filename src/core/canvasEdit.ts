@@ -1,4 +1,5 @@
 import { applyDetail, applyPhotoEdit, hasDetail, isNeutralEdit, isNeutralGlobal, isNeutralTone, type PhotoEdit } from './photoEdits';
+import { motionBlurKernel, validMotionBlur } from './motionBlur';
 import { applyMasks, fullContext, type MaskContext } from './masks';
 import { applyFinishing, hasFinishing } from './finishing';
 import { applyDehaze } from './dehaze';
@@ -57,7 +58,7 @@ function applyCanvasFinishing(canvas: HTMLCanvasElement, edit: PhotoEdit, mask: 
   applyFinishing(pixels.data, canvas.width, canvas.height, edit, mask, imageEdge);
   context.putImageData(pixels, 0, 0);
 }
-import { hasActiveMasks, usesDetail } from './maskTypes';
+import { hasActiveMasks, LOCAL_DETAIL_KEYS, usesDetail } from './maskTypes';
 import { applyNoiseReduction, hasNoiseReduction } from './noiseReduction';
 import { denoiseHalo, originalDenoiseStrips, denoiseOnlyMasks } from './denoiseBands';
 import { applyCanvasTrueDetailAi, preloadTrueDetailAi, trueDetailAiReady, TRUEDETAIL_AI_MISSING } from './trueDetailAiCanvas';
@@ -91,8 +92,12 @@ function* canvasMaskBands(canvas: HTMLCanvasElement, edit: PhotoEdit, mask: Mask
   if (!context) throw new Error('Canvas unavailable');
   // Bound all denoise-only masks, including independent subject overrides.
   // Keep the existing full-frame size guard and mixed-detail path unchanged.
-  if (edit.masks && denoiseOnlyMasks(edit.masks) && canvas.width * canvas.height <= 80_000_000) {
-    const halo = denoiseHalo(edit.masks);
+  const blurHalo = edit.masks?.reduce((halo, layer) => halo + (!layer.hidden && validMotionBlur(layer.motionBlur)
+    ? motionBlurKernel(layer.motionBlur, imageEdge).halo : 0), 0) ?? 0;
+  const onlyPointwiseOrBlur = edit.masks?.some(layer => !layer.hidden && validMotionBlur(layer.motionBlur)) &&
+    edit.masks.every(layer => layer.hidden || LOCAL_DETAIL_KEYS.every(key => !layer.edit[key]));
+  if (edit.masks && (denoiseOnlyMasks(edit.masks) || onlyPointwiseOrBlur) && canvas.width * canvas.height <= 80_000_000) {
+    const halo = denoiseHalo(edit.masks) + blurHalo;
     for (const { band, pixels } of originalDenoiseStrips(canvas.width, canvas.height, halo,
       band => context.getImageData(0, band.start, canvas.width, band.height))) {
       applyMasks(pixels.data, canvas.width, band.height, edit.masks, {
