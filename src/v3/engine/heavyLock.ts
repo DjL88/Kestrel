@@ -62,6 +62,8 @@ export interface HeavyLock {
   slots(): number;
   /** Slots kept beyond `slots` for the photo on screen and the 100% stage only (tiers 1 and 2); 0 for none. */
   reserve(slots: number): void;
+  /** A waiter's class getter may now say something else (the photo on screen moved to the head of the edit queue): look again. */
+  nudge(): void;
 }
 
 interface Waiter {
@@ -134,5 +136,6 @@ export function createHeavyLock(initialSlots = 1): HeavyLock {
     resize: (slots: number) => { size = slotCount(slots); next(); },
     slots: () => size,
     reserve: (slots: number) => { reserved = Number.isFinite(slots) && slots > 0 ? Math.floor(slots) : 0; next(); },
+    nudge: () => next(),
   };
 }

@@ -68,6 +68,7 @@ import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { WORKING_COPY_MADE } from './protocol';
+import { foregroundReserve, PIPELINE_BESIDE_PREVIEW } from '../../core/workPriority';
 import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -1158,8 +1159,15 @@ export function createV3Engine(): V3Engine {
 
   const importPaused = (rec: Rec) => !!rec.importId && jobs.get(rec.importId)?.status === 'paused';
 
+  /** A measure waiting for a held slider to be let go (workPriority.ts: no new import work while one is held). */
+  let measureResume: ReturnType<typeof setTimeout> | null = null;
   const pumpMeasure = () => {
     if (disposed) return;
+    const may = backgroundMayStart(drag, now());
+    if (!may.ok) {
+      if (!measureResume) measureResume = setTimeout(() => { measureResume = null; pumpMeasure(); }, may.waitMs);
+      return;
+    }
     syncLanes();
     trimMeasure();
     while (measureQueue.length) {
@@ -1882,7 +1890,7 @@ export function createV3Engine(): V3Engine {
     // Auto's suggestion to bring the highlights back, once measured, stays part of Auto's recipe after re-analyses
     // (which measure the recovered develop, so would not suggest it again).
     const auto: V3AutoResult = rec.recoverySuggested !== undefined ? { ...reply.auto, recipe: withRecovery(reply.auto.recipe, rec.recoverySuggested) } : reply.auto;
-    if (reply.bitmap) { closeBitmap(rec.exact); rec.exact = reply.bitmap; rec.exactSeq += 1; }
+    if (reply.bitmap) { closeBitmap(rec.exact); rec.exact = reply.bitmap; rec.exactSeq += 1; exactShown(rec); }
     setEdit(rec, {
       status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe, strength: rec.strength,
       beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
@@ -2105,6 +2113,8 @@ export function createV3Engine(): V3Engine {
     return byId.get(id)?.photo ?? null;
   };
 
+  /** Wakes the edit pump while it waits for the running pick (a photo was put in front of the queue). */
+  let wakePump: (() => void) | null = null;
   const pumpEdits = async () => {
     if (pumping) return;
     pumping = true;
@@ -2133,8 +2143,10 @@ export function createV3Engine(): V3Engine {
         const slotFree = new Promise<void>((resolve) => { freed = resolve; });
         const letGo = () => { release(); freed(); };
         const run = editOne(rec, false, letGo).catch(() => undefined).finally(letGo);
-        // One slot: wait until it is free again before the next head is read.
-        if (heavy.slots() <= 1) await Promise.race([run, slotFree]);
+        // One slot: wait until it is free again before the next head is read, or until the photo on screen comes to the
+        // head of the queue: it then takes the slot kept for it (workPriority.ts foregroundReserve) without waiting here.
+        if (heavy.slots() <= 1) await Promise.race([run, slotFree, new Promise<void>((resolve) => { wakePump = resolve; })]);
+        wakePump = null;
       }
     } finally {
       pumping = false;
@@ -2155,6 +2167,9 @@ export function createV3Engine(): V3Engine {
     if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
     if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null, timing: { queuedAt: now() } });
     syncLanes();
+    // A photo put in front (on screen, asked for now, or wanted by a save) is not held behind the pick running now: the
+    // pump looks at the head again and the lock re-reads its class (the photo on screen may take the reserved slot).
+    if (front) { wakePump?.(); heavy.nudge(); }
     void pumpEdits();
   };
 
@@ -2317,6 +2332,7 @@ export function createV3Engine(): V3Engine {
       rec.exactSeq += 1;
       const at = now();
       mark('v3:exact', { id: rec.id, ms: Math.round(at - askedAt), renderMs: Math.round(reply.ms) });
+      exactShown(rec);
       setEdit(rec, {
         renderState: 'exact', exactAt: at, exactSeq: rec.exactSeq,
         message: rec.photo.edit.message === 'msgEditFailed' || rec.photo.edit.message === 'msgEditTimedOut' ? null : rec.photo.edit.message,
@@ -2547,9 +2563,17 @@ export function createV3Engine(): V3Engine {
     else pipelineResume = setTimeout(() => { pipelineResume = null; pipeline.pause(false); }, DRAG_PAUSE_MS);
   };
 
+  /** When the photo on screen came on screen, until its exact picture lands ('v3:focus-exact', the owner's tier 1). */
+  let focusShownAt: { id: string; at: number } | null = null;
+  /** An exact picture landed (from its analyse or a render): the photo on screen's first one is measured. */
+  const exactShown = (rec: Rec) => {
+    if (focusShownAt?.id !== rec.id) return;
+    measureSince('v3:focus-exact', focusShownAt.at, { id: rec.id, editing: editQueue.length, importing: arrivingCount + measureQueue.length });
+    focusShownAt = null;
+  };
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
     const onScreen = id && byId.has(id) ? id : null;
-    if (onScreen !== focusId) leaveUpgrade();
+    if (onScreen !== focusId) { leaveUpgrade(); focusShownAt = onScreen ? { id: onScreen, at: now() } : null; }
     focusId = onScreen;
     pipeline.focus(focusId);
     syncLanes();
@@ -2707,12 +2731,22 @@ export function createV3Engine(): V3Engine {
    * pipeline starts fewer tasks, and an edit lane takes its new tone helpers at its next render (TonePool.resize).
    * Live drafts are drawn on the GPU by the page (src/v3/ui/live/gpuPreview.ts) and take no lane.
    */
+  /** The photo on screen is waiting for or being developed or analysed: tier 1 in the one order (workPriority.ts). */
+  const previewBusy = (): boolean => {
+    const rec = focusId ? byId.get(focusId) : undefined;
+    const status = rec?.photo.edit.status;
+    return status === 'queued' || status === 'developing' || status === 'editing';
+  };
+
   function syncLanes(): void {
     if (disposed) return;
     const next = coreBudget({ ...device, activity: laneActivity() });
     // The measure workers busy now (a HEIC still being decoded counts: its slot is taken), and while photos wait to be
     // measured, the workers they will take: a measure that has just finished never lends its core to the pipeline.
-    const pipe = pipelineWorkers(next, measuringNow(), measureQueue.length);
+    // While the photo on screen is being developed or analysed (tier 1, workPriority.ts), the pipeline keeps at most
+    // PIPELINE_BESIDE_PREVIEW tasks going: its models compete for the same cores and memory.
+    const fair = pipelineWorkers(next, measuringNow(), measureQueue.length);
+    const pipe = previewBusy() ? Math.min(fair, PIPELINE_BESIDE_PREVIEW) : fair;
     if (pipe !== pipelineSize) { pipelineSize = pipe; pipeline.scheduler.replan(poolPlan()); }
     const resized = !sameBudget(budget, next);
     if (resized) budget = next;
@@ -2739,6 +2773,10 @@ export function createV3Engine(): V3Engine {
       route: develop.route() === 'native' ? 'native' : 'wasm', mobile: device.mobile, cores: device.cores, deviceMemoryGB: device.deviceMemoryGB,
       freeMemoryBytes: freeMemoryMB === undefined ? null : freeMemoryMB * 1024 * 1024, budget,
     });
+    // The photo on screen's own slot beyond the pool's (workPriority.ts): desktop with enough memory measured free.
+    heavy.reserve(foregroundReserve({
+      route: develop.route() === 'native' ? 'native' : 'wasm', mobile: device.mobile, freeMemoryBytes: freeMemoryMB === undefined ? null : freeMemoryMB * 1024 * 1024,
+    }));
     if (developPool?.size === pool.size) { developPool = pool; return; }
     developPool = pool;
     heavy.resize(pool.size);
@@ -3550,6 +3588,7 @@ export function createV3Engine(): V3Engine {
     forgetAll();
     disposed = true;
     if (memoryTimer) { clearInterval(memoryTimer); memoryTimer = null; }
+    if (measureResume) { clearTimeout(measureResume); measureResume = null; }
     stopScreenWorker();
     failLane('foreground', 'msgEditFailed');
     failLane('background', 'msgEditFailed');
