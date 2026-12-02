@@ -13,7 +13,8 @@ export function direction(from: Place, to: Place): 'forward' | 'back' {
   return ORDER.indexOf(to) < ORDER.indexOf(from) ? 'back' : 'forward';
 }
 
-type WithTransitions = Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
+type ViewTransitionLike = { finished: Promise<void>; ready?: Promise<void>; updateCallbackDone?: Promise<void> };
+type WithTransitions = Document & { startViewTransition?: (update: () => void) => ViewTransitionLike };
 
 export function movePlace(from: Place, to: Place, apply: () => void, calm: boolean): void {
   const doc = typeof document === 'undefined' ? null : (document as WithTransitions);
@@ -23,6 +24,10 @@ export function movePlace(from: Place, to: Place, apply: () => void, calm: boole
   root.dataset.v3Going = direction(from, to);
   try {
     const transition = doc.startViewTransition(() => { flushSync(apply); });
+    // A quick second move skips this one's slide: the browser then rejects its ready (and possibly update) promise
+    // ("Transition was skipped"). The place still changes; only the animation is dropped, so that is not an error.
+    void transition.ready?.catch(() => undefined);
+    void transition.updateCallbackDone?.catch(() => undefined);
     void transition.finished.catch(() => undefined).finally(() => { delete root.dataset.v3Going; });
   } catch {
     delete root.dataset.v3Going;
