@@ -272,3 +272,13 @@ export function shortDate(at: number, language: string): string {
 export function carryOnName(record: Pick<V3ProjectRecord, 'title'> | null, firstPhoto: { name: string } | null): string {
   return record?.title.trim() || firstPhoto?.name || '';
 }
+
+/** Fold a name for searching: letter case and accents ignored ("cafe" finds "Café"), runs of spaces made one. */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Projects home › Search projects: every word typed must appear in the name, in any order. Empty keeps them all. */
+export function searchProjects<P extends { title: string }>(list: readonly P[], query: string): P[] {
+  const words = fold(query).split(' ').filter(Boolean);
+  if (!words.length) return [...list];
+  return list.filter((record) => { const name = fold(record.title); return words.every((word) => name.includes(word)); });
+}

@@ -12,4 +12,6 @@ export const homeWords = {
   homeSeeAll: "See all",
   homeSeeAllSubjects: "See all subjects in Choose",
   homeSeeAllPlaces: "See all places in Choose",
+  homeSearchProjects: "Search projects",
+  homeSearchNone: "No project name has “{text}” in it.",
 };

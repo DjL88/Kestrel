@@ -185,3 +185,14 @@ test('project swipe: only a clearly sideways move swipes (scrolling stays the pa
   assert.equal(swipeSettles(-SWIPE_REVEAL / 2 - 1), true);
   assert.equal(swipeSettles(-20), false);
 });
+
+test('Search projects: case and accents ignored, every word in any order, empty keeps the list', async () => {
+  const { searchProjects } = await import('./projects');
+  const list = [{ title: 'Café shoot, Lyon' }, { title: 'Garden birds' }, { title: 'Estuary waders 9 Nov' }];
+  assert.deepEqual(searchProjects(list, 'cafe').map((p) => p.title), ['Café shoot, Lyon']);
+  assert.deepEqual(searchProjects(list, '  LYON   café ').map((p) => p.title), ['Café shoot, Lyon']);
+  assert.deepEqual(searchProjects(list, 'birds garden').map((p) => p.title), ['Garden birds']);
+  assert.deepEqual(searchProjects(list, 'nov').map((p) => p.title), ['Estuary waders 9 Nov']);
+  assert.deepEqual(searchProjects(list, 'owls'), []);
+  assert.equal(searchProjects(list, '').length, 3);
+});
