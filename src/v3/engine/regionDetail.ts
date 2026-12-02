@@ -5,7 +5,8 @@
  *
  * Instead of developing the whole RAW at full size (about a minute for a 45 MP frame in the browser), the detail view
  * asks the decoder for one region of the full-size develop (crates/kestrel-raw `RegionDevelop`): the tiles on screen and
- * the subject's box, each with 30% more on every side, plus room for the edit's own filters. Panning past it develops
+ * a nearby subject's box, each with 30% more on every side, plus room for the edit's own filters. Distant subject
+ * prefetch is bounded so it cannot turn a small viewport into a nearly full-frame request. Panning past it develops
  * the next region (the decoder keeps the file open, so that is only the region's own work). Exports still develop the
  * whole picture.
  *
@@ -25,6 +26,8 @@ import type { V3Box, V3PixelRect } from '../contract';
 export const REGION_PAD = 0.3;
 /** At least this many pixels of context the staged edit (lens geometry, colour and luminance denoise, detail) may read. */
 export const REGION_MARGIN_MIN = 256;
+/** Optional subject prefetch may at most double the viewport's developed pixel area, including filter context. */
+export const SUBJECT_PREFETCH_AREA_FACTOR = 2;
 
 /** The edit gives the same pixels on part of the picture as on the whole, so a region develop can carry it. */
 export function regionSafe(recipe: PhotoEdit): boolean {
@@ -69,7 +72,8 @@ export function padded(rect: V3PixelRect, full: PixelSize, pad = REGION_PAD): V3
 
 /**
  * The region to develop for these tiles: the tiles' extent and the subject's box (fractions of the upright picture; null
- * when there is none), each padded 30% on every side, together, then widened by the edit's context margin.
+ * when there is none), each padded 30% on every side, then widened by the edit's context margin. If including
+ * the subject would exceed the viewport area budget, develop only the viewport; a later pan can request the subject.
  */
 export function regionFor(rects: readonly V3PixelRect[], subject: V3Box | null, full: PixelSize): V3PixelRect | null {
   const parts: V3PixelRect[] = [];
@@ -79,6 +83,7 @@ export function regionFor(rects: readonly V3PixelRect[], subject: V3Box | null, 
     const x1 = Math.max(...wanted.map((r) => r.x + r.width)), y1 = Math.max(...wanted.map((r) => r.y + r.height));
     parts.push(padded(clip(full, x0, y0, x1, y1), full));
   }
+  const viewport = parts.find((p) => p.width > 0 && p.height > 0);
   if (subject && subject.w > 0 && subject.h > 0) {
     parts.push(padded(clip(full, subject.x * full.width, subject.y * full.height, (subject.x + subject.w) * full.width, (subject.y + subject.h) * full.height), full));
   }
@@ -87,7 +92,12 @@ export function regionFor(rects: readonly V3PixelRect[], subject: V3Box | null, 
   const m = regionMargin(full);
   const x0 = Math.min(...usable.map((r) => r.x)), y0 = Math.min(...usable.map((r) => r.y));
   const x1 = Math.max(...usable.map((r) => r.x + r.width)), y1 = Math.max(...usable.map((r) => r.y + r.height));
-  return clip(full, x0 - m, y0 - m, x1 + m, y1 + m);
+  const combined = clip(full, x0 - m, y0 - m, x1 + m, y1 + m);
+  if (viewport && usable.length > 1) {
+    const visible = clip(full, viewport.x - m, viewport.y - m, viewport.x + viewport.width + m, viewport.y + viewport.height + m);
+    if (combined.width * combined.height > SUBJECT_PREFETCH_AREA_FACTOR * visible.width * visible.height) return visible;
+  }
+  return combined;
 }
 
 /**
