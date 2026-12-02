@@ -1,5 +1,6 @@
 /** The admin console routes (/v1/admin/*): allow-listed staff only. */
 import type { Route } from './http.ts';
+import { netTakingsOf, spendAlertFor } from './spendAlert.ts';
 import crypto from 'node:crypto';
 import { SWITCHABLE_FEATURES, defaultOn, switchableFeature } from '../../../src/core/featureSwitches.ts';
 import { parseFlagSet, MAX_GRANT_FLAGS } from '../../../src/core/featureFlags.ts';
@@ -364,6 +365,7 @@ export function adminRoutes(ctx: AppContext): Route[] {
           invoiceNumber: t.invoiceNumber, paidAt: t.paidAt, status: t.status, store: t.store ?? null, currency: t.currency,
           netPence: t.netPence, taxPence: t.taxPence, totalPence: t.totalPence, storeFeeMinor: t.storeFeeMinor ?? null,
           buyer: t.buyer ? { currency: t.buyer.currency, totalMinor: t.buyer.totalMinor, taxMinor: t.buyer.taxMinor } : null,
+          product: t.product ?? null,
         })),
         costModel: sp ? { reservedPence: await sp.guard.spent(monthStartMs), ceilingPence: sp.ceilingPence } : null,
       });
@@ -394,10 +396,17 @@ export function adminRoutes(ctx: AppContext): Route[] {
       const t = now();
       const month = new Date(t).toISOString().slice(0, 7);
       const sp = options.spend;
-      const [proSubscribers, spentPence] = await Promise.all([
+      const p = options.payments;
+      const [proSubscribers, spentPence, monthSales] = await Promise.all([
         options.proSubscriberCounts ? options.proSubscriberCounts().catch(() => null) : Promise.resolve(null),
         sp ? sp.guard.spent(t).catch(() => null) : Promise.resolve(null),
+        !p ? Promise.resolve(null) : (p.listTransactionsForMonth
+          ? p.listTransactionsForMonth(month)
+          : p.listTransactions(1000).then((all) => all.filter((x) => x.supplyDate.startsWith(month)))).catch(() => null),
       ]);
+      // The owner's alert (spendAlert.ts): never a stop. Here the cost is the cost model's; /Admin › Money can use Google's bill.
+      const takings = monthSales ? netTakingsOf(monthSales) : null;
+      const spendAlert = takings && spentPence !== null ? { month, ...spendAlertFor(takings.pence, spentPence, 'cost-model', takings.otherCurrency) } : null;
       return adminDone(claims, 'overview', '', {
         ...(await store.counts()),
         aiDisabled: (await store.getSetting('ai_disabled')) === '1',
@@ -407,6 +416,7 @@ export function adminRoutes(ctx: AppContext): Route[] {
         paymentsConnected: !!options.payments,
         proSubscribers,
         spend: sp && spentPence !== null ? { month, spentPence, ceilingPence: sp.ceilingPence } : null,
+        spendAlert,
         // The last website contact message that could not be emailed to the owner (it is still in Messages); null once one goes.
         contactMailProblem: await (async () => { try { const v = JSON.parse((await store.getSetting('contact_mail_problem')) || 'null'); return v && typeof v.problem === 'string' ? { atMs: Number(v.atMs) || null, problem: v.problem } : null; } catch { return null; } })(),
       });

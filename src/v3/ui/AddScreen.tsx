@@ -12,7 +12,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { NewProjectForm, ProjectName } from './ProjectName';
-import { carryOnPhotos } from './homeInsights';
+import { carryOnPhotos } from './homeRows';
 import { ProviderIcon } from '../../components/ProviderIcon';
 import type { V3LinkedFile } from '../contract';
 import { CloudBrowser } from './CloudBrowser';

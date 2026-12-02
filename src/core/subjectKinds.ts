@@ -50,6 +50,38 @@ export function kindOfLabels(labels: readonly KindLabel[] | null | undefined): S
   return best ? KIND_OF_LABEL[best] ?? null : null;
 }
 
+/** Kinds that describe a photo's background or setting rather than a subject the finder boxed. */
+const BACKGROUND_KINDS: ReadonlySet<SubjectKind> = new Set(['landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene', 'plant', 'flower']);
+/** Kinds the subject finder (RF-DETR's COCO classes) sees well: a whole-frame label of these needs its box. */
+const FINDER_SEES: ReadonlySet<SubjectKind> = new Set(['person', 'vehicle']);
+/** The finder's labels for living subjects (src/core/objectDetection.ts SUBJECT_CLASSES). */
+const FINDER_LIVING: ReadonlySet<string> = new Set(['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
+
+/**
+ * The subject labels (SigLIP 2 on the whole frame) as far as the subject finder lets them stand; an empty list (unknown)
+ * where it contradicts them. Unknown stays unknown (CLAUDE.md): the labels' cut-offs are not calibrated yet
+ * (src/core/subjectLabels.ts), and the whole frame of a small bird on river rocks reads as the river, the sky or a
+ * branch. Owner's Windows test, 1 Dec 2026: dippers and kingfishers labelled "Plant", "Person" and "Vehicle", a camera
+ * "Vehicle", and no species named because the river label made the photo non-living.
+ *
+ * - The finder boxed a bird or an animal: a background label (landscape, the sea, the sky, a building, a plant or a
+ *   flower), a person or a car describes the setting or is wrong, so it is dropped. An aircraft label stands (a distant
+ *   aircraft is often boxed as a bird, and `livingSubjectFrom` trusts the labels there), as does any animal label.
+ * - The finder looked and boxed nothing: a person or a car is not claimed, since it sees both well. Background labels
+ *   and an aircraft (a speck it missed) stand.
+ * - No finder answer on this device (`finderRan` false: switched off, not installed, failed): the labels stand alone.
+ */
+export function labelsTheSubjectAllows<L extends KindLabel>(labels: readonly L[] | null, subject: { label: string | null; source: string } | null,
+  finderRan: boolean): L[] | null {
+  if (!labels) return null;
+  const kind = kindOfLabels(labels);
+  if (!kind || !finderRan) return [...labels];
+  const boxed = subject && (subject.source === 'detector' || subject.source === 'detector-at-focus') ? subject.label?.toLowerCase() ?? null : null;
+  if (boxed && FINDER_LIVING.has(boxed)) return BACKGROUND_KINDS.has(kind) || FINDER_SEES.has(kind) ? [] : [...labels];
+  if (!boxed && FINDER_SEES.has(kind)) return [];
+  return [...labels];
+}
+
 export const isSubjectKind = (value: unknown): value is SubjectKind => typeof value === 'string' && (SUBJECT_KINDS as readonly string[]).includes(value);
 
 /** Can a photo of this kind carry a species name? (Unknown kind: yes, the species model only runs on living subjects' crops.) */
@@ -93,18 +125,27 @@ export function pluralEn(name: string): string {
 export type KindGroupName =
   | { form: 'kind'; kind: SubjectKind }
   | { form: 'species'; kind: SubjectKind; species: string }
+  /** Every sure name in the group is this one, but not every photo has one: "White-throated Dippers · named on 38 of 102". */
+  | { form: 'named'; kind: SubjectKind; species: string; named: number; count: number }
   | { form: 'kinds'; kind: SubjectKind; count: number };
 
 /**
  * The name of one kind group from the sure species of its photos (one entry per photo, null when not sure): every photo
- * the same sure species → the species ("Puffins"); two or more sure species → the kind with a count ("Birds · 3 kinds");
- * otherwise the kind ("Birds"). A "may be", or a photo with no species, never lets a species name the group.
+ * the same sure species → the species ("Puffins"); some photos named, all the same, the rest unnamed → the species with
+ * how many carry it ("White-throated Dippers · named on 38 of 102", owner's decision 1 Dec 2026: the species model runs
+ * on the best and the picks only, so a whole shoot is rarely named); two or more sure species → the kind with a count
+ * ("Birds · 3 kinds"); otherwise the kind ("Birds"). A "may be" counts as unnamed and never names the group, and an
+ * unnamed photo is never claimed: the count says so.
  */
 export function kindGroupName(kind: SubjectKind, sureSpecies: readonly (string | null | undefined)[]): KindGroupName {
   if (!kindTakesSpecies(kind)) return { form: 'kind', kind };
   const names = new Set(sureSpecies.map((s) => s?.trim()).filter((s): s is string => Boolean(s)));
   const everyOne = sureSpecies.length > 0 && sureSpecies.every((s) => Boolean(s?.trim()));
   if (names.size === 1 && everyOne) return { form: 'species', kind, species: [...names][0] };
+  if (names.size === 1) {
+    const named = sureSpecies.filter((s) => Boolean(s?.trim())).length;
+    return { form: 'named', kind, species: [...names][0], named, count: sureSpecies.length };
+  }
   if (names.size > 1) return { form: 'kinds', kind, count: names.size };
   return { form: 'kind', kind };
 }

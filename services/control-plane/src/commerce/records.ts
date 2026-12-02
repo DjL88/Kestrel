@@ -46,6 +46,8 @@ export interface TransactionRecord extends Sale {
   /** What the buyer paid the store, in the buyer's currency (lowest unit), and the store's fee from our payout. */
   buyer?: { country: string | null; currency: string; totalMinor: number; taxMinor: number };
   storeFeeMinor?: number;
+  /** What was bought, for the Pro margin on /Admin. Absent on sales recorded before 1 Dec 2026 (shown as not known). */
+  product?: 'pro' | 'top-up';
 }
 
 export type RollingTurnoverRecord = ReturnType<typeof ukTurnoverMetrics> & {

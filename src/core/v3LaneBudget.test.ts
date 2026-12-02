@@ -222,6 +222,14 @@ test('an export with nothing on screen to render takes every tone helper; with a
   }
 });
 
+test('"Editing your best" (the background lane analysing picks) takes the helpers an export would, not one core', () => {
+  // 16 threads, the import done, the picks being edited: the background lane's analyses run the own denoise's tiles.
+  const b = coreBudget({ cores: 16, activity: { importing: false, editing: true, exporting: false } });
+  assert.deepEqual([toneHelpersFor(b, 'foreground', false), toneHelpersFor(b, 'background', false)], [3, 0], 'idle background: none');
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true, false), toneHelpersFor(b, 'background', true, false)], [0, 3], 'analysing, nothing on screen');
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true, true), toneHelpersFor(b, 'background', true, true)], [3, 3], 'analysing beside a photo in Edit');
+});
+
 // ------------------------------------------------------------------ the develop pool (developPoolSize)
 
 test('the develop pool: cores from the foreground lane, capped by memory, one when memory is unknown', () => {

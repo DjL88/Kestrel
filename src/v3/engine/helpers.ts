@@ -16,7 +16,7 @@ import { validCurve, validMixer } from '../../core/curveMixer';
 import { cleanSubjectName } from '../../core/subjectName';
 import { validHeal } from '../../core/heal';
 import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
-import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
+import type { V3AutoPart, V3AutoResult, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
 
@@ -237,6 +237,35 @@ export interface PersistedPhoto {
   copies?: number[];
   /** The subject name the person gave (absent when they gave none; the species suggestion is never stored here). */
   subjectName?: string;
+  /**
+   * What Auto found when the pick was prepared (its recipe, steps, verdict, subject and denoise), kept so a reopened pick
+   * is ready at once and is only drawn again when opened, never analysed again by itself. Absent until prepared.
+   */
+  auto?: V3AutoResult;
+}
+
+const AUTO_VERDICTS = new Set(['improved', 'looks-good', 'left-as-shot']);
+const finiteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** A kept Auto result read back, checked like everything else from storage; anything unexpected means none. */
+export function sanitiseAuto(value: unknown): V3AutoResult | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (!v.recipe || typeof v.recipe !== 'object' || Array.isArray(v.recipe) || !isRecipeShape(v.recipe as Record<string, unknown>)) return null;
+  if (typeof v.verdict !== 'string' || !AUTO_VERDICTS.has(v.verdict)) return null;
+  if (!Array.isArray(v.steps) || !v.steps.every((s) => s && typeof s === 'object' && typeof (s as { key?: unknown }).key === 'string'
+    && ((s as { value?: unknown }).value === undefined || finiteNumber((s as { value?: unknown }).value)))) return null;
+  if (v.reason !== null && typeof v.reason !== 'string') return null;
+  const d = v.denoise as Record<string, unknown> | undefined;
+  if (!d || !finiteNumber(d.global) || !finiteNumber(d.background) || !finiteNumber(d.subject)) return null;
+  const s = v.subject as Record<string, unknown> | null | undefined;
+  if (s !== null && s !== undefined) {
+    const grid = s.grid as Record<string, unknown> | undefined;
+    const box = s.box as Record<string, unknown> | undefined;
+    if (!grid || !finiteNumber(grid.w) || !finiteNumber(grid.h) || typeof grid.data !== 'string') return null;
+    if (!box || !['x', 'y', 'w', 'h'].every((k) => finiteNumber(box[k]))) return null;
+  }
+  return structuredClone(value) as V3AutoResult;
 }
 
 /** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
@@ -281,6 +310,7 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
     ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
     ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
     ...(subjectName ? { subjectName } : {}),
+    ...(recipe && sanitiseAuto(v.auto) ? { auto: sanitiseAuto(v.auto)! } : {}),
   };
 }
 

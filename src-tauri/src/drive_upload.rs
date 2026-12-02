@@ -38,7 +38,7 @@ pub enum Kind {
 
 /// What the page asks for. `folders` and `name` come from `copyPathParts`; `root` is the destination's root (a Dropbox or
 /// OneDrive path, or the id of a Drive folder; "" or "root" for the top).
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadRequest {
     pub path: String,
@@ -538,6 +538,15 @@ async fn to_google_drive(job: &Job<'_>) -> Result<CopyResult, CopyResult> {
 #[tauri::command]
 pub async fn drive_upload(app: tauri::AppHandle, jobs: tauri::State<'_, Jobs>, request: UploadRequest) -> Result<CopyResult, String> {
     use tauri::Emitter;
+    use tauri_plugin_fs::FsExt;
+
+    // The hash verifies the bytes, not permission to read them. Keep native uploads inside
+    // the same file-dialog scope used by the desktop original reader.
+    let path = std::path::Path::new(&request.path);
+    if !path.is_absolute() || !app.fs_scope().is_allowed(path) {
+        return Err("InFlight has not been given this file.".into());
+    }
+
     let stop = jobs.begin(&request.job_id);
     let job_id = request.job_id.clone();
     let progress: Progress = Arc::new(move |sent: u64, total: u64| {

@@ -362,6 +362,8 @@ export function groupLabel(group: ShootGroup, words: Readonly<Record<string, str
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;
     if (name.form === 'species') return name.species;
+    // Partly named: never the bare name, which would claim the unnamed photos too.
+    if (name.form === 'named') return (words.chGroupNamedOf ?? '{species} · named on {named} of {count}').replace('{species}', name.species).replace('{named}', String(name.named)).replace('{count}', String(name.count));
     return name.kind;
   }
   const template = words[group.defaultKey] ?? group.defaultKey;
