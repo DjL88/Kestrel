@@ -2,7 +2,7 @@ name: kestrel
 options:
   bundleIdPrefix: app.kestrel.photo
   deploymentTarget:
-    iOS: 16.0
+    iOS: 16.4
 fileGroups: [../../src]
 configs:
   debug: debug

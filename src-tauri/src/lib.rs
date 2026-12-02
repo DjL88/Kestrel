@@ -23,6 +23,9 @@ mod ptp_ip;
 mod copy_verified;
 #[cfg(desktop)]
 mod local_vision;
+// The native model runner sits on kestrel-vision (onnxruntime), a desktop-only dependency (Cargo.toml): phones and
+// tablets run V3's models in the web view. Ungated, the iOS and Android shells did not compile (#2141, 1 Dec 2026).
+#[cfg(desktop)]
 mod native_models;
 #[cfg(desktop)]
 mod external_edit;

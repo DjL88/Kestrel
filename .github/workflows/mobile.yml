@@ -1,0 +1,67 @@
+name: Phone and tablet apps
+
+# Compile checks for the iOS and Android app shells (src-tauri for aarch64-apple-ios and aarch64-linux-android). Nothing
+# here signs, bundles, uploads or releases anything. Before this, no workflow compiled the phone targets at all, so a
+# desktop-only crate or command leaking into them (or kestrel-raw, built for phones since 1 Dec 2026, failing there) was
+# found only on the owner's Mac. Runs only when the native shell or its crates change; macOS minutes bill at 10x, so the
+# iOS check is a `cargo check`, not an Xcode build.
+on:
+  pull_request:
+    paths: ['src-tauri/**', 'crates/**', 'Cargo.lock', '.cargo/**', '.github/workflows/mobile.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (cargo check, aarch64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: android
+      # tauri::generate_context! embeds frontendDist (../dist) at compile time; only the Rust is checked here, so a
+      # one-line page stands in for the web build.
+      - name: Stand-in web build
+        run: mkdir -p dist && echo '<!doctype html><title>InFlight</title>' > dist/index.html
+      # The runner image ships the Android NDK; C code in dependencies (ring) is compiled with the NDK's own clang, as on
+      # the owner's Mac (docs/ANDROID-PROTOTYPE.md). API 24 is the app's minSdk.
+      - name: cargo check (src-tauri, aarch64-linux-android)
+        shell: bash
+        run: |
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$ANDROID_NDK}}"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$bin/aarch64-linux-android24-clang" || { echo "::error::No Android NDK clang at $bin"; exit 1; }
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android24-clang"
+          cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --lib --locked
+
+  ios:
+    name: iOS (cargo check, aarch64)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ios
+      - name: Stand-in web build
+        run: mkdir -p dist && echo '<!doctype html><title>InFlight</title>' > dist/index.html
+      - name: cargo check (src-tauri, aarch64-apple-ios)
+        run: cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --lib --locked
