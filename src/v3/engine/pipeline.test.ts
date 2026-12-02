@@ -465,6 +465,26 @@ test('replacing the same id invalidates an outstanding answer for its old file',
   } finally { p.dispose(); }
 });
 
+test('a model run that never answers falls back after its limit, and the photos behind it on that model are not held', async () => {
+  // The owner's desktop test (1 Dec): tiles stayed on "Finding subject". One run that never settles held its own photo,
+  // and, because each model runs one photo at a time, every photo queued behind it on the same model.
+  const runners = stubRunners();
+  let maskRuns = 0;
+  runners.mask = () => { maskRuns += 1; return new Promise(() => {}); };
+  const p = createPhotoPipeline({ plan, runners, runTimeoutMs: 20 });
+  try {
+    p.add(photo('first', { role: 'pick' }));
+    p.add(photo('second', { role: 'pick' }));
+    await waitForPipeline(() => p.readiness('first').edit === 'done' && p.readiness('second').edit === 'done');
+    for (const id of ['first', 'second']) {
+      assert.equal(p.readiness(id).mask, 'classical', `${id}: the classical outline after the limit`);
+      assert.equal(p.readiness(id).readyToEdit, true);
+    }
+    assert.equal(p.readiness('first').subject, 'done', 'other models still ran');
+    assert.equal(maskRuns, 1, 'after one run went silent the model is not asked again this session');
+  } finally { p.dispose(); }
+});
+
 test('a bird the finder boxed is still named when the whole frame reads as the river or the sky', async () => {
   // The owner's dipper on river rocks (1 Dec): "Bird" and never a species. The frame's label ("the sea", "a landscape")
   // made the photo non-living, so BioCLIP 2 was never asked, although the finder had boxed a bird.
