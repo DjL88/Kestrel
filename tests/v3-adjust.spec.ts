@@ -296,7 +296,7 @@ test('More › History: named steps, choose one to go back, Esc walks back to th
 test('Masks: Colour Pop on the whole photo is a named, reversible adjustment', async ({ page }) => {
   const errors = await open(page);
   const image = page.getByTestId('v3-edit-image');
-  const chroma = () => image.evaluate(async (element: HTMLImageElement) => {
+  const chromaOnce = () => image.evaluate(async (element: HTMLImageElement) => {
     await element.decode();
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d')!;
@@ -304,6 +304,17 @@ test('Masks: Colour Pop on the whole photo is a named, reversible adjustment', a
     const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
     return Math.max(r, g, b) - Math.min(r, g, b);
   });
+  const chroma = async () => {
+    // Exact rendering can revoke the old image blob just as Undo or Redo replaces it.
+    // Retry only the resulting transient decode error, and keep checking actual image pixels.
+    for (let attempt = 0; ; attempt++) {
+      try { return await chromaOnce(); }
+      catch (error) {
+        if (attempt === 11 || !String(error).includes('EncodingError') || !String(error).includes('cannot be decoded')) throw error;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+    }
+  };
   expect(await chroma()).toBeGreaterThan(6);
   await tab(page, 'Masks');
   await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
