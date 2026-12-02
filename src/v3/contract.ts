@@ -702,9 +702,9 @@ export interface V3LinkedFile {
    * The desktop app's native full-size 16-bit develop of this original, read by the app itself (the RAW never crosses the
    * bridge), with the same checks as `read`. Absent where there is no native decoder.
    */
-  developFullNative?(): Promise<ArrayBuffer>;
+  developFullNative?(signal?: AbortSignal): Promise<ArrayBuffer>;
   /** `developFullNative` with the highlights brought back `ev` (below 0; src/core/highlightRecovery.ts). */
-  developRecoveryNative?(ev: number): Promise<ArrayBuffer>;
+  developRecoveryNative?(ev: number, signal?: AbortSignal): Promise<ArrayBuffer>;
 }
 
 export interface V3Engine {

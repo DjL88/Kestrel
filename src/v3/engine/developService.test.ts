@@ -295,3 +295,22 @@ test('a native preparation deadline does not invoke the decoder or fall back to 
   await service.developHalf(raw);
   assert.deepEqual(calls, ['reading', 'native-half'], 'the late read was discarded; the next request can proceed');
 });
+
+test('a linked native develop receives the deadline signal and never falls back after it expires', async () => {
+  const { deps, calls } = fakes(true, true);
+  const develop = createDevelopService(deps);
+  let signal: AbortSignal | undefined;
+  let finish!: () => void;
+  const release = new Promise<void>((resolve) => { finish = resolve; });
+  const options = { timeoutMs: 5 };
+  await assert.rejects(develop.developFullFrom(async (deadline?: AbortSignal) => {
+    signal = deadline;
+    await release;
+    deadline?.throwIfAborted();
+    return new ArrayBuffer(24);
+  }, async () => raw, options), RawDevelopTimedOut);
+  assert.equal(signal?.aborted, true);
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+});

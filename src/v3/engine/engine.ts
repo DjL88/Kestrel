@@ -1773,7 +1773,7 @@ export function createV3Engine(): V3Engine {
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           // With the highlights brought back, the pipeline's half develop (the default one) is not used.
-          const fromDisk = atDisk ? (recoveryEv === undefined ? () => atDisk.developFullNative!() : () => atDisk.developRecoveryNative!(recoveryEv)) : null;
+          const fromDisk = atDisk ? (recoveryEv === undefined ? (signal?: AbortSignal) => atDisk.developFullNative!(signal) : (signal?: AbortSignal) => atDisk.developRecoveryNative!(recoveryEv, signal)) : null;
           const opened = await developRawFor(forExport, {
             full: () => (atDisk && fromDisk
               ? develop.developFullFrom(fromDisk, () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback, recoveryEv })

@@ -171,16 +171,19 @@ export async function developRawRgb16Native(file: Blob, signal?: AbortSignal): P
  * the bridge on its way in. `ranges` gives the compression check its few header bytes without reading the whole file.
  * The caller checks the file's time on disk before and after (v3LinkedFiles.ts); the command refuses another size.
  */
-export async function developRawRgb16At(path: string, size: number, ranges: Blob): Promise<ArrayBuffer> {
+export async function developRawRgb16At(path: string, size: number, ranges: Blob, signal?: AbortSignal): Promise<ArrayBuffer> {
   const { parseRgb16 } = await import('../core/master16');
+  signal?.throwIfAborted();
   await assertReadableCompression(ranges);
   const { invoke } = await import('@tauri-apps/api/core');
+  signal?.throwIfAborted();
   let picture: ArrayBuffer;
   try {
     const [ticket, length] = await invoke<[number, number]>('develop_raw_rgb16_at', { path, size });
     picture = await readHeldPicture(ticket, length, (offset, piece) => invoke<ArrayBuffer>('developed_take', { ticket, offset, length: piece }),
-      () => invoke('developed_drop', { ticket }));
+      () => invoke('developed_drop', { ticket }), signal);
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'This RAW file could not be developed.');
   }
   parseRgb16(picture, true);
@@ -198,30 +201,42 @@ const HELD_READERS = 3;
  */
 export async function readHeldPicture(
   ticket: number, length: number,
-  take: (offset: number, length: number) => Promise<ArrayBuffer>, drop: () => Promise<unknown>,
+  take: (offset: number, length: number) => Promise<ArrayBuffer>, drop: () => Promise<unknown>, signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
-  if (!Number.isSafeInteger(ticket) || !Number.isSafeInteger(length) || length <= 0) throw new Error('The developed picture is empty.');
-  const out = new Uint8Array(length);
-  const offsets: number[] = [];
-  for (let at = 0; at < length; at += HELD_PIECE_BYTES) offsets.push(at);
-  let next = 0;
-  // A few pieces in flight at once, each put at its own offset: the same bytes in the same order.
-  const reader = async () => {
-    while (next < offsets.length) {
-      const at = offsets[next++];
-      const want = Math.min(HELD_PIECE_BYTES, length - at);
-      const piece = new Uint8Array(await take(at, want));
-      if (piece.byteLength !== want) throw new Error('The developed picture came back incomplete.');
-      out.set(piece, at);
-    }
-  };
+  if (!Number.isSafeInteger(ticket)) throw new Error('The developed picture is empty.');
   try {
-    await Promise.all(Array.from({ length: Math.min(HELD_READERS, offsets.length) }, reader));
+    // A decoder can return a held ticket after the caller has moved on. Do not allocate its full raster.
+    signal?.throwIfAborted();
+    if (!Number.isSafeInteger(length) || length <= 0) throw new Error('The developed picture is empty.');
+    const out = new Uint8Array(length);
+    let next = 0;
+    let failure: { error: unknown } | undefined;
+    const reader = async () => {
+      try {
+        while (!failure && next < length) {
+          signal?.throwIfAborted();
+          const at = next;
+          const want = Math.min(HELD_PIECE_BYTES, length - at);
+          next += want;
+          const piece = await take(at, want);
+          if (failure) return;
+          signal?.throwIfAborted();
+          if (piece.byteLength !== want) throw new Error('The developed picture came back incomplete.');
+          out.set(new Uint8Array(piece), at);
+        }
+      } catch (error) {
+        failure ??= { error };
+      }
+    };
+    // Each reader captures errors so the group drains all issued IPC reads before we release the ticket or start fallback.
+    await Promise.all(Array.from({ length: Math.min(HELD_READERS, Math.ceil(length / HELD_PIECE_BYTES)) }, reader));
+    if (failure) throw failure.error;
+    signal?.throwIfAborted();
+    return out.buffer;
   } catch (error) {
     await drop().catch(() => undefined);
     throw error;
   }
-  return out.buffer;
 }
 
 /**
@@ -262,16 +277,19 @@ export async function developRawRgb16Recovery(file: Blob, ev: number, half: bool
  * The full-size recovery develop of a linked desktop original the app reads itself (`develop_raw_rgb16_recovery_at`),
  * read back in pieces like `developRawRgb16At`: the RAW never crosses the bridge, and the picture comes back in pieces.
  */
-export async function developRawRgb16RecoveryAt(path: string, size: number, ranges: Blob, ev: number): Promise<ArrayBuffer> {
+export async function developRawRgb16RecoveryAt(path: string, size: number, ranges: Blob, ev: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   const { parseRgb16 } = await import('../core/master16');
+  signal?.throwIfAborted();
   await assertReadableCompression(ranges);
   const { invoke } = await import('@tauri-apps/api/core');
+  signal?.throwIfAborted();
   let picture: ArrayBuffer;
   try {
     const [ticket, length] = await invoke<[number, number]>('develop_raw_rgb16_recovery_at', { path, size, evMilli: recoveryMilli(ev) });
     picture = await readHeldPicture(ticket, length, (offset, piece) => invoke<ArrayBuffer>('developed_take', { ticket, offset, length: piece }),
-      () => invoke('developed_drop', { ticket }));
+      () => invoke('developed_drop', { ticket }), signal);
   } catch (error) {
+    signal?.throwIfAborted();
     throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'This RAW file could not be developed.');
   }
   parseRgb16(picture, true);

@@ -66,27 +66,31 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
         },
       };
     },
-    async developFullNative() {
+    async developFullNative(signal) {
+      signal?.throwIfAborted();
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const [{ openLinkedRange }, { developRawRgb16At }] = await Promise.all([import('./rangeBlob'), import('./rawDevelop')]);
+      signal?.throwIfAborted();
       const range = await openLinkedRange(path, size);
       let picture: ArrayBuffer;
       try {
-        picture = await developRawRgb16At(path, size, range.blob as unknown as Blob);
+        picture = await developRawRgb16At(path, size, range.blob as unknown as Blob, signal);
       } finally {
         await range.close();
       }
       if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
       return picture;
     },
-    async developRecoveryNative(ev) {
+    async developRecoveryNative(ev, signal) {
+      signal?.throwIfAborted();
       // The same as developFullNative, with the highlights brought back (src/core/highlightRecovery.ts).
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const [{ openLinkedRange }, { developRawRgb16RecoveryAt }] = await Promise.all([import('./rangeBlob'), import('./rawDevelop')]);
+      signal?.throwIfAborted();
       const range = await openLinkedRange(path, size);
       let picture: ArrayBuffer;
       try {
-        picture = await developRawRgb16RecoveryAt(path, size, range.blob as unknown as Blob, ev);
+        picture = await developRawRgb16RecoveryAt(path, size, range.blob as unknown as Blob, ev, signal);
       } finally {
         await range.close();
       }
