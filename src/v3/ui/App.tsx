@@ -36,6 +36,7 @@ import { withLiveShoot } from './liveShootJob';
 import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
+import { setPlaceBack } from '../../providers/overlayBack';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
 import { movePlace } from './placeMotion';
@@ -406,6 +407,11 @@ export default function App({ engine }: { engine: V3Engine }) {
     const to = backPlace(place);
     if (to) go(to);
   }, [commands, place, go]);
+  // The phone and tablet apps' system Back (Android) does what the top bar's Back does, once no sheet is open; on Add,
+  // with nowhere to go back to, it leaves the app (providers/overlayBack.ts). Nothing happens in a browser or on a computer.
+  const canGoBack = backPlace(place) !== null || commands.registered().has('nav.back');
+  useEffect(() => { setPlaceBack(canGoBack ? back : null); }, [canGoBack, back, registeredVersion]);
+  useEffect(() => () => setPlaceBack(null), []);
 
   const registered = useMemo(() => commands.registered(), [commands, registeredVersion]);
   const showUndo = place === 'edit' || registered.has('edit.undo');
