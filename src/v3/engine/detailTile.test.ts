@@ -3,6 +3,7 @@ import test from 'node:test';
 import { finishStageRgb16, frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { cropRgb16, DetailSession, KEEP_TILES, shrinkRegion, stageFull, tilesFor } from './detailTile';
+import { areaSafe, regionFor, regionSafe } from './regionDetail';
 
 /** A noisy, textured 16-bit picture (synthetic). */
 function picture(width = 300, height = 220): Rgb16Image {
@@ -176,3 +177,42 @@ for (const [name, recipe] of [
     assert.equal(session.tiles(recipe, rects, 2), 'outside');
   });
 }
+
+
+test('100% browser RAW tiles with strong lens distortion match the whole render', async () => {
+  // Keep the fixture below the synthetic ramp's clipping point, so even a subpixel shift has visible evidence.
+  const p = picture(1200, 840);
+  for (let i = 0; i < p.data.length; i += 1) p.data[i] = 6000 + ((i * 2359 + (i >>> 7) * 7151) % 46000);
+  const recipe: PhotoEdit = { exposure: 0, warmth: 0, colour: 0, lens: { distortion: -1 } };
+  const tile = { x: 827, y: 608, width: 76, height: 64 };
+  const area = regionSafe(recipe) ? regionFor([tile], null, p) : null;
+  const stage = area ? cropRgb16(p, area) : { ...p, data: p.data.slice() };
+  const at = area ? { x: area.x, y: area.y, fullWidth: p.width, fullHeight: p.height } : undefined;
+  const session = new DetailSession('lens', stage, await stageFull(stage, recipe, undefined, at), at);
+  const result = session.tiles(recipe, [tile]);
+  assert.ok(result && result !== 'outside');
+  const expected = cropRgb16(whole(p, recipe), tile).data;
+  const observed = result[0].picture.data;
+  let changed = 0, worst = 0;
+  for (let i = 0; i < observed.length; i += 1) {
+    const delta = Math.abs(observed[i] - expected[i]);
+    if (delta) changed += 1;
+    worst = Math.max(worst, delta);
+  }
+  assert.equal(changed, 0, `expected exact 16-bit samples; ${changed} of ${observed.length} differed (max ${worst})`);
+});
+
+test('only full-frame geometry rules out partial browser develop; desktop stages after full-frame lens correction', () => {
+  const neutral = { exposure: 0, warmth: 0, colour: 0 };
+  const lenses: NonNullable<PhotoEdit['lens']>[] = [
+    { distortion: 0.6 },
+    { distortion: -0.6 },
+    { profile: { name: 'Test lens', distortion: { model: 'poly3', k: [0.08], scale: 1 } } },
+  ];
+  for (const lens of lenses) {
+    assert.equal(regionSafe({ ...neutral, lens }), false);
+    assert.equal(areaSafe({ ...neutral, lens }), true, 'desktop keeps full source sampling');
+  }
+  assert.equal(regionSafe({ ...neutral, lens: { distortion: 0, vignetting: 0.5 } }), true);
+  assert.equal(regionSafe({ ...neutral, lens: { profile: { name: 'Test lens', vignetting: { k: [-0.4, 0, 0], scale: 1 } } } }), true);
+});
