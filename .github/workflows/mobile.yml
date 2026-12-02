@@ -44,8 +44,17 @@ jobs:
       - name: Android SDK platform 37, build tools and NDK
         shell: bash
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0" "ndk;27.2.12479018" > /dev/null
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses > /dev/null || true
+          # API 37 (what src-tauri/gen/android compiles against) is listed as android-37 or with a minor (android-37.0).
+          platform=$("$sdk" --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -uV | tail -n 1 || true)
+          if [ -z "$platform" ]; then
+            echo "Android API 37 is not in this runner's SDK list. Platforms offered:"; "$sdk" --list 2>/dev/null | grep -oE 'platforms;android-[0-9.]+' | sort -uV | tail -n 6
+            exit 1
+          fi
+          echo "Installing $platform"
+          "$sdk" "$platform" "build-tools;36.0.0" "ndk;27.2.12479018" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - name: Version parity
