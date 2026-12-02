@@ -30,4 +30,9 @@ export const byoAi = {
   byoErrCredit: "Your AI account has no credit left. Add credit with the provider, or add another provider to ask next.",
   byoMovedOnCredit: "{from} said there’s no credit left, so {to} was asked instead.",
   byoMovedOnKey: "{from} refused the key, so {to} was asked instead.",
+  byoSignIn: "Sign in with {name}",
+  byoSignInNote: "Opens {name} in your browser. It makes a key just for InFlight, which you can see or remove there at any time. Or paste a key below.",
+  byoSignedIn: "Signed in. {name} made a key for InFlight.",
+  byoSignInBlocked: "Your browser blocked the sign-in window. Allow pop-ups for this page and try again.",
+  byoSignInFailed: "Signing in to {name} didn’t finish. Nothing changed. Try again, or paste a key instead.",
 };

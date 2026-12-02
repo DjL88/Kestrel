@@ -6,6 +6,7 @@
  *   person is told (Second opinion). Nothing else moves a photo to another provider.
  * - Per provider: their own key (a link to where to get one, opened by them), kept in the system keychain in the desktop
  *   app or for this session only elsewhere, and said which; never logged, synced or sent anywhere but that provider.
+ * - OpenRouter: or sign in there instead of pasting a key; it makes a key for InFlight (openRouterSignIn.ts).
  * - "Find models" asks the provider's own list with the key (no photo). Models known not to take photos are left out; the
  *   cheapest known to take photos is chosen until the person chooses another; where prices aren't known it says so.
  *   A free tier is shown only where the provider publishes one, with what it costs in privacy.
@@ -23,6 +24,7 @@ import { consentFor, destinationHost, listAiModels, normalisedOpenAiBaseUrl, sta
 import {
   byoAiSettings, byoKey, moveByoEntry, removeByoEntry, saveByoEntry, useByoEntries, useByoKeyPlace, useByoKeysVersion,
 } from '../../providers/byoSettings';
+import { OpenRouterSignInError, openRouterSignInOffered, signInToOpenRouter } from '../../providers/openRouterSignIn';
 import { aiErrorWords, entryAgreed } from './ownAi';
 import { T, say } from './text';
 
@@ -139,6 +141,7 @@ function ProviderForm({ provider, isNew, entries, left, onChoose, onDone }: {
   const [choices, setChoices] = useState<ModelChoice[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   if (!provider) {
     // Step one: which provider. Each with its mark and name, and where it is free, what that costs in privacy.
@@ -167,13 +170,13 @@ function ProviderForm({ provider, isNew, entries, left, onChoose, onDone }: {
     try { return normalisedOpenAiBaseUrl(baseUrl); } catch { setBadUrl(true); return ''; }
   };
 
-  const find = async () => {
+  const find = async (withKey = keyToUse) => {
     const address = checkedUrl();
     if (address === '') return;
     setFinding(true);
     setNote(say('byoFinding', { name: facts.name }));
     try {
-      const found = modelChoices(provider, await listAiModels(provider, keyToUse, address ?? undefined));
+      const found = modelChoices(provider, await listAiModels(provider, withKey, address ?? undefined));
       setChoices(found);
       const cheapest = defaultModel(found);
       if (!model.trim() && cheapest) setModel(cheapest);
@@ -183,6 +186,20 @@ function ProviderForm({ provider, isNew, entries, left, onChoose, onDone }: {
       setNote(aiErrorWords(error));
     }
     setFinding(false);
+  };
+
+  const signIn = async () => {
+    setSigningIn(true);
+    setNote(null);
+    try {
+      const made = await signInToOpenRouter();
+      setKey(made);
+      await find(made);
+      setNote((now) => `${say('byoSignedIn', { name: facts.name })}${now ? ` ${now}` : ''}`);
+    } catch (error) {
+      setNote(error instanceof OpenRouterSignInError && error.reason === 'blocked' ? T.byoSignInBlocked : say('byoSignInFailed', { name: facts.name }));
+    }
+    setSigningIn(false);
   };
 
   const canSave = !!model.trim() && (!facts.keyNeeded || !!keyToUse) || (provider === 'gemini' && !!keyToUse);
@@ -206,6 +223,13 @@ function ProviderForm({ provider, isNew, entries, left, onChoose, onDone }: {
         </p>
       )}
       {facts.free && <p className="v3-muted" data-testid="v3-own-ai-free-note">{say('byoFreeNote', { name: facts.name })}</p>}
+      {facts.signIn && openRouterSignInOffered() && <>
+        <div className="v3-own-ai-actions">
+          <button type="button" className="v3-shell-button" onClick={() => void signIn()} disabled={signingIn || finding} aria-busy={signingIn || undefined}
+            aria-describedby={`${id}-sign-in-note`} data-testid="v3-own-ai-sign-in">{say('byoSignIn', { name: facts.name })}</button>
+        </div>
+        <p className="v3-muted" id={`${id}-sign-in-note`}>{say('byoSignInNote', { name: facts.name })}</p>
+      </>}
       {provider === 'custom' && <>
         <div role="group" aria-label={A.baseUrl} className="v3-own-ai-presets">
           {LOCAL_PRESETS.map((preset) => (
