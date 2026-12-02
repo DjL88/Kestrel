@@ -63,3 +63,9 @@ test('Settings tabs: each device shows what it can use, in the wireframe order',
   assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: true, autoCorrect: false, asked: null }).includes('shortcuts'));
   assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: false, autoCorrect: false, asked: 'shortcuts' }).includes('shortcuts'));
 });
+
+test('Settings tabs: Files shows (after Appearance) only once its section is given', () => {
+  assert.ok(!settingsTabsFor({ layout: 'desktop', keyboard: false, autoCorrect: false, asked: null }).includes('files'));
+  assert.deepEqual(settingsTabsFor({ layout: 'phone', keyboard: false, autoCorrect: false, files: true, asked: null }),
+    ['account', 'appearance', 'files', 'peripherals', 'own']);
+});
