@@ -7,6 +7,8 @@
 export const relink = {
   relinkHeading: "Not found",
   relinkLead: "These photos are not where they were. Your choices for them are kept. Find moved photos looks in a folder you choose for files with the same name and size.",
+  relinkLeadDropped: "These photos were dropped in, so InFlight does not know which folder they are in. Choose the folder once and it is remembered. Your choices for them are kept.",
+  msgReopenChoose: "{name}: choose the folder its photos are in. It is remembered from now on, and your choices come back.",
   relinkNotFound: "Not found",
   relinkButton: "Find moved photos…",
   relinkChooseFolder: "Choose a folder to look in",

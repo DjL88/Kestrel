@@ -297,6 +297,20 @@ export default function App({ engine }: { engine: V3Engine }) {
     void relink.reopen(id).then((opened) => {
       if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
       if (!opened) { readd(); return; }
+      // Every photo was dropped in, so none has a folder yet: on the desktop app the folder is asked for once, now
+      // (this press opens the chooser), its photos are matched by name, size and time, and it is remembered.
+      if (opened !== 'access' && relink.byPath && opened.found === 0 && opened.unplaced > 0 && opened.unplaced === opened.missing) {
+        tell('info', say('msgReopenChoose', { name }));
+        void relink.relink().then((attached) => {
+          if (attached < opened.missing) return; // the rest stay listed on Add, with Find moved photos
+          setPlace((current) => {
+            if (current !== 'add') return current;
+            tell('info', T.msgOpenedChoose);
+            return 'choose';
+          });
+        });
+        return;
+      }
       afterReopen(name, opened);
     }, readd);
   }, [engine, projects, go, tell, relink, afterReopen]);
