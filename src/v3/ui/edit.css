@@ -518,3 +518,9 @@
    window; its list box shows its longest choice in full. */
 .v3-view-panel { width: max-content; max-width: min(380px, calc(100vw - 32px)); }
 .v3-view-select select { flex: 1 1 auto; min-width: max-content; }
+
+/* View › This photo (owner, 2 Dec): the picture's settled facts, out of the bar under the photo, in full and wrapping. */
+.v3-view-about { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px; color: var(--text-secondary); white-space: normal; max-width: 34ch; }
+.v3-view-about-head { margin: 0 0 2px; font-size: 12px; font-weight: 700; color: var(--text-primary); }
+.v3-view-about .v3-screen-word { max-width: none; overflow: visible; }
