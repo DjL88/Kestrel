@@ -1,0 +1,62 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addEditPhotos } from './v3-edit-helpers';
+
+// The top bar in three parts (owner, 2 Dec 2026: "place navigation centre … give it some symmetry … don't allow overlap
+// or falling off the page"): the place and project on the left, the place's navigation in the middle of the bar, its
+// actions on the right. Measured in Edit, where the bar is fullest, at four widths of the computer layout.
+
+test.skip(({ isMobile }) => isMobile, 'the three-part bar is the computer and tablet layout');
+
+async function openEditAt(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addEditPhotos(page, 2);
+  await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
+  await expect(page.getByTestId('v3-edit')).toBeVisible();
+  await expect(page.getByTestId('v3-edit-position')).toBeVisible();
+}
+
+const parts = (page: Page) => page.evaluate(() => {
+  const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+  const bar = box('.v3-topbar'), title = box('.v3-topbar-title'), slot = box('.v3-topbar-slot'), end = box('.v3-topbar-end');
+  const offPage = [...document.querySelectorAll<HTMLElement>('.v3-topbar button')].filter((button) => {
+    const r = button.getBoundingClientRect();
+    return r.width > 0 && (r.left < bar.left - 1 || r.right > bar.right + 1);
+  }).length;
+  return {
+    centreOffset: (slot.left + slot.right) / 2 - (bar.left + bar.right) / 2,
+    titleToSlot: slot.left - title.right,
+    slotToEnd: end.left - slot.right,
+    endPastBar: end.right - bar.right,
+    offPage,
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    underline: getComputedStyle(document.querySelector('.v3-topbar .v3-project-name') ?? document.body).textDecorationLine,
+  };
+});
+
+for (const width of [1440, 1280, 1100]) {
+  test(`top bar at ${width}: the navigation sits in the middle, with room either side, nothing overlapping or off the page`, async ({ page }) => {
+    await openEditAt(page, width);
+    const m = await parts(page);
+    expect(Math.abs(m.centreOffset), 'the navigation is in the middle of the bar').toBeLessThanOrEqual(2);
+    expect(m.titleToSlot, 'room between the project and the navigation').toBeGreaterThanOrEqual(16);
+    expect(m.slotToEnd, 'room between the navigation and the actions').toBeGreaterThanOrEqual(16);
+    expect(m.endPastBar, 'the actions stay inside the bar').toBeLessThanOrEqual(0);
+    expect(m.offPage, 'no button leaves the bar').toBe(0);
+    expect(m.sideways, 'no sideways scroll').toBe(0);
+    expect(m.underline, 'the project name has no underline at rest').toBe('none');
+  });
+}
+
+test('top bar at 900 wide: the parts give way in turn, never overlap, and the main button stays whole', async ({ page }) => {
+  await openEditAt(page, 900);
+  const m = await parts(page);
+  expect(m.titleToSlot, 'the project never runs under the navigation').toBeGreaterThanOrEqual(0);
+  expect(m.slotToEnd, 'the navigation never runs under the actions').toBeGreaterThanOrEqual(0);
+  expect(m.endPastBar).toBeLessThanOrEqual(0);
+  expect(m.offPage).toBe(0);
+  expect(m.sideways).toBe(0);
+  const main = (await page.getByTestId('v3-primary-slot').locator('button').first().boundingBox())!;
+  expect(main.x + main.width, 'the main button is whole').toBeLessThanOrEqual(900);
+});

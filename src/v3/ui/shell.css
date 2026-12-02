@@ -94,6 +94,22 @@
 .v3-primary-slot { display: flex; align-items: center; gap: 8px; }
 .v3-primary-slot:empty { display: none; }
 .v3-undo-redo { display: inline-flex; gap: 2px; }
+
+/* The top bar in three parts on a computer or tablet (owner, 2 Dec 2026: "place navigation centre … give it some
+   symmetry … don't allow overlap or falling off the page"): the place and project on the left, the place's own
+   navigation (Edit's ‹ 4 of 20 ›, Picks) in the middle of the bar, its actions on the right. The two sides share the
+   width left over equally, so the middle is the real middle. Each part stays inside its own column: on the left the
+   project name and then the counts shorten with an ellipsis, the middle shortens its file name, and the right column is
+   never narrower than its buttons, so the main button is never cut or pushed off the page. */
+.v3-topbar:not(.is-phone) {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; column-gap: 20px;
+}
+.v3-topbar:not(.is-phone) > .v3-topbar-title { justify-self: start; max-width: 100%; overflow-x: clip; column-gap: 12px; }
+.v3-topbar:not(.is-phone) > .v3-topbar-title > h2 { flex: none; }
+.v3-topbar:not(.is-phone) > .v3-topbar-title > :not(h2) { flex: 0 1 auto; min-width: 0; }
+.v3-topbar:not(.is-phone) > .v3-topbar-slot { flex: none; justify-content: center; min-width: 0; max-width: 100%; overflow-x: clip; }
+.v3-topbar:not(.is-phone) > .v3-topbar-slot > * { min-width: 0; }
+.v3-topbar:not(.is-phone) > .v3-topbar-end { justify-self: end; }
 .v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
 .v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
 .v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
@@ -598,7 +614,9 @@ svg.v3-source-mark, .v3-source-icon .v3-source-mark { width: 22px; height: 22px;
 }
 
 /* The open project's name, renamable where it is shown (header, Carry on card), and Add's New project… form. */
-button.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No underline at rest (owner, 2 Dec 2026): it shows on hover and keyboard focus, with the tooltip, to say the name can be changed. */
+button.v3-project-name { text-decoration: none; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; text-decoration-style: dotted; }
 .v3-project-name-edit { gap: 8px; flex-wrap: wrap; }
 .v3-project-name-edit .v3-input { max-width: 28ch; }
 .v3-new-project { display: grid; gap: 12px; margin-top: 12px; text-align: start; }
