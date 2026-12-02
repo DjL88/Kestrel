@@ -13,8 +13,9 @@ export function direction(from: Place, to: Place): 'forward' | 'back' {
   return ORDER.indexOf(to) < ORDER.indexOf(from) ? 'back' : 'forward';
 }
 
-type ViewTransitionLike = { finished: Promise<void>; ready?: Promise<void>; updateCallbackDone?: Promise<void> };
-type WithTransitions = Document & { startViewTransition?: (update: () => void) => ViewTransitionLike };
+/** A view transition's three promises: a transition that another one interrupts is skipped, and all three reject. */
+type ViewTransition = { finished: Promise<void>; ready?: Promise<void>; updateCallbackDone?: Promise<void> };
+type WithTransitions = Document & { startViewTransition?: (update: () => void) => ViewTransition };
 
 export function movePlace(from: Place, to: Place, apply: () => void, calm: boolean): void {
   const doc = typeof document === 'undefined' ? null : (document as WithTransitions);
@@ -24,8 +25,8 @@ export function movePlace(from: Place, to: Place, apply: () => void, calm: boole
   root.dataset.v3Going = direction(from, to);
   try {
     const transition = doc.startViewTransition(() => { flushSync(apply); });
-    // A quick second move skips this one's slide: the browser then rejects its ready (and possibly update) promise
-    // ("Transition was skipped"). The place still changes; only the animation is dropped, so that is not an error.
+    // A quick second move skips this slide ("Transition was skipped"): that is expected, not an error, so every promise
+    // the transition gives is caught. Only `finished` was before, and the others reached the page as unhandled errors.
     void transition.ready?.catch(() => undefined);
     void transition.updateCallbackDone?.catch(() => undefined);
     void transition.finished.catch(() => undefined).finally(() => { delete root.dataset.v3Going; });

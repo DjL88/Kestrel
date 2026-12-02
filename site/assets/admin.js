@@ -627,7 +627,7 @@ function renderAccounts() {
   if (!accountsData) return;
   const { month } = accountsData;
   const income = summariseIncome(accountsData.transactions);
-  const costModelPence = accountsData.costModel ? accountsData.costModel.reservedPence : null;
+  const costModelPence = accountsData.costModel ? accountsData.costModel.reservedPence + (accountsData.costModel.processingPence ?? 0) : null;
   const s = accountsSummary({ income, costModelPence, billing, month });
   facts('accounts-summary', [
     ['Income', money(s.incomePence)],
@@ -659,7 +659,9 @@ function renderAccounts() {
   if (income.otherCurrency) notes.push(income.otherCurrency + ' paid out in another currency and not added up. Paddle\'s payout report has the pound value.');
   $('accounts-income-notes').textContent = notes.join(' ');
   $('accounts-cost-model').textContent = accountsData.costModel
-    ? 'Cost model: ' + money(accountsData.costModel.reservedPence) + ' of metered spend (online helper and cloud processing) estimated for this month, against a ' + money(accountsData.costModel.ceilingPence) + ' monthly limit. It is a brake on spending, not Google\'s invoice.'
+    ? 'Cost model: ' + money(accountsData.costModel.reservedPence) + ' of metered spend (online helper and V2 cloud jobs)'
+      + (accountsData.costModel.ceilingPence !== null ? ' against a ' + money(accountsData.costModel.ceilingPence) + ' monthly limit' : '')
+      + ', plus ' + money(accountsData.costModel.processingPence ?? 0) + ' measured on the processing service (its own seconds, at the list price per instance-second). An estimate, not Google\'s invoice.'
     : 'Cost model: not set up on this server.';
   $('accounts-billing-state').textContent = !billing ? 'No bill chosen.'
     : !billing.ok ? billing.problem
