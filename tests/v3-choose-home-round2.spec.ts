@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // InFlight V3 round 2 (owner feedback on 680 of their own photos, 30 Nov 2026), desktop and phone: the full logo and
 // other places on Add, Carry on named, any photo opens in Edit from Choose (double-click, right-click or long press, and
-// the menu key), Best of bursts told apart from Picked, the camera's rating and Group by Camera in the ⋯ menu, a slim
+// the menu key), Best of bursts told apart from Picked, the camera's rating in Show and Group by Camera in the ⋯ menu, a slim
 // Edit-picks bar, 4 to 6 columns at 1440 px, the empty "This photo" panel taking no room, and the Jobs list (Running,
 // then Done folded). Synthetic pictures drawn in the page; nothing comes from a camera or a person.
 
@@ -57,8 +57,8 @@ test('Choose: Best of bursts and Picked are told apart; any photo opens in Edit 
   const phone = testInfo.project.name === 'phone';
   const errors = await open(page);
   await addDrawn(page, 4);
-  await expect(page.locator('[data-filter="best"]')).toContainText('Best of bursts');
-  const picked = page.locator('[data-filter="picks"]');
+  await expect(page.getByRole('combobox', { name: 'Show' }).locator('option[value="best"]')).toContainText('Best of bursts');
+  const picked = page.getByRole('combobox', { name: 'Show' }).locator('option[value="picks"]');
   await expect(picked).toContainText('Picked');
   await expect(picked).toContainText('0');
   await expect(page.getByRole('button', { name: /^Edit \d+ picks?\b/ })).toBeVisible();
@@ -102,7 +102,7 @@ test('Choose: Best of bursts and Picked are told apart; any photo opens in Edit 
 
   // Back in Choose, Picked counts it.
   await page.getByRole('button', { name: /^Choose$/ }).first().click();
-  await expect(page.locator('[data-filter="picks"]')).toContainText('1');
+  await expect(page.getByRole('combobox', { name: 'Show' }).locator('option[value="picks"]')).toContainText('1');
   if (!phone) {
     // The menu key on the selected photo opens its menu too.
     await page.getByTestId('v3-tile').first().click();
@@ -114,17 +114,27 @@ test('Choose: Best of bursts and Picked are told apart; any photo opens in Edit 
   expect(errors).toEqual([]);
 });
 
-test('Choose ⋯ menu: the camera’s own rating and reject mark, and Group by Camera (files with no camera say so)', async ({ page }) => {
+test('Choose: one Show selector for counts and camera ratings; Group by Camera stays in More', async ({ page }, testInfo) => {
   const errors = await open(page);
   await addDrawn(page, 3);
-  await page.getByTestId('v3-choose-more').click();
-  const menu = page.getByTestId('v3-choose-more-menu');
-  await expect(menu).toContainText('In-camera rating');
-  for (const word of ['★1+', '★3+', '★5', 'Rejected']) await expect(menu).toContainText(word);
-  await menu.locator('[data-filter="camera3"]').click();
+  const filter = page.getByRole('combobox', { name: 'Show', exact: true });
+  await expect(filter).toHaveCount(1);
+  await expect(filter.locator('option:checked')).toHaveText('All (3)');
+  const camera = filter.locator('optgroup[label="In-camera rating"]');
+  for (const word of ['★1+', '★3+', '★5', 'Rejected']) await expect(camera).toContainText(word);
+  if (testInfo.project.name === 'phone') {
+    expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await filter.selectOption('camera3');
   await expect(page.getByTestId('v3-tile')).toHaveCount(0); // drawn pictures carry no camera rating: unknown stays unknown
-  await expect(page.locator('.v3-filters [data-filter="camera3"]')).toBeVisible();
-  await page.locator('.v3-filters [data-filter="camera3"]').click(); // pressing it again clears it
+  await expect(filter.locator('option:checked')).toHaveText('In-camera rating: ★3+ (0)');
+  if (testInfo.project.name === 'phone') await filter.selectOption('all');
+  else {
+    await filter.focus();
+    await filter.press('Home');
+    await expect(filter).toBeFocused();
+  }
+  await expect(filter).toHaveValue('all');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3);
   await page.getByTestId('v3-choose-more').click();
   await page.getByTestId('v3-choose-more-menu').locator('[data-group-by="camera"]').click();

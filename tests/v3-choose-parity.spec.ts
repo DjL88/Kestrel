@@ -79,17 +79,17 @@ test('Choose: a decision can be undone and redone; Undecided and Stars filters i
   await expect(page.getByTestId('v3-tile').first()).toHaveAttribute('aria-label', /Kept/);
 
   // Undecided: the three not kept.
-  await page.getByTestId('v3-choose-more').click();
-  const menu = page.getByTestId('v3-choose-more-menu');
-  await expect(menu.locator('[data-filter="undecided"]')).toContainText('3');
-  await expect(menu.locator('[data-filter="stars1"]')).toHaveAttribute('title', /yours, or the camera's/);
-  await menu.locator('[data-filter="undecided"]').click();
+  const filter = page.getByRole('combobox', { name: 'Show', exact: true });
+  await expect(filter.locator('option[value="undecided"]')).toContainText('(3)');
+  await filter.selectOption('stars1');
+  await expect(filter).toHaveAttribute('title', /yours, or the camera's/);
+  await filter.selectOption('undecided');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3);
   for (const label of await page.getByTestId('v3-tile').evaluateAll((tiles) => tiles.map((t) => t.getAttribute('aria-label') ?? ''))) {
     expect(label.startsWith(first)).toBe(false);
   }
-  // A press on the chip in use clears it.
-  await page.locator('.v3-filters [data-filter="undecided"]').click();
+  // All resets the active filter.
+  await filter.selectOption('all');
   await expect(page.getByTestId('v3-tile')).toHaveCount(4);
   expect(errors).toEqual([]);
 });

@@ -76,15 +76,13 @@ test('a full cull with keys only: P and F keep, X sets aside, stars, U clears; e
   await expect(tiles.nth(2).getByTestId('v3-tile-caption')).toContainText('Set aside');
 
   // Your choice: the two keeps and the starred photo (never the one set aside), and the tier is untouched.
-  const yours = page.locator('[data-filter="yours"]');
-  await expect(yours).toContainText('3');
-  await yours.click();
+  const filter = page.getByRole('combobox', { name: 'Show', exact: true });
+  await expect(filter.locator('option[value="yours"]')).toContainText('(3)');
+  await filter.selectOption('yours');
   await expect(tiles).toHaveCount(3);
-  // ⋯ menu: Set aside.
-  await page.getByTestId('v3-choose-more').click();
-  await page.getByTestId('v3-choose-more-menu').getByRole('button', { name: /^Set aside/ }).click();
+  await filter.selectOption('setAside');
   await expect(tiles).toHaveCount(1);
-  await page.locator('[data-filter="all"]').click();
+  await filter.selectOption('all');
 
   // A decision shows within 100 ms of the key (measured in the page: key event to the tile's words changing).
   const ms = await page.evaluate(async () => {

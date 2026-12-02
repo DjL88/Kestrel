@@ -37,12 +37,13 @@ test('Choose: a stacked burst shows its picture (All and Good), one click shows 
 
   // The stack tile's picture is on screen under All, and under Good when the drawn frames count as good.
   await pictureOnScreen(stack.locator('[data-testid="v3-tile-picture"] img'));
-  const good = page.locator('.v3-filter[data-filter="good"]');
-  const goodCount = Number((await good.locator('.v3-filter-count').textContent())?.replace(/\D/g, '') || '0');
-  await good.click();
+  const filter = page.getByRole('combobox', { name: 'Show', exact: true });
+  const good = filter.locator('option[value="good"]');
+  const goodCount = Number((await good.textContent())?.replace(/\D/g, '') || '0');
+  await filter.selectOption('good');
   if (goodCount > 0) await pictureOnScreen(page.getByTestId('v3-tile').first().locator('[data-testid="v3-tile-picture"] img'));
   testInfo.annotations.push({ type: 'good-filter', description: `${goodCount} good` });
-  await page.locator('.v3-filter[data-filter="all"]').click();
+  await filter.selectOption('all');
   await expect(page.getByTestId('v3-tile')).toHaveCount(1);
 
   // One click (a tap on a phone) shows the picture: beside the grid on a computer, full screen on a phone.
