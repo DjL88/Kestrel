@@ -518,3 +518,12 @@
    window; its list box shows its longest choice in full. */
 .v3-view-panel { width: max-content; max-width: min(380px, calc(100vw - 32px)); }
 .v3-view-select select { flex: 1 1 auto; min-width: max-content; }
+
+/* Edit's tabs, as the owner-approved board (1 Dec): the open tab is raised (the panel's raised surface, a thin outline)
+   as well as underlined and bold, so it reads at a glance in the dark theme. Hover shows which one a click opens. */
+.v3-edit-tabs [role="tab"] { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.v3-edit-tabs [role="tab"]:hover { color: var(--text-primary); background: var(--bg-surface-hover); }
+.v3-edit-tabs [role="tab"][aria-selected="true"] {
+  background: var(--bg-surface-raised); box-shadow: inset 0 0 0 1px var(--border-default);
+}
+@media (forced-colors: active) { .v3-edit-tabs [role="tab"][aria-selected="true"] { outline: 2px solid CanvasText; outline-offset: -2px; } }

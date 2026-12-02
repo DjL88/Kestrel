@@ -1,6 +1,9 @@
 /** The admin console routes (/v1/admin/*): allow-listed staff only. */
 import type { Route } from './http.ts';
+import { pencePerServiceMs } from '../../../src/core/runTicket.ts';
 import { netTakingsOf, spendAlertFor } from './spendAlert.ts';
+/** Cloud Run europe-west2, 2 vCPU / 8 GiB, request-based (Cloud Billing catalogue, 1 Dec 2026). */
+const DEFAULT_POUNDS_PER_INSTANCE_SECOND = 0.0000726;
 import crypto from 'node:crypto';
 import { SWITCHABLE_FEATURES, defaultOn, switchableFeature } from '../../../src/core/featureSwitches.ts';
 import { parseFlagSet, MAX_GRANT_FLAGS } from '../../../src/core/featureFlags.ts';
@@ -23,6 +26,12 @@ export const TECHNICAL_OVERVIEW_PATH = new URL('../../../docs/TECHNICAL-OVERVIEW
 
 export function adminRoutes(ctx: AppContext): Route[] {
   const { options, config, commerce, store, now, paddleSandbox, provider, authLimiter, googleKeys, adminEmailHashes, audit, createAccount, switchConfigured, switchOn, collab, settleStorage, cloudCfg, cloud, news, erasureCfg, erasing, gallery, complianceCfg, compliance, safetyCfg, safety, admin, adminDone, FLAGS_SETTING, loadFlags, ownedFlags, SWITCHES_SETTING, loadFeatureSwitches } = ctx;
+  /** The month's processing cost in pence from the service's measured seconds; 0 when cloud runs are not set up. */
+  const processingPenceFor = async (month: string) => {
+    const runs = options.runs;
+    if (!runs) return 0;
+    return pencePerServiceMs(await runs.meter.serviceMs(month), runs.poundsPerInstanceSecond ?? DEFAULT_POUNDS_PER_INSTANCE_SECOND);
+  };
   /**
    * A feature this server has not been set up for is a normal answer for the admin page's own look-ups, not an outage:
    * 200 with `configured: false` and the reason in words. 503 stays for real failures, so the "server errors" alert
@@ -367,7 +376,11 @@ export function adminRoutes(ctx: AppContext): Route[] {
           buyer: t.buyer ? { currency: t.buyer.currency, totalMinor: t.buyer.totalMinor, taxMinor: t.buyer.taxMinor } : null,
           product: t.product ?? null,
         })),
-        costModel: sp ? { reservedPence: await sp.guard.spent(monthStartMs), ceilingPence: sp.ceilingPence } : null,
+        costModel: sp || options.runs ? {
+          reservedPence: sp ? await sp.guard.spent(monthStartMs) : 0, ceilingPence: sp?.ceilingPence ?? null,
+          // The processing service's own measured seconds this month, priced per instance-second (routesRuns.ts).
+          processingPence: await processingPenceFor(month),
+        } : null,
       });
     },
   },
@@ -406,7 +419,9 @@ export function adminRoutes(ctx: AppContext): Route[] {
       ]);
       // The owner's alert (spendAlert.ts): never a stop. Here the cost is the cost model's; /Admin › Money can use Google's bill.
       const takings = monthSales ? netTakingsOf(monthSales) : null;
-      const spendAlert = takings && spentPence !== null ? { month, ...spendAlertFor(takings.pence, spentPence, 'cost-model', takings.otherCurrency) } : null;
+      const processingPence = await processingPenceFor(month).catch(() => null);
+      const costPence = spentPence === null && processingPence === null ? null : (spentPence ?? 0) + (processingPence ?? 0);
+      const spendAlert = takings && costPence !== null ? { month, ...spendAlertFor(takings.pence, costPence, 'cost-model', takings.otherCurrency) } : null;
       return adminDone(claims, 'overview', '', {
         ...(await store.counts()),
         aiDisabled: (await store.getSetting('ai_disabled')) === '1',

@@ -365,13 +365,15 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     switch (action.type) {
       case 'edit': openInEdit(id); return;
       case 'large': setSelectedId(id); setLarge(true); return;
-      // Only from the person's click on Keep or Set aside in the menu.
+      // Only from the person's click on Keep, Set aside or Undecided in the menu; each is one Undo step.
       case 'decision': cull.setDecision(id, action.value); break;
+      case 'rating': cull.setRating(id, action.value); break;
+      case 'burst': toggleBurst(); return;
       case 'select': setSelecting(true); toggleCheck(id); break;
       default: break;
     }
     focusGrid();
-  }, [menu, openInEdit, cull, toggleCheck, focusGrid]);
+  }, [menu, openInEdit, cull, toggleCheck, focusGrid, toggleBurst]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);

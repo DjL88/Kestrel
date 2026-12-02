@@ -11,6 +11,10 @@
  *                                      Cloud Run, where the RAW must not go through a request body; unset: in memory
  *   INFLIGHT_PROCESSING_INSTANCES      the platform's max instances, so /v1/about says how many photos the app may send at
  *                                      once in all (concurrency x instances); counted only with INFLIGHT_PROCESSING_BUCKET
+ *   INFLIGHT_TICKET_KEYS               the control plane's public keys, `id=base64,...`: cloud-run tickets are accepted in
+ *                                      place of the token (runTickets.ts); unset: the token only
+ *   INFLIGHT_RUN_USAGE_URL             where usage reports go (the control plane's /v1/cloud/runs/usage); needed with keys
+ *   INFLIGHT_RUN_USAGE_SECRET          the secret usage reports are signed with (the control plane's KCP_RUN_USAGE_SECRET)
  *   INFLIGHT_PROCESSING_WORKERS        photos at once; default min(CPUs, memory / INFLIGHT_PROCESSING_JOB_MB)
  *   INFLIGHT_PROCESSING_JOB_MB         memory one job may need at its peak, default 1500
  *   INFLIGHT_DEVELOP16                 path to the native inflight-develop16 program; default: next to this service in
@@ -28,6 +32,7 @@ import { accessSync, constants, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createProcessingServer, type Processor } from './server';
+import { parsePinnedKeys, TicketGate, UsageReporter } from './runTickets';
 import { GcsBucketStore, openGcsBucket } from './bucketStore';
 import { ProcessingPool, poolSize } from './pool';
 import { Analyser } from './analyse';
@@ -67,6 +72,23 @@ async function startAnalyser(): Promise<Analyser | null> {
     void fetchCatalogue(dir, catalogue, undefined, (line) => console.log(`models: ${line}`)).then(() => analyser.refresh()).then(() => analyser.preload());
   }
   return analyser;
+}
+
+/** Cloud-run tickets, when the control plane's keys and the usage report address and secret are all set. */
+function runTickets(): TicketGate | null {
+  const keys = parsePinnedKeys(process.env.INFLIGHT_TICKET_KEYS);
+  const url = process.env.INFLIGHT_RUN_USAGE_URL?.trim();
+  const secret = process.env.INFLIGHT_RUN_USAGE_SECRET?.trim();
+  if (Object.keys(keys).length === 0) return null;
+  if (!url || !/^https:\/\//.test(url) || !secret) {
+    console.error('INFLIGHT_TICKET_KEYS is set but INFLIGHT_RUN_USAGE_URL (https) or INFLIGHT_RUN_USAGE_SECRET is not: tickets are not accepted.');
+    return null;
+  }
+  const reporter = new UsageReporter({ url, secret });
+  reporter.start();
+  // Whatever is waiting goes before the instance stops.
+  process.once('SIGTERM', () => { void reporter.flush(); });
+  return new TicketGate({ keys, usage: reporter });
 }
 
 async function main() {
@@ -112,8 +134,9 @@ async function main() {
       process.exit(2);
     }
   }
+  const tickets = runTickets();
   const server = createProcessingServer({
-    analyser, bucket,
+    analyser, bucket, tickets,
     // Cloud Run's max instances (set beside --max-instances when deploying); counted only with the bucket.
     instances: Math.floor(mb('INFLIGHT_PROCESSING_INSTANCES', 1)),
     processor, token, maxInputBytes, directMaxBytes,

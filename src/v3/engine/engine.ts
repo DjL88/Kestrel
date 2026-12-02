@@ -66,7 +66,7 @@ import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts,
 import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
-import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
+import type { EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -78,7 +78,7 @@ import { createPipelineRunners } from './pipelineRunners';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
 import {
-  coreBudget, developPoolSize, measureWorkers, PAGE_PEAK_PER_EXTRA_DEVELOP, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget, type DevelopPool,
+  coreBudget, developPoolSize, MAX_TONE_HELPERS, measureWorkers, PAGE_PEAK_PER_EXTRA_DEVELOP, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget, type DevelopPool,
 } from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
@@ -1522,7 +1522,8 @@ export function createV3Engine(): V3Engine {
     cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
   }
-  interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
+  /** `helpers`: tone helpers the page started for this lane where the lane cannot start its own (the app shells). */
+  interface LaneState { worker: Worker | null; waiting: Map<number, Waiting>; helpers?: Worker[] }
   const lanes: Record<Lane, LaneState> = { foreground: { worker: null, waiting: new Map() }, background: { worker: null, waiting: new Map() } };
   /** The tone helpers each lane was last told to use (a 'threads' message), so a lane is told again only when it changes. */
   const sentHelpers: Partial<Record<Lane, number>> = {};
@@ -1549,6 +1550,8 @@ export function createV3Engine(): V3Engine {
     const state = lanes[lane];
     state.worker?.terminate();
     state.worker = null;
+    for (const helper of state.helpers ?? []) helper.terminate();
+    state.helpers = undefined;
     const waiting = [...state.waiting.values()];
     state.waiting.clear();
     for (const wait of waiting) wait.reject(new Error(key));
@@ -1561,7 +1564,26 @@ export function createV3Engine(): V3Engine {
     const state = lanes[lane];
     if (state.worker) return state.worker;
     const worker = new Worker(new URL('./editWorker.ts', import.meta.url), { type: 'module', name: `inflight-v3-${lane}` });
-    worker.postMessage({ type: 'host', nestedWorkers: canNestWorkers() } satisfies EditHostMessage);
+    const nested = canNestWorkers();
+    worker.postMessage({ type: 'host', nestedWorkers: nested } satisfies EditHostMessage);
+    // The app shells: a worker cannot start workers there, so the page starts this lane's tone helpers (at most
+    // MAX_TONE_HELPERS; the core budget says how many it uses, 'threads') and hands it a port to each. Without them the
+    // lane's own denoise and tone pass run on one thread.
+    if (!nested) {
+      const helpers: Worker[] = [];
+      const ports: MessagePort[] = [];
+      try {
+        for (let i = 0; i < MAX_TONE_HELPERS; i += 1) {
+          const helper = new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: `inflight-v3-${lane}-tone` });
+          const channel = new MessageChannel();
+          helper.postMessage({ port: channel.port1 }, [channel.port1]);
+          helpers.push(helper);
+          ports.push(channel.port2);
+        }
+      } catch { /* fewer helpers: the lane does the rest itself */ }
+      state.helpers = helpers;
+      if (ports.length) worker.postMessage({ type: 'helper-ports', ports } satisfies EditHelperPorts, ports);
+    }
     worker.onmessage = (event: MessageEvent<EditReply>) => {
       const reply = event.data;
       const wait = state.waiting.get(reply.job);

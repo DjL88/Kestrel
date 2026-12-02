@@ -28,7 +28,7 @@ import {
   encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type StageCache } from './stagedRender';
-import { TonePool, tonePoolSize } from './tonePool';
+import { portHelper, TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
@@ -43,7 +43,7 @@ import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
 import { regionCovers } from './regionDetail';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 import { workingEdgeFor } from './rawSource';
 import { pureWhiteShare } from '../../core/highlightRecovery';
@@ -79,12 +79,22 @@ let opening: { id: string; dropped: boolean } | null = null;
  * foreground cores, with the same code, so the pixels are the same. Made on the first render; any helper that fails is
  * done here instead. The engine sends the share from the core budget ('threads'); until then, editing alone.
  */
-const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency),
-  () => new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' }));
-/** False where a worker started from here cannot load (the page says so first, EditHostMessage): no helpers are asked for. */
+/**
+ * Where this worker cannot start workers (the app shells), the page starts the helpers and hands over a port to each
+ * (EditHelperPorts): the pool's helpers are then those ports, each handed back here when the pool lets it go.
+ */
+const helperPorts: MessagePort[] = [];
+let pageHelpers = 0;
+const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency), () => {
+  if (nestedWorkers) return new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' });
+  const port = helperPorts.pop();
+  if (!port) throw new Error('No tone helper is free.');
+  return portHelper(port, (back) => helperPorts.push(back));
+});
+/** False where a worker started from here cannot load (the page says so first, EditHostMessage); helpers then come from the page. */
 let nestedWorkers = true;
-/** The own denoise's tiles for the export and the 100% develop go to the tone helpers (tonePool.ts `denoiseTiles`). */
-const denoiseThreads: DenoiseThreads = () => (nestedWorkers ? tonePool.denoiseTiles() : Promise.resolve(null));
+/** The own denoise's tiles for analyses, renders, the export and the 100% develop go to the tone helpers (tonePool.ts `denoiseTiles`). */
+const denoiseThreads: DenoiseThreads = () => (nestedWorkers || pageHelpers > 0 ? tonePool.denoiseTiles() : Promise.resolve(null));
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -426,10 +436,11 @@ function forget(job: Extract<EditJob, { type: 'forget' }>) {
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage>) => {
+self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage | EditHelperPorts>) => {
   const job = event.data;
   if (job.type === 'threads') { tonePool.resize(job.toneHelpers); return; }
   if (job.type === 'host') { nestedWorkers = job.nestedWorkers; return; }
+  if (job.type === 'helper-ports') { helperPorts.push(...job.ports); pageHelpers += job.ports.length; return; }
   if (job.type === 'forget') { forget(job); return; }
   for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
   void pump();
