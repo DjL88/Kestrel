@@ -242,3 +242,52 @@ test('photos dropped in are looked for by folder: their key gives the name, size
   // Once it has a path it is no longer counted as dropped, so the next reopen reads it from there without asking.
   assert.deepEqual(rememberAdded({ files: [], dropped: [dropped[0]] }, [placed], []), { files: [placed], dropped: [] });
 });
+
+test('location flushes are ordered even when an earlier write is slow', async () => {
+  const backend = memoryBackend();
+  const put = backend.put.bind(backend);
+  let started!: () => void;
+  let release!: () => void;
+  const firstStarted = new Promise<void>((resolve) => { started = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  let count = 0;
+  backend.put = async (key, value) => {
+    if (++count === 1) { started(); await blocked; }
+    await put(key, value);
+  };
+  const store = openLocationStore(backend);
+  const old = { files: [at('/old/A.NEF')], dropped: [] };
+  const latest = { files: [at('/new/A.NEF')], dropped: ['B.JPG|5|7'] };
+  store.write('project', old);
+  const first = store.flush();
+  await firstStarted;
+  store.write('project', latest);
+  const second = store.flush();
+  const reading = store.read('project');
+  await Promise.resolve();
+  assert.equal(count, 1, 'the second write cannot overtake the first');
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(await reading, latest);
+  assert.deepEqual(await openLocationStore(backend).read('project'), latest);
+});
+
+test('removing a project during a slow location flush cannot resurrect its links', async () => {
+  const backend = memoryBackend();
+  const put = backend.put.bind(backend);
+  let started!: () => void;
+  let release!: () => void;
+  const firstStarted = new Promise<void>((resolve) => { started = resolve; });
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  backend.put = async (key, value) => { started(); await blocked; await put(key, value); };
+  const store = openLocationStore(backend);
+  store.write('project', { files: [at('/shoot/A.NEF')], dropped: [] });
+  const saving = store.flush();
+  await firstStarted;
+  const removing = store.remove('project');
+  const reading = store.read('project');
+  release();
+  await Promise.all([saving, removing]);
+  assert.deepEqual(await reading, { files: [], dropped: [] });
+  assert.deepEqual(await openLocationStore(backend).read('project'), { files: [], dropped: [] });
+});
