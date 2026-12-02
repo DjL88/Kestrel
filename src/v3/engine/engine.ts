@@ -19,6 +19,7 @@ import type {
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import type { V3Place } from '../contract';
+import { EDITING_ALL_JOB } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -300,7 +301,7 @@ export function createV3Engine(): V3Engine {
     const counts = countsOf(photos);
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
-      jobs: refreshJobs(), detailProgress: detailNow(),
+      jobs: refreshJobs(), detailProgress: detailNow(), editingPaused: editPaused,
       ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
     return current;
@@ -2161,6 +2162,8 @@ export function createV3Engine(): V3Engine {
     const at = editQueue.indexOf(rec.id);
     if (at >= 0) editQueue.splice(at, 1);
     if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
+    // Background work on a pick is always part of "Editing your best", so Jobs can pause and stop it (joinEditJob).
+    if (!front && rec.photo.picked && !rec.urgent) joinEditJob([rec.id]);
     if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null, timing: { queuedAt: now() } });
     syncLanes();
     void pumpEdits();
@@ -2203,6 +2206,30 @@ export function createV3Engine(): V3Engine {
     putJob(editReceipt({ ...job, total: settled.length }, settled, Date.now()));
   };
 
+  /**
+   * Background editing of picks is always an "Editing your best" job with an id, so Jobs can offer Pause and Stop for
+   * it (owner, 2 Dec: "can't pause or quit the job"). Picks queued without one (a reopened project's picks drawn again)
+   * join the running job, or start one. Before this, such work showed in Jobs only as a job worked out from the photos,
+   * which has no engine id and so no Pause or Stop.
+   */
+  const joinEditJob = (ids: readonly string[]) => {
+    if (!ids.length) return;
+    let job = editJobId ? jobs.get(editJobId) : undefined;
+    if (!job || isFinished(job)) {
+      const jobId = `j${(nextJobId += 1)}`;
+      editJobId = jobId;
+      editPaused = false;
+      job = newJob(jobId, 'edit-best', null, 0, Date.now());
+      jobs.set(jobId, job);
+      jobPhotos.set(jobId, { ids: [], admitted: true });
+    }
+    const follow = jobPhotos.get(job.id) ?? { ids: [], admitted: true };
+    for (const id of ids) if (!follow.ids.includes(id)) follow.ids.push(id);
+    jobPhotos.set(job.id, follow);
+    jobs.set(job.id, { ...job, total: follow.ids.length });
+    changed();
+  };
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
@@ -2230,7 +2257,10 @@ export function createV3Engine(): V3Engine {
       }
       setRoute(rec, false);
     }
-    const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && waitingForEdit(rec));
+    // Picks still waiting, already queued, or being prepared now: all part of this job. Only those waiting are queued
+    // below; the rest are already on their way.
+    const unfinished = (rec: Rec) => waitingForEdit(rec) || rec.photo.edit.status === 'queued' || preparing(rec);
+    const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && !rec.byHand && unfinished(rec));
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
     if (ids.length) {
@@ -2245,7 +2275,7 @@ export function createV3Engine(): V3Engine {
       jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
       jobPhotos.set(jobId, { ids: [...ids], admitted: true });
     }
-    for (const id of ids) queueEdit(byId.get(id) as Rec, false);
+    for (const id of ids) { const rec = byId.get(id) as Rec; if (!preparing(rec)) queueEdit(rec, false); }
   };
 
   /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
@@ -3166,7 +3196,16 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
+  /** Stop all background editing of picks, job or not: what is queued leaves the queue; the photo being edited finishes. */
+  const stopAllEditing = () => {
+    if (editJobId) { const job = jobs.get(editJobId); if (job && !isFinished(job)) { stopJob(editJobId); return; } }
+    for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+    editPaused = false;
+    changed();
+  };
+
   const stopJob = (jobId: string) => {
+    if (jobId === EDITING_ALL_JOB) { stopAllEditing(); return; }
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style' || job.kind === 'merge') { exportStops.get(jobId)?.abort(); return; }
@@ -3201,6 +3240,12 @@ export function createV3Engine(): V3Engine {
   };
 
   const pauseJob = (jobId: string, paused: boolean) => {
+    if (jobId === EDITING_ALL_JOB) {
+      editPaused = paused === true;
+      changed();
+      if (!editPaused) void pumpEdits();
+      return;
+    }
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'import') {
