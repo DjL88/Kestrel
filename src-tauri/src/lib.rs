@@ -23,6 +23,8 @@ mod ptp_ip;
 mod copy_verified;
 #[cfg(desktop)]
 mod local_vision;
+// Desktop only: it runs the model packs on the desktop ONNX Runtime (kestrel-vision is not a phone dependency).
+#[cfg(desktop)]
 mod native_models;
 #[cfg(desktop)]
 mod external_edit;
