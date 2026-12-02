@@ -15,7 +15,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Ni atebodd y cwmwl mewn pryd: yn gweithio ar y ddyfais hon", cloudUnavailableBadge: "Prosesu yn y cwmwl ddim ar gael: yn gweithio ar y ddyfais hon", stageConsentSend: "Anfon y swp hwn", stageConsentAlways: "Bob amser ar gyfer {stage} yn {host}", cloudAlwaysSaving: "Cadw yn y cwmwl: dewisoch Bob amser ar gyfer cadw yn y cyfeiriad hwn.", cloudAlwaysHeading: "Bob amser", cloudAlwaysNone: "Dim: mae pob swp yn gofyn yn gyntaf.", cloudAlwaysRow: "{stage} yn {host}, ers {date}", cloudRevoke: "Dirymu", stageConsentHere: "Cadw ar y ddyfais hon",
     hybridHeading: "Ble y rhedodd y gwaith", hybridLine: "{stage}: {cloud} yn y cwmwl, {device} ar y ddyfais hon", hybridWithReason: "{line} — {why}",
     stageMeasure: "Mewnforio", stageCull: "Didoli", stageDevelopHalf: "Rhagolygon golygu", stageDevelopFull: "Datblygiadau maint llawn", stageAnalyse: "Modelau gwrthrych", stageExport: "Cadw",
-    hybridWhyOffline: "collwyd y cysylltiad", hybridWhyTimeout: "cymerodd y gwasanaeth ormod o amser", hybridWhyRefused: "gwrthododd y gwasanaeth", hybridWhyError: "methodd y gwasanaeth", hybridWhySwitchedOff: "diffoddwyd prosesu yn y cwmwl",
+    hybridWhyOffline: "collwyd y cysylltiad", hybridWhyTimeout: "cymerodd y gwasanaeth ormod o amser", hybridWhyRefused: "gwrthododd y gwasanaeth", hybridWhyError: "methodd y gwasanaeth", hybridWhySwitchedOff: "diffoddwyd prosesu yn y cwmwl", hybridWhyNoRuns: "dim rhediadau cwmwl ar ôl",
   },
   gd: {
     cloudStagesHeading: "Cleachd e cuideachd airson", cloudStageHalf: "Ro-sheallaidhean deasachaidh nan taghaidhean agad",
@@ -26,7 +26,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Cha do fhreagair an neul ann an àm: ag obair air an uidheam seo", cloudUnavailableBadge: "Chan eil pròiseasadh san neul ri fhaighinn: ag obair air an uidheam seo", stageConsentSend: "Cuir am baidse seo", stageConsentAlways: "An-còmhnaidh airson {stage} aig {host}", cloudAlwaysSaving: "A' sàbhaladh san neul: thagh thu An-còmhnaidh airson sàbhaladh aig an t-seòladh seo.", cloudAlwaysHeading: "An-còmhnaidh", cloudAlwaysNone: "Chan eil càil: faighnichidh gach baidse an toiseach.", cloudAlwaysRow: "{stage} aig {host}, bho {date}", cloudRevoke: "Thoir air ais", stageConsentHere: "Cùm air an uidheam seo",
     hybridHeading: "Càit an do ruith an obair", hybridLine: "{stage}: {cloud} san neul, {device} air an uidheam seo", hybridWithReason: "{line} — {why}",
     stageMeasure: "Ion-phortadh", stageCull: "Taghadh", stageDevelopHalf: "Ro-sheallaidhean deasachaidh", stageDevelopFull: "Leasachaidhean làn-mheud", stageAnalyse: "Modailean cuspair", stageExport: "Sàbhaladh",
-    hybridWhyOffline: "chaill e an ceangal", hybridWhyTimeout: "thug an t-seirbheis ro fhada", hybridWhyRefused: "dhiùlt an t-seirbheis", hybridWhyError: "dh'fhàillig an t-seirbheis", hybridWhySwitchedOff: "chaidh pròiseasadh san neul a chur dheth",
+    hybridWhyOffline: "chaill e an ceangal", hybridWhyTimeout: "thug an t-seirbheis ro fhada", hybridWhyRefused: "dhiùlt an t-seirbheis", hybridWhyError: "dh'fhàillig an t-seirbheis", hybridWhySwitchedOff: "chaidh pròiseasadh san neul a chur dheth", hybridWhyNoRuns: "chan eil ruithean neòil air fhàgail",
   },
   ga: {
     cloudStagesHeading: "Úsáid é freisin le haghaidh", cloudStageHalf: "Réamhamhairc eagarthóireachta do roghanna",
@@ -37,7 +37,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Níor fhreagair an scamall in am: ag obair ar an ngléas seo", cloudUnavailableBadge: "Níl próiseáil sa scamall ar fáil: ag obair ar an ngléas seo", stageConsentSend: "Seol an baisc seo", stageConsentAlways: "I gcónaí do {stage} ag {host}", cloudAlwaysSaving: "Á shábháil sa scamall: roghnaigh tú I gcónaí do shábhálacha ag an seoladh seo.", cloudAlwaysHeading: "I gcónaí", cloudAlwaysNone: "Faic: fiafraíonn gach baisc ar dtús.", cloudAlwaysRow: "{stage} ag {host}, ó {date}", cloudRevoke: "Cúlghair", stageConsentHere: "Coinnigh ar an ngléas seo",
     hybridHeading: "Cá ndearnadh an obair", hybridLine: "{stage}: {cloud} sa scamall, {device} ar an ngléas seo", hybridWithReason: "{line} — {why}",
     stageMeasure: "Iompórtáil", stageCull: "Roghnú", stageDevelopHalf: "Réamhamhairc eagarthóireachta", stageDevelopFull: "Forbairtí lánmhéide", stageAnalyse: "Samhlacha ábhair", stageExport: "Sábhálacha",
-    hybridWhyOffline: "cailleadh an ceangal", hybridWhyTimeout: "thóg an tseirbhís rófhada", hybridWhyRefused: "dhiúltaigh an tseirbhís", hybridWhyError: "theip ar an tseirbhís", hybridWhySwitchedOff: "múchadh próiseáil sa scamall",
+    hybridWhyOffline: "cailleadh an ceangal", hybridWhyTimeout: "thóg an tseirbhís rófhada", hybridWhyRefused: "dhiúltaigh an tseirbhís", hybridWhyError: "theip ar an tseirbhís", hybridWhySwitchedOff: "múchadh próiseáil sa scamall", hybridWhyNoRuns: "níl aon rith néil fágtha",
   },
   fr: {
     cloudStagesHeading: "L’utiliser aussi pour", cloudStageHalf: "Aperçus de retouche de vos choix",
@@ -48,7 +48,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Le cloud n’a pas répondu à temps : travail sur cet appareil", cloudUnavailableBadge: "Traitement dans le cloud indisponible : travail sur cet appareil", stageConsentSend: "Envoyer ce lot", stageConsentAlways: "Toujours pour {stage} sur {host}", cloudAlwaysSaving: "Enregistrement dans le cloud : vous avez choisi Toujours pour les enregistrements à cette adresse.", cloudAlwaysHeading: "Toujours", cloudAlwaysNone: "Rien : chaque lot demande d’abord.", cloudAlwaysRow: "{stage} sur {host}, depuis le {date}", cloudRevoke: "Révoquer", stageConsentHere: "Garder sur cet appareil",
     hybridHeading: "Où le travail a été fait", hybridLine: "{stage} : {cloud} dans le cloud, {device} sur cet appareil", hybridWithReason: "{line} — {why}",
     stageMeasure: "Import", stageCull: "Tri", stageDevelopHalf: "Aperçus de retouche", stageDevelopFull: "Développements pleine taille", stageAnalyse: "Modèles de sujet", stageExport: "Enregistrements",
-    hybridWhyOffline: "connexion perdue", hybridWhyTimeout: "le service a mis trop de temps", hybridWhyRefused: "le service a refusé", hybridWhyError: "le service a échoué", hybridWhySwitchedOff: "traitement dans le cloud désactivé",
+    hybridWhyOffline: "connexion perdue", hybridWhyTimeout: "le service a mis trop de temps", hybridWhyRefused: "le service a refusé", hybridWhyError: "le service a échoué", hybridWhySwitchedOff: "traitement dans le cloud désactivé", hybridWhyNoRuns: "plus de traitements cloud",
   },
   de: {
     cloudStagesHeading: "Auch verwenden für", cloudStageHalf: "Bearbeitungsvorschauen Ihrer Auswahl",
@@ -59,7 +59,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Die Cloud hat nicht rechtzeitig geantwortet: Arbeit auf diesem Gerät", cloudUnavailableBadge: "Cloud-Verarbeitung nicht verfügbar: Arbeit auf diesem Gerät", stageConsentSend: "Diesen Stapel senden", stageConsentAlways: "Immer für {stage} bei {host}", cloudAlwaysSaving: "Speichern in der Cloud: Sie haben Immer für Speichern an dieser Adresse gewählt.", cloudAlwaysHeading: "Immer", cloudAlwaysNone: "Nichts: jeder Stapel fragt zuerst.", cloudAlwaysRow: "{stage} bei {host}, seit {date}", cloudRevoke: "Widerrufen", stageConsentHere: "Auf diesem Gerät lassen",
     hybridHeading: "Wo die Arbeit lief", hybridLine: "{stage}: {cloud} in der Cloud, {device} auf diesem Gerät", hybridWithReason: "{line} — {why}",
     stageMeasure: "Import", stageCull: "Aussortieren", stageDevelopHalf: "Bearbeitungsvorschauen", stageDevelopFull: "Entwicklungen in voller Größe", stageAnalyse: "Motivmodelle", stageExport: "Speichern",
-    hybridWhyOffline: "Verbindung verloren", hybridWhyTimeout: "der Dienst brauchte zu lange", hybridWhyRefused: "der Dienst hat abgelehnt", hybridWhyError: "der Dienst ist fehlgeschlagen", hybridWhySwitchedOff: "Cloud-Verarbeitung ausgeschaltet",
+    hybridWhyOffline: "Verbindung verloren", hybridWhyTimeout: "der Dienst brauchte zu lange", hybridWhyRefused: "der Dienst hat abgelehnt", hybridWhyError: "der Dienst ist fehlgeschlagen", hybridWhySwitchedOff: "Cloud-Verarbeitung ausgeschaltet", hybridWhyNoRuns: "keine Cloud-Durchläufe mehr",
   },
   es: {
     cloudStagesHeading: "Usarlo también para", cloudStageHalf: "Vistas previas de edición de tus elegidas",
@@ -70,7 +70,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "La nube no respondió a tiempo: trabajando en este dispositivo", cloudUnavailableBadge: "Procesamiento en la nube no disponible: trabajando en este dispositivo", stageConsentSend: "Enviar este lote", stageConsentAlways: "Siempre para {stage} en {host}", cloudAlwaysSaving: "Guardando en la nube: elegiste Siempre para guardados en esta dirección.", cloudAlwaysHeading: "Siempre", cloudAlwaysNone: "Nada: cada lote pregunta primero.", cloudAlwaysRow: "{stage} en {host}, desde {date}", cloudRevoke: "Revocar", stageConsentHere: "Dejar en este dispositivo",
     hybridHeading: "Dónde se hizo el trabajo", hybridLine: "{stage}: {cloud} en la nube, {device} en este dispositivo", hybridWithReason: "{line} — {why}",
     stageMeasure: "Importación", stageCull: "Selección", stageDevelopHalf: "Vistas previas de edición", stageDevelopFull: "Revelados a tamaño completo", stageAnalyse: "Modelos de sujeto", stageExport: "Guardados",
-    hybridWhyOffline: "conexión perdida", hybridWhyTimeout: "el servicio tardó demasiado", hybridWhyRefused: "el servicio lo rechazó", hybridWhyError: "el servicio falló", hybridWhySwitchedOff: "procesamiento en la nube desactivado",
+    hybridWhyOffline: "conexión perdida", hybridWhyTimeout: "el servicio tardó demasiado", hybridWhyRefused: "el servicio lo rechazó", hybridWhyError: "el servicio falló", hybridWhySwitchedOff: "procesamiento en la nube desactivado", hybridWhyNoRuns: "no quedan procesos en la nube",
   },
   nl: {
     cloudStagesHeading: "Ook gebruiken voor", cloudStageHalf: "Bewerkvoorbeelden van je keuzes",
@@ -81,7 +81,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "De cloud antwoordde niet op tijd: werkt op dit apparaat", cloudUnavailableBadge: "Cloudverwerking niet beschikbaar: werkt op dit apparaat", stageConsentSend: "Deze batch versturen", stageConsentAlways: "Altijd voor {stage} bij {host}", cloudAlwaysSaving: "Opslaan in de cloud: je koos Altijd voor opslaan op dit adres.", cloudAlwaysHeading: "Altijd", cloudAlwaysNone: "Niets: elke batch vraagt eerst.", cloudAlwaysRow: "{stage} bij {host}, sinds {date}", cloudRevoke: "Intrekken", stageConsentHere: "Op dit apparaat houden",
     hybridHeading: "Waar het werk liep", hybridLine: "{stage}: {cloud} in de cloud, {device} op dit apparaat", hybridWithReason: "{line} — {why}",
     stageMeasure: "Importeren", stageCull: "Schiften", stageDevelopHalf: "Bewerkvoorbeelden", stageDevelopFull: "Ontwikkelingen op volle grootte", stageAnalyse: "Onderwerpmodellen", stageExport: "Opslaan",
-    hybridWhyOffline: "verbinding verbroken", hybridWhyTimeout: "de dienst deed er te lang over", hybridWhyRefused: "de dienst weigerde", hybridWhyError: "de dienst faalde", hybridWhySwitchedOff: "cloudverwerking uitgeschakeld",
+    hybridWhyOffline: "verbinding verbroken", hybridWhyTimeout: "de dienst deed er te lang over", hybridWhyRefused: "de dienst weigerde", hybridWhyError: "de dienst faalde", hybridWhySwitchedOff: "cloudverwerking uitgeschakeld", hybridWhyNoRuns: "geen cloudrondes meer",
   },
   it: {
     cloudStagesHeading: "Usalo anche per", cloudStageHalf: "Anteprime di modifica delle tue scelte",
@@ -92,7 +92,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Il cloud non ha risposto in tempo: lavoro su questo dispositivo", cloudUnavailableBadge: "Elaborazione nel cloud non disponibile: lavoro su questo dispositivo", stageConsentSend: "Invia questo lotto", stageConsentAlways: "Sempre per {stage} su {host}", cloudAlwaysSaving: "Salvataggio nel cloud: hai scelto Sempre per i salvataggi a questo indirizzo.", cloudAlwaysHeading: "Sempre", cloudAlwaysNone: "Niente: ogni lotto chiede prima.", cloudAlwaysRow: "{stage} su {host}, dal {date}", cloudRevoke: "Revoca", stageConsentHere: "Tieni su questo dispositivo",
     hybridHeading: "Dove è stato fatto il lavoro", hybridLine: "{stage}: {cloud} nel cloud, {device} su questo dispositivo", hybridWithReason: "{line} — {why}",
     stageMeasure: "Importazione", stageCull: "Selezione", stageDevelopHalf: "Anteprime di modifica", stageDevelopFull: "Sviluppi a piena dimensione", stageAnalyse: "Modelli del soggetto", stageExport: "Salvataggi",
-    hybridWhyOffline: "connessione persa", hybridWhyTimeout: "il servizio ha impiegato troppo", hybridWhyRefused: "il servizio ha rifiutato", hybridWhyError: "il servizio non è riuscito", hybridWhySwitchedOff: "elaborazione nel cloud disattivata",
+    hybridWhyOffline: "connessione persa", hybridWhyTimeout: "il servizio ha impiegato troppo", hybridWhyRefused: "il servizio ha rifiutato", hybridWhyError: "il servizio non è riuscito", hybridWhySwitchedOff: "elaborazione nel cloud disattivata", hybridWhyNoRuns: "nessuna elaborazione cloud rimasta",
   },
   pt: {
     cloudStagesHeading: "Usar também para", cloudStageHalf: "Pré-visualizações de edição das suas escolhas",
@@ -103,7 +103,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "A nuvem não respondeu a tempo: a trabalhar neste dispositivo", cloudUnavailableBadge: "Processamento na nuvem indisponível: a trabalhar neste dispositivo", stageConsentSend: "Enviar este lote", stageConsentAlways: "Sempre para {stage} em {host}", cloudAlwaysSaving: "A gravar na nuvem: escolheu Sempre para gravações neste endereço.", cloudAlwaysHeading: "Sempre", cloudAlwaysNone: "Nada: cada lote pergunta primeiro.", cloudAlwaysRow: "{stage} em {host}, desde {date}", cloudRevoke: "Revogar", stageConsentHere: "Manter neste dispositivo",
     hybridHeading: "Onde o trabalho correu", hybridLine: "{stage}: {cloud} na nuvem, {device} neste dispositivo", hybridWithReason: "{line} — {why}",
     stageMeasure: "Importação", stageCull: "Seleção", stageDevelopHalf: "Pré-visualizações de edição", stageDevelopFull: "Revelações em tamanho total", stageAnalyse: "Modelos de assunto", stageExport: "Gravações",
-    hybridWhyOffline: "ligação perdida", hybridWhyTimeout: "o serviço demorou demasiado", hybridWhyRefused: "o serviço recusou", hybridWhyError: "o serviço falhou", hybridWhySwitchedOff: "processamento na nuvem desligado",
+    hybridWhyOffline: "ligação perdida", hybridWhyTimeout: "o serviço demorou demasiado", hybridWhyRefused: "o serviço recusou", hybridWhyError: "o serviço falhou", hybridWhySwitchedOff: "processamento na nuvem desligado", hybridWhyNoRuns: "sem processamentos na nuvem",
   },
   da: {
     cloudStagesHeading: "Brug det også til", cloudStageHalf: "Forhåndsvisninger til redigering af dine valg",
@@ -114,7 +114,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Skyen svarede ikke i tide: arbejder på denne enhed", cloudUnavailableBadge: "Skybehandling ikke tilgængelig: arbejder på denne enhed", stageConsentSend: "Send denne portion", stageConsentAlways: "Altid for {stage} hos {host}", cloudAlwaysSaving: "Gemmer i skyen: du valgte Altid for gem på denne adresse.", cloudAlwaysHeading: "Altid", cloudAlwaysNone: "Intet: hver portion spørger først.", cloudAlwaysRow: "{stage} hos {host}, siden {date}", cloudRevoke: "Tilbagekald", stageConsentHere: "Behold på denne enhed",
     hybridHeading: "Hvor arbejdet kørte", hybridLine: "{stage}: {cloud} i skyen, {device} på denne enhed", hybridWithReason: "{line} — {why}",
     stageMeasure: "Import", stageCull: "Frasortering", stageDevelopHalf: "Forhåndsvisninger til redigering", stageDevelopFull: "Fremkaldelser i fuld størrelse", stageAnalyse: "Motivmodeller", stageExport: "Gemte",
-    hybridWhyOffline: "forbindelsen mistet", hybridWhyTimeout: "tjenesten tog for lang tid", hybridWhyRefused: "tjenesten afviste", hybridWhyError: "tjenesten fejlede", hybridWhySwitchedOff: "skybehandling slået fra",
+    hybridWhyOffline: "forbindelsen mistet", hybridWhyTimeout: "tjenesten tog for lang tid", hybridWhyRefused: "tjenesten afviste", hybridWhyError: "tjenesten fejlede", hybridWhySwitchedOff: "skybehandling slået fra", hybridWhyNoRuns: "ingen cloudkørsler tilbage",
   },
   sv: {
     cloudStagesHeading: "Använd det också för", cloudStageHalf: "Förhandsvisningar för redigering av dina val",
@@ -125,7 +125,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Molnet svarade inte i tid: arbetar på den här enheten", cloudUnavailableBadge: "Molnbehandling inte tillgänglig: arbetar på den här enheten", stageConsentSend: "Skicka den här omgången", stageConsentAlways: "Alltid för {stage} hos {host}", cloudAlwaysSaving: "Sparar i molnet: du valde Alltid för sparningar på den här adressen.", cloudAlwaysHeading: "Alltid", cloudAlwaysNone: "Inget: varje omgång frågar först.", cloudAlwaysRow: "{stage} hos {host}, sedan {date}", cloudRevoke: "Återkalla", stageConsentHere: "Behåll på den här enheten",
     hybridHeading: "Var arbetet kördes", hybridLine: "{stage}: {cloud} i molnet, {device} på den här enheten", hybridWithReason: "{line} — {why}",
     stageMeasure: "Import", stageCull: "Gallring", stageDevelopHalf: "Förhandsvisningar för redigering", stageDevelopFull: "Framkallningar i full storlek", stageAnalyse: "Motivmodeller", stageExport: "Sparade",
-    hybridWhyOffline: "anslutningen förlorades", hybridWhyTimeout: "tjänsten tog för lång tid", hybridWhyRefused: "tjänsten nekade", hybridWhyError: "tjänsten misslyckades", hybridWhySwitchedOff: "molnbehandling avstängd",
+    hybridWhyOffline: "anslutningen förlorades", hybridWhyTimeout: "tjänsten tog för lång tid", hybridWhyRefused: "tjänsten nekade", hybridWhyError: "tjänsten misslyckades", hybridWhySwitchedOff: "molnbehandling avstängd", hybridWhyNoRuns: "inga molnkörningar kvar",
   },
   nb: {
     cloudStagesHeading: "Bruk det også til", cloudStageHalf: "Forhåndsvisninger for redigering av valgene dine",
@@ -136,7 +136,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Skyen svarte ikke i tide: jobber på denne enheten", cloudUnavailableBadge: "Skybehandling ikke tilgjengelig: jobber på denne enheten", stageConsentSend: "Send denne bunken", stageConsentAlways: "Alltid for {stage} hos {host}", cloudAlwaysSaving: "Lagrer i skyen: du valgte Alltid for lagring på denne adressen.", cloudAlwaysHeading: "Alltid", cloudAlwaysNone: "Ingenting: hver bunke spør først.", cloudAlwaysRow: "{stage} hos {host}, siden {date}", cloudRevoke: "Trekk tilbake", stageConsentHere: "Behold på denne enheten",
     hybridHeading: "Hvor arbeidet kjørte", hybridLine: "{stage}: {cloud} i skyen, {device} på denne enheten", hybridWithReason: "{line} — {why}",
     stageMeasure: "Import", stageCull: "Utsortering", stageDevelopHalf: "Forhåndsvisninger for redigering", stageDevelopFull: "Fremkallinger i full størrelse", stageAnalyse: "Motivmodeller", stageExport: "Lagringer",
-    hybridWhyOffline: "forbindelsen ble brutt", hybridWhyTimeout: "tjenesten brukte for lang tid", hybridWhyRefused: "tjenesten avviste", hybridWhyError: "tjenesten feilet", hybridWhySwitchedOff: "skybehandling slått av",
+    hybridWhyOffline: "forbindelsen ble brutt", hybridWhyTimeout: "tjenesten brukte for lang tid", hybridWhyRefused: "tjenesten avviste", hybridWhyError: "tjenesten feilet", hybridWhySwitchedOff: "skybehandling slått av", hybridWhyNoRuns: "ingen skykjøringer igjen",
   },
   fi: {
     cloudStagesHeading: "Käytä sitä myös", cloudStageHalf: "Valintojesi muokkausesikatselut",
@@ -147,7 +147,7 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Pilvi ei vastannut ajoissa: työ tällä laitteella", cloudUnavailableBadge: "Pilvikäsittely ei käytettävissä: työ tällä laitteella", stageConsentSend: "Lähetä tämä erä", stageConsentAlways: "Aina: {stage} osoitteessa {host}", cloudAlwaysSaving: "Tallennetaan pilvessä: valitsit Aina tallennuksille tässä osoitteessa.", cloudAlwaysHeading: "Aina", cloudAlwaysNone: "Ei mitään: jokainen erä kysyy ensin.", cloudAlwaysRow: "{stage} osoitteessa {host}, alkaen {date}", cloudRevoke: "Peru", stageConsentHere: "Pidä tällä laitteella",
     hybridHeading: "Missä työ tehtiin", hybridLine: "{stage}: {cloud} pilvessä, {device} tällä laitteella", hybridWithReason: "{line} — {why}",
     stageMeasure: "Tuonti", stageCull: "Karsinta", stageDevelopHalf: "Muokkausesikatselut", stageDevelopFull: "Täysikokoiset kehitykset", stageAnalyse: "Kohdemallit", stageExport: "Tallennukset",
-    hybridWhyOffline: "yhteys katkesi", hybridWhyTimeout: "palvelu oli liian hidas", hybridWhyRefused: "palvelu kieltäytyi", hybridWhyError: "palvelu epäonnistui", hybridWhySwitchedOff: "pilvikäsittely pois päältä",
+    hybridWhyOffline: "yhteys katkesi", hybridWhyTimeout: "palvelu oli liian hidas", hybridWhyRefused: "palvelu kieltäytyi", hybridWhyError: "palvelu epäonnistui", hybridWhySwitchedOff: "pilvikäsittely pois päältä", hybridWhyNoRuns: "pilviajoja ei ole jäljellä",
   },
   is: {
     cloudStagesHeading: "Nota það líka fyrir", cloudStageHalf: "Forskoðanir á vali þínu til breytinga",
@@ -158,6 +158,6 @@ export const hybridDrafts: FragmentDrafts<typeof hybrid> = {
     cloudTimeoutBadge: "Skýið svaraði ekki í tæka tíð: unnið á þessu tæki", cloudUnavailableBadge: "Skýjavinnsla ekki tiltæk: unnið á þessu tæki", stageConsentSend: "Senda þessa lotu", stageConsentAlways: "Alltaf fyrir {stage} hjá {host}", cloudAlwaysSaving: "Vistað í skýinu: þú valdir Alltaf fyrir vistanir á þessu vistfangi.", cloudAlwaysHeading: "Alltaf", cloudAlwaysNone: "Ekkert: hver lota spyr fyrst.", cloudAlwaysRow: "{stage} hjá {host}, frá {date}", cloudRevoke: "Afturkalla", stageConsentHere: "Halda á þessu tæki",
     hybridHeading: "Hvar verkið var unnið", hybridLine: "{stage}: {cloud} í skýinu, {device} á þessu tæki", hybridWithReason: "{line} — {why}",
     stageMeasure: "Innflutningur", stageCull: "Val", stageDevelopHalf: "Forskoðanir til breytinga", stageDevelopFull: "Framköllun í fullri stærð", stageAnalyse: "Viðfangslíkön", stageExport: "Vistanir",
-    hybridWhyOffline: "tenging rofnaði", hybridWhyTimeout: "þjónustan tók of langan tíma", hybridWhyRefused: "þjónustan hafnaði", hybridWhyError: "þjónustan brást", hybridWhySwitchedOff: "skýjavinnsla slökkt",
+    hybridWhyOffline: "tenging rofnaði", hybridWhyTimeout: "þjónustan tók of langan tíma", hybridWhyRefused: "þjónustan hafnaði", hybridWhyError: "þjónustan brást", hybridWhySwitchedOff: "skýjavinnsla slökkt", hybridWhyNoRuns: "engar skýjakeyrslur eftir",
   },
 };

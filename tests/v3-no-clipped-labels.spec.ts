@@ -9,7 +9,8 @@ import { mosaic, withPreview } from './rawFixture';
  * on it, or inside it, is narrower than its own text. Status lines that are allowed to end in "…" are not controls.
  */
 
-const CONTROLS = 'button, [role="tab"], [role="menuitem"], [role="menuitemradio"], a[href], select, .v3-badge-word, .v3-tier, .v3-tile-source, .v3-place-badge';
+// The row under the photo's status words count too (2 Dec: "Full detail t…" was a status span, so the walk missed it).
+const CONTROLS = 'button, [role="tab"], [role="menuitem"], [role="menuitemradio"], a[href], select, .v3-badge-word, .v3-tier, .v3-tile-source, .v3-place-badge, .v3-picture-status > span';
 
 /** Every control (or a part inside it) whose words do not fit, with a short description of each. */
 async function clippedLabels(page: Page): Promise<string[]> {
@@ -42,6 +43,16 @@ async function clippedLabels(page: Page): Promise<string[]> {
         const hides = style.overflowX !== 'visible' || style.textOverflow === 'ellipsis';
         const hasWords = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim());
         if (hides && hasWords && el.scrollWidth > el.clientWidth + 1) out.push(`${name(control)}: cut (${el.scrollWidth}px of words in ${el.clientWidth}px)`);
+      }
+      // The row under the photo's status words can also be cut by the row itself (2 Dec: "Full detail t…" fitted its own
+      // box, but the row's overflow hid its end): their right edge must be inside every clipping box around them.
+      if (control.matches('.v3-picture-status > span')) {
+        const right = control.getBoundingClientRect().right;
+        for (let box = control.parentElement; box; box = box.parentElement) {
+          if (getComputedStyle(box).overflowX !== 'hidden') continue;
+          const edge = box.getBoundingClientRect().right;
+          if (right > edge + 1) { out.push(`${name(control)}: cut by its row (${Math.round(right - edge)}px past the edge)`); break; }
+        }
       }
     }
     ruler.remove();

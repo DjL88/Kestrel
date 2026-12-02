@@ -11,11 +11,12 @@
  * exact picture (one Undo step per release) and the view swaps to it ("Exact").
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { copiedEdit, setCopiedEdit } from './editClipboard';
 import { skyClipFromPreview, burstSharpness, type Rgba } from './checksInput';
 import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
-import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { keptViewOf, nextZoomScale, panForNavigator, scaleForPercent, type KeptView } from './canvasView';
 import { cropMiddle, eyeModelAsk, eyeZoomAim, zoomSubjectBox, zoomTargetOf, type EyeZoomPlace, type EyeZoomWhy, type ModelEyeAnswer, type ZoomTarget } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
 import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
@@ -84,6 +85,18 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
   const [zoom, setZoom] = useZoom(id);
   const geometry = useRef<CanvasGeometry | null>(null);
+  // The zoom carries to the next photo (owner, 2 Dec 2026, as Lightroom Classic does): when the photo changes, the
+  // view on screen is kept as a true percent and the picture point in the middle, and set on the new photo as soon as its
+  // size is known (onGeometry), inside its own picture. Fit stays Fit. A view not yet set (photos changed quickly) is
+  // passed on to the next photo.
+  const shownView = useRef<{ id: string | null; zoom: Zoom }>({ id, zoom });
+  const carry = useRef<{ id: string; kept: KeptView } | null>(null);
+  if (shownView.current.id !== id) {
+    const kept = keptViewOf(shownView.current.zoom, geometry.current);
+    const unset = carry.current && carry.current.id === shownView.current.id ? carry.current.kept : null;
+    carry.current = id && (kept ?? unset) ? { id, kept: (kept ?? unset)! } : null;
+  }
+  shownView.current = { id, zoom };
   const [fitRatioNow, setFitRatioNow] = useState(1);
   const [before, setBefore] = useState(false);
   const [compare, setCompare] = useState<number | null>(null);
@@ -101,7 +114,6 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [pen, setPen] = useState<PhotoPen | null>(null);
   const [proxy, setProxy] = useState<V3Proxy | null>(null);
-  const copied = useRef<string | null>(null);
   // V2's canvas craft (owner, 30 Nov): the grid cycle, Focus (panels hidden) and full screen of the photo.
   const [lines, setLines] = useState<GridMode>('off');
   const [focusMode, setFocusMode] = useState(false);
@@ -174,6 +186,13 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const was = geometry.current;
     geometry.current = g;
     setFitRatioNow(g.ratio);
+    // The view carried from the last photo, set on this one now that its size is known (full detail is asked for there).
+    const carried = carry.current;
+    if (carried && carried.id === currentIdRef.current) {
+      carry.current = null;
+      if (zoom.scale <= 1.001) zoomToPoint(carried.kept.percent, carried.kept.fx, carried.kept.fy, g, carried.id);
+      return;
+    }
     const aim = percentAim.current;
     if (!aim || !was || aim.id !== currentIdRef.current) return;
     if (was.pixels.width === g.pixels.width && was.pixels.height === g.pixels.height) return;
@@ -235,7 +254,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const zoomEye = () => { void zoomEyeNow(); };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
-  const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
+  const copyEdit = () => { if (id) { setCopiedEdit(id); tell('info', T.msgEditCopied); } };
   const makeCopy = () => {
     if (!id) return;
     const made = engine.makeCopy(id);
@@ -246,9 +265,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   };
   const pasteEdit = () => {
     if (!id) return;
-    if (!copied.current) { tell('info', say('msgNothingCopied', { keys: chordLabel('Mod+Shift+KeyC', isMacPlatform()) })); return; }
-    if (copied.current === id) return;
-    if (engine.copyEditTo(copied.current, [id]) > 0) tell('info', T.msgEditPasted);
+    const from = copiedEdit();
+    if (!from) { tell('info', say('msgNothingCopied', { keys: chordLabel('Mod+Shift+KeyC', isMacPlatform()) })); return; }
+    if (from === id) return;
+    if (engine.copyEditTo(from, [id]) > 0) tell('info', T.msgEditPasted);
   };
 
   useRegisterCommands({
@@ -441,7 +461,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={onGeometry} detailProgress={detail} touchFirst={phone}
               onProxy={setProxy} grid={lines} edited={edited}
-              tools={(
+              tools={(about) => (
                 <>
                   {phone && (
                     <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
@@ -451,7 +471,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} zoomWord={zoomWord} zoomTarget={zoomTarget} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
                 </>
               )} />
           </div>

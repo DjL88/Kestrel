@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyToneRgb16, frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
-import { KEEP_STAGED, finishOnStage, renderWorking, renderWorkingSplit, staleStage, type StageCache } from './stagedRender';
+import { KEEP_STAGED, finishOnStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type OtherStage, type StageCache } from './stagedRender';
 
 /** A small noisy 16-bit picture: a gradient with a textured square and pseudo-random noise. */
 function picture(): Rgb16Image {
@@ -88,4 +88,30 @@ test('a slider let go across stage settings: the kept stage is offered for a qui
   assert.equal(quick.width, p.width);
   assert.deepEqual(stale.data, before, 'the kept stage is not changed by a quick finish');
   assert.notDeepEqual(quick.data, expected(p, lifted), 'and the quick finish is not the exact picture (said as Refining)');
+});
+
+test('another stage engine (the Rust stage) is asked first; the TypeScript stage is made when it cannot', async () => {
+  const p = picture();
+  const recipe: PhotoEdit = { exposure: 1, warmth: 0, colour: 0, denoiseOwn: 0.6, denoise: 0.5 };
+  const typescript = await stageOfThreaded(new Map(), null, p, recipe, async () => null);
+  // It answers: its picture is the stage, as given (here a marked copy, so it can be told apart), with the recipe's key.
+  const marked: Rgb16Image = { ...p, data: p.data.map(() => 7) };
+  const asked: { lens: { x: number; y: number } }[] = [];
+  const other: OtherStage = async (_picture, _recipe, lens) => { asked.push({ lens }); return marked; };
+  const cache: StageCache = new Map();
+  const made = await stageOfThreaded(cache, 'a', p, recipe, async () => null, other);
+  assert.equal(made.picture, marked);
+  assert.equal(made.key, typescript.key);
+  assert.equal(asked.length, 1);
+  assert.equal(cache.get('a')!.picture, marked, 'kept like any stage');
+  // Kept: a tone change asks nobody.
+  await stageOfThreaded(cache, 'a', p, { ...recipe, shadows: 0.4 }, async () => null, other);
+  assert.equal(asked.length, 1);
+  // It cannot (null), fails, or answers the wrong size: the TypeScript stage, value for value.
+  for (const fails of [async () => null, async () => { throw new Error('no'); }, async () => ({ width: 1, height: 1, data: new Uint16Array(3) })] as OtherStage[]) {
+    const stage = await stageOfThreaded(new Map(), null, p, recipe, async () => null, fails);
+    assert.deepEqual(stage.picture.data, typescript.picture.data);
+  }
+  // The picture it is given is never changed.
+  assert.deepEqual(p.data, picture().data);
 });

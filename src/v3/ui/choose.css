@@ -339,3 +339,7 @@
 .v3-menu-star:has(svg[fill="currentColor"]) { color: var(--brand-accent); }
 .v3-menu-star:hover, .v3-menu-star:focus-visible { background: var(--bg-surface-hover); }
 .v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-menu-star { width: 44px; height: 44px; }
+/* Several photos ticked: the menu says how many at its top, and acts on all of them. An item that cannot act yet (Paste
+   with nothing copied) is dimmed and says why in its tooltip. */
+.v3-choose-menu .v3-menu-heading.is-top { border-top: 0; margin-top: 0; padding-top: 4px; color: var(--text-primary); }
+.v3-choose-menu .v3-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }

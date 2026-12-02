@@ -14,6 +14,7 @@ import { adminRoutes } from './routesAdmin.ts';
 import { collabRoutes } from './routesCollab.ts';
 import { meRoutes } from './routesMe.ts';
 import { runRoutes } from './routesRuns.ts';
+import { spendAlertRoutes } from './routesSpendAlert.ts';
 import { meGalleryRoutes } from './routesMeGalleries.ts';
 import { syncRoutes } from './routesSync.ts';
 import { generalRoutes } from './routesGeneral.ts';
@@ -27,7 +28,7 @@ import type { AppOptions } from './appShared.ts';
 export function createApp(options: AppOptions) {
   const ctx = createContext(options);
   const { config, store, now, audit, bearer, issueSession, createAccount, switchOn, collab, compliance, admin } = ctx;
-  const routes: Route[] = [...generalRoutes(ctx), ...meRoutes(ctx), ...runRoutes(ctx), ...syncRoutes(ctx), ...meGalleryRoutes(ctx), ...collabRoutes(ctx), ...adminRoutes(ctx), ...pricingRoutes(ctx), ...styleLibraryRoutes(ctx)];
+  const routes: Route[] = [...generalRoutes(ctx), ...meRoutes(ctx), ...runRoutes(ctx), ...spendAlertRoutes(ctx), ...syncRoutes(ctx), ...meGalleryRoutes(ctx), ...collabRoutes(ctx), ...adminRoutes(ctx), ...pricingRoutes(ctx), ...styleLibraryRoutes(ctx)];
 
   const bodyLimit = (path: string) => /^\/v1\/collab\/projects\/[^/]+\/photos\/[^/]+\/revisions$/.test(path) ? MAX_RECIPE_BYTES + 4096 : path === '/v1/admin/compliance/documents' ? Math.ceil(COMPLIANCE_MAX_BYTES / 3) * 4 + 4096 : path.startsWith('/v1/ai/') ? 800 * 1024 : 64 * 1024;
 

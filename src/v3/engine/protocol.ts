@@ -7,6 +7,12 @@ import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
 // ------------------------------------------------------------------ measure worker
 
+/**
+ * An analyse's progress once the edit worker has made its working copy and let the full-size picture go (its 'subject'
+ * step): the engine then lets that photo's full-size slot go, so the next pick's develop runs beside this analyse.
+ */
+export const WORKING_COPY_MADE = 0.3;
+
 export interface MeasureJob {
   type: 'measure';
   job: number;
@@ -123,6 +129,12 @@ export interface DetailOpenJob {
    * region holds them with context (`regionCovers`); else the reply is 'outside'.
    */
   region?: { x: number; y: number; fullWidth: number; fullHeight: number };
+  /**
+   * The desktop app: the source (or the kept full develop, with no source) is the whole picture, but stage only the
+   * region around these tiles and the subject (regionDetail.ts regionFor, master16.ts editStageRgb16Area), and keep the
+   * whole develop so a pan past it stages the next region with no new develop.
+   */
+  area?: { rects: V3PixelRect[]; subject: V3Box | null };
 }
 
 /** Exact 100% tiles of the open detail session. */
@@ -174,7 +186,34 @@ export interface ThreadsJob { type: 'threads'; toneHelpers: number }
  * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
  * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
  */
-export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
+export interface EditHostMessage {
+  type: 'host';
+  nestedWorkers: boolean;
+  /**
+   * The page can make a working copy's stage with the Rust edit stage on every core (`NativeStageAsk`): the desktop app
+   * with the 'rust-stage' flag on (src/providers/editStage.ts). Off or absent: the TypeScript stage, as before.
+   */
+  nativeStage?: boolean;
+}
+
+/**
+ * Not a reply to a job: the edit worker asks the page for a working copy's stage (lens, fringes, healing, own denoise,
+ * colour and luminance noise) from the Rust edit stage, which only the page can reach (the desktop app's command
+ * `edit_stage_rgb16`). The same samples as the TypeScript stage within 1 in 65535 (crates/kestrel-edit/tests/parity.rs).
+ * `buffer` is the picture's samples (width x height x 3, u16), handed over.
+ */
+export interface NativeStageAsk {
+  type: 'native-stage';
+  ask: number;
+  width: number;
+  height: number;
+  buffer: ArrayBuffer;
+  recipe: PhotoEdit;
+  lens?: { x: number; y: number; r?: number };
+}
+
+/** The page's answer to a `NativeStageAsk`: the staged samples (handed over), or a plain error; the worker then stages in TypeScript. */
+export interface NativeStageAnswer { type: 'native-staged'; ask: number; buffer?: ArrayBuffer; width?: number; height?: number; error?: string }
 
 /**
  * Sent to each edit worker before any job where it cannot start its own tone helpers (the app shells): the page has

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MOST_PERCENT, MOST_TILES, TILE, clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
-  panForNavigator, scaleForPercent, tileGeneration, tileRects, tilesToAsk, truePercent, visibleRect,
+  panForNavigator, scaleForPercent, tileGeneration, tileRects, tilesToAsk, truePercent, visibleRect, compareOnPicture,
 } from './canvasView';
 
 const frame = { width: 800, height: 600 };
@@ -181,4 +181,19 @@ test('percentages in device pixels: 100% on a 1.5x screen is two thirds of a CSS
   assert.ok(Math.abs(scale * ratio - 1 / 1.5) < 1e-9);
   assert.equal(truePercent(scale, ratio * 1.5), 100);
   assert.equal(truePercent(scale, ratio), 67, 'the same view was "67%" in CSS pixels');
+});
+
+test('compare: the line is a share of the viewport; at fit it is the same share of a full-width picture, zoomed it follows the pan', () => {
+  // Fit, picture as wide as the frame: 30% of the screen is 30% of the picture.
+  assert.equal(compareOnPicture(30, 1000, 1000, 1, 0), 30);
+  // Fit, a narrower picture (pillarboxed): the middle of the screen is the middle of the picture.
+  assert.equal(compareOnPicture(50, 1000, 600, 1, 0), 50);
+  // Zoomed 2x and centred: the screen's middle is still the picture's middle, and its left edge is a quarter in.
+  assert.equal(compareOnPicture(50, 1000, 1000, 2, 0), 50);
+  assert.equal(compareOnPicture(0, 1000, 1000, 2, 0), 25);
+  // Panned right by 200 px at 2x: the screen's middle shows a point 10% left of the picture's middle.
+  assert.equal(compareOnPicture(50, 1000, 1000, 2, 200), 40);
+  // Past the picture's edge it is held at 0 or 100.
+  assert.equal(compareOnPicture(0, 1000, 600, 1, 0), 0);
+  assert.equal(compareOnPicture(100, 1000, 600, 1, 0), 100);
 });
