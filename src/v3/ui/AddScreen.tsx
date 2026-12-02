@@ -12,6 +12,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { NewProjectForm, ProjectName } from './ProjectName';
+import { carryOnPhotos } from './homeRows';
 import { ProviderIcon } from '../../components/ProviderIcon';
 import type { V3LinkedFile } from '../contract';
 import { CloudBrowser } from './CloudBrowser';
@@ -48,7 +49,7 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onForget, onSaveXmp, shoot, carryOn, projects, carryOnSlot, insightsSlot, projectCount = 0, project, newProjectName, onNewProject }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onCarryOnEdit, onForget, onSaveXmp, shoot, carryOn, projects, carryOnSlot, insightsSlot, projectCount = 0, project, newProjectName, onNewProject }: {
   snapshot: V3Snapshot;
   /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
   project?: { name: string; onRename: (name: string) => void } | null;
@@ -62,6 +63,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   /** Connect a drive: opens Settings › Bring your own. */
   onConnectDrive?: () => void;
   onCarryOn?: () => void;
+  /** Carry on in Edit (the card's main button when the shoot has picks); Choose stays beside it. */
+  onCarryOnEdit?: () => void;
   onForget?: () => void;
   /** Save the open shoot's stars and picks as XMP sidecars (from V2's File › XMP). */
   onSaveXmp?: () => void;
@@ -145,8 +148,17 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
       <span>{T.newProjectMore}</span>
     </button>
   );
+  const [cover, ...thumbs] = carryOnPhotos(snapshot.photos, 7);
+  const toEdit = snapshot.counts.picks > 0 && onCarryOnEdit;
   const legacyCarryOn = count > 0 && onCarryOn && (
-        <div className="v3-card v3-carry-on" data-testid="v3-carry-on">
+        <div className={`v3-card v3-carry-on${cover ? ' has-cover' : ''}`} data-testid="v3-carry-on">
+          {cover?.thumbUrl && (
+            <button type="button" className="v3-carry-on-cover" onClick={toEdit || onCarryOn} tabIndex={-1} aria-hidden="true">
+              <img src={cover.thumbUrl} alt="" />
+            </button>
+          )}
+          <div className="v3-carry-on-body">
+          <p className="v3-carry-on-eyebrow" aria-hidden="true">{T.carryOn}</p>
           {carryOn ? (
             <p className="v3-carry-on-text">
               <strong data-testid="v3-carry-on-name">{say('carryOnNamed', { name: carryOn.name })}</strong>
@@ -164,8 +176,19 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
               <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(false)} autoFocus>{T.cancel}</button>
             </div>
           ) : (
-            <div className="v3-row">
-              <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}><span>{T.carryOn}</span><Icon name="right" /></button>
+            <>
+            {thumbs.length > 0 && (
+              <ul className="v3-carry-on-thumbs" aria-hidden="true">
+                {thumbs.slice(0, 6).map((photo) => <li key={photo.id}><img src={photo.thumbUrl!} alt="" /></li>)}
+              </ul>
+            )}
+            <div className="v3-row v3-carry-on-actions">
+              {toEdit && (
+                <button type="button" className="v3-primary" onClick={onCarryOnEdit} data-testid="v3-carry-on-edit"><span>{T.homeCarryOnEdit}</span><Icon name="right" /></button>
+              )}
+              <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}>
+                <span>{toEdit ? T.placeChoose : T.carryOn}</span>{!toEdit && <Icon name="right" />}
+              </button>
               {onSaveXmp && (
                 <button type="button" className="v3-button v3-quiet" onClick={onSaveXmp} title={T.xmpSaveHint} data-testid="v3-save-xmp">
                   <Icon name="export" /><span>{T.xmpSave}</span>
@@ -173,7 +196,9 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
               )}
               {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)} title={T.forgetTip}><Icon name="restart" /><span>{T.forget}</span></button>}
             </div>
+            </>
           )}
+          </div>
         </div>
       );
   return (

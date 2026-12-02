@@ -28,7 +28,7 @@
 
 /* Shared shell buttons: at least the target size, a word beside every icon. */
 .v3-shell-button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target); padding: 6px 14px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target); padding: 6px 14px; border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 0.93em;
   font-weight: 600; cursor: pointer; white-space: nowrap;
 }
@@ -93,7 +93,7 @@
 .v3-topbar-end { display: flex; align-items: center; gap: 8px; flex: none; }
 .v3-primary-slot { display: flex; align-items: center; gap: 8px; }
 .v3-primary-slot:empty { display: none; }
-.v3-undo-redo { display: inline-flex; gap: 6px; }
+.v3-undo-redo { display: inline-flex; gap: 2px; }
 .v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
 .v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
 .v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
@@ -549,7 +549,7 @@
   border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface);
 }
 .v3-source-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--text-primary); }
-.v3-source-mark { width: 22px; height: 22px; }
+svg.v3-source-mark, .v3-source-icon .v3-source-mark { width: 22px; height: 22px; }
 .v3-source-text { display: flex; flex-direction: column; gap: 1px; font-size: 13px; min-width: 0; }
 .v3-source-text strong { font-size: 14px; }
 
@@ -599,7 +599,7 @@
 }
 
 /* The open project's name, renamable where it is shown (header, Carry on card), and Add's New project… form. */
-.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-project-name-edit { gap: 8px; flex-wrap: wrap; }
 .v3-project-name-edit .v3-input { max-width: 28ch; }
 .v3-new-project { display: grid; gap: 12px; margin-top: 12px; text-align: start; }
@@ -742,3 +742,7 @@
 .v3-usage-topup { align-self: flex-start; }
 /* Settings › Drives › NAS: the form opens under its row, full width. */
 .v3-nas-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+
+/* Jobs: new results are a small dot beside "Jobs" (the warning sign when one failed); the word is its name. */
+.v3-jobs-new { display: inline-flex; align-items: center; margin-left: 2px; }
+.v3-jobs-new-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
