@@ -437,7 +437,7 @@ export interface V3ExportRequest {
    * Where the files go when the caller has already asked (Share saves its own files too, so the desktop app asks for
    * one folder for both). Absent = the job asks itself (a download in a browser, one folder question on the desktop).
    */
-  saveTo?: { save(blob: Blob, fileName: string): Promise<void>; readonly where: string | null };
+  saveTo?: { save(blob: Blob, fileName: string, entryKey?: string): Promise<void>; readonly where: string | null };
   /**
    * Opt-in cloud processing for this export: only when cloud processing is on in Settings AND the person confirmed this
    * job for exactly these photos (src/core/processingTarget.ts). Absent: everything runs on this device. A photo the

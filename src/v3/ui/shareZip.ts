@@ -14,7 +14,7 @@ export const ZIP_PART_BYTES = 500_000_000;
 
 export interface ZipSaving extends SavingFiles {
   /** Write what is left and distinguish unwritten ZIP parts from a declined Save dialog. */
-  close(): Promise<{ written: number; failedParts: string[]; cancelledParts: string[] }>;
+  close(): Promise<{ written: number; writtenKeys: string[]; failedParts: string[]; cancelledParts: string[] }>;
 }
 
 /** "inflight-share-2026-12-01.zip", in the person's own time zone. */
@@ -29,10 +29,11 @@ export function zipSaving(
 ): ZipSaving {
   const partBytes = options.partBytes ?? ZIP_PART_BYTES;
   const archive = options.archive ?? archiveExports;
-  let files: File[] = [];
+  let files: { file: File; key?: string }[] = [];
   let bytes = 0;
   let part = 1;
   let written = 0;
+  const writtenKeys: string[] = [];
   const failedParts: string[] = [];
   const cancelledParts: string[] = [];
   let pending: Promise<void> = Promise.resolve();
@@ -47,8 +48,9 @@ export function zipSaving(
     const label = partName(part);
     files = []; bytes = 0; part += 1;
     try {
-      await inner.save(await archive(batch), label);
+      await inner.save(await archive(batch.map((entry) => entry.file)), label);
       written += batch.length;
+      for (const entry of batch) if (entry.key !== undefined) writtenKeys.push(entry.key);
     } catch {
       if (inner.declined?.()) cancelledParts.push(label);
       else failedParts.push(label);
@@ -57,14 +59,14 @@ export function zipSaving(
   return {
     where: inner.where,
     declined: inner.declined,
-    save(blob, fileName) {
+    save(blob, fileName, entryKey) {
       // Cloud and device exports can finish together. Finish any in-flight part before another entry can be added.
       const saved = pending.then(async () => {
         requireDestination();
         // A part that would pass the limit is written first; a single file larger than the limit gets a part of its own.
         if (files.length && bytes + blob.size > partBytes) await flush();
         requireDestination();
-        files.push(new File([blob], fileName, { type: blob.type, lastModified: Date.now() }));
+        files.push({ file: new File([blob], fileName, { type: blob.type, lastModified: Date.now() }), key: entryKey });
         bytes += blob.size;
       });
       pending = saved.catch(() => undefined);
@@ -73,7 +75,7 @@ export function zipSaving(
     async close() {
       await pending;
       if (!inner.declined?.()) await flush();
-      return { written, failedParts: [...failedParts], cancelledParts: [...cancelledParts] };
+      return { written, writtenKeys: [...writtenKeys], failedParts: [...failedParts], cancelledParts: [...cancelledParts] };
     },
   };
 }

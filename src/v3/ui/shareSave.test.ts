@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addShape, newShareDoc } from '../../core/shareDoc';
+import { addShape, newShareDoc, shareOutputs } from '../../core/shareDoc';
 import type { V3Engine, V3ExportProgress, V3ExportRequest, V3Photo, V3SavedFiles, V3TaskRequest } from '../contract';
-import { startShareSave } from './share/shareSave';
+import { savedZipShareOutputs, shareReceiptKey, startShareSave } from './share/shareSave';
+import { zipSaving } from './shareZip';
+import { engineSaveKey } from '../../providers/v3Save';
 
 type After = { after(fn: () => void): void };
 
@@ -141,4 +143,23 @@ test('camera details: asked for only when on, and the receipt says whether they 
   const tiff = engineStub();
   startShareSave(tiff.engine, [photo], doc, { file: 'tiff16', quality: 92, overlayCopy: false, cameraDetails: true });
   assert.ok(((await tiff.result()) as { notes?: string[] }).notes?.includes('Camera details not included.'));
+});
+
+test('a failed first ZIP part does not get credit for the successful second format', async () => {
+  const two = addShape(newShareDoc(), photo.id, 'ig45', undefined, true, [photo.id]);
+  const drawn = shareOutputs(two, [photo.id], false).find(out => out.shape.id === 'ig45')!;
+  const full = shareOutputs(two, [photo.id], false).find(out => out.shape.id === 'frame')!;
+  assert.equal(shareReceiptKey(two, full), engineSaveKey(photo.id, 'full'));
+  let parts = 0;
+  const zip = zipSaving({
+    where: null,
+    async save() { if (++parts === 1) throw new Error('disk full'); },
+  }, 'share.zip', { partBytes: 5, archive: async () => new Blob(['zip']) });
+  // Queue order may differ from the order of engine/drawn results used by the final receipt.
+  await zip.save(new Blob(['four']), 'same.jpg', shareReceiptKey(two, full));
+  await zip.save(new Blob(['four']), 'same.jpg', shareReceiptKey(two, drawn));
+  const result = await zip.close();
+  assert.equal(result.written, 1);
+  assert.deepEqual(savedZipShareOutputs(two, [full, drawn], result.writtenKeys), [drawn]);
+  assert.deepEqual(savedZipShareOutputs(two, [drawn, full], result.writtenKeys), [drawn]);
 });
