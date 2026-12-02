@@ -404,7 +404,7 @@
 .v3-project-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 56px 12px 12px; font-size: 14px; min-inline-size: 0; }
 .v3-project-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-project-here { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
-.v3-project-more { position: absolute; right: 6px; bottom: 6px; }
+.v3-project-more { position: absolute; right: 6px; bottom: 6px; z-index: 2; } /* above the swipe layer's card (z-index 1, below) */
 .v3-project-menu { position: absolute; right: 0; bottom: 48px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px;
   border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 .v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }

@@ -505,3 +505,7 @@ html, body { margin: 0; background: #0e1116; }
 .v3-shell[data-layout="phone"] .v3-carry-on-cover { min-height: 0; }
 .v3-shell[data-layout="phone"] .v3-carry-on-thumbs { display: none; }
 .v3-shell[data-layout="phone"] .v3-carry-on-cover { aspect-ratio: 16 / 9; height: auto; max-height: 180px; }
+/* Projects home › Search projects (board, 1 Dec): beside New, growing into the room the header has. */
+.v3-projects-search { flex: 1 1 200px; min-width: 160px; max-width: 320px; display: flex; }
+.v3-projects-search .v3-input { width: 100%; }
+.v3-shell[data-layout="phone"] .v3-projects-search { flex-basis: 100%; max-width: none; }
