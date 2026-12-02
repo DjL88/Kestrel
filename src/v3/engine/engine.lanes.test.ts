@@ -282,8 +282,10 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
       assert.ok(key in readout, key);
     }
     const budgetNow = readout as unknown as Parameters<typeof toneHelpersFor>[0];
-    const exporting = (readout.activity as { exporting: boolean }).exporting;
-    assert.deepEqual(readout.toneHelpers, { foreground: toneHelpersFor(budgetNow, 'foreground', exporting), background: toneHelpersFor(budgetNow, 'background', exporting) });
+    const { backgroundBusy, rendering } = readout as { backgroundBusy: boolean; rendering: boolean };
+    assert.deepEqual(readout.toneHelpers, {
+      foreground: toneHelpersFor(budgetNow, 'foreground', backgroundBusy, rendering), background: toneHelpersFor(budgetNow, 'background', backgroundBusy, rendering),
+    });
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {
