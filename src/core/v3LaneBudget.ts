@@ -16,6 +16,8 @@
  * - and 768 MB is always kept for the interface itself.
  */
 
+import { IMPORT_SHARE_BESIDE_WORK } from './workPriority';
+
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
@@ -160,8 +162,11 @@ export interface CoreBudget {
 
 /** Cores assumed when the platform does not say (a cautious laptop). */
 export const UNKNOWN_CORES = 4;
-/** The foreground's share of the cores while the import runs beside it. */
-export const FOREGROUND_SHARE = 0.25;
+/**
+ * The foreground's share of the usable cores while the import runs beside it: what the one order for all work leaves the
+ * import (workPriority.ts IMPORT_SHARE_BESIDE_WORK, a quarter) goes to editing, exporting and "Editing your best".
+ */
+export const FOREGROUND_SHARE = 1 - IMPORT_SHARE_BESIDE_WORK;
 /** The most import threads on a phone or a device with 4 GB or less. */
 export const LOW_MEMORY_IMPORT = 2;
 /** Edit lanes (the two editWorker.ts instances) that are themselves foreground threads. */
@@ -190,8 +195,9 @@ export function coreBudget(input: CoreBudgetInput): CoreBudget {
     foreground = 0;
     importLane = usable;
   } else {
-    foreground = Math.min(usable, Math.max(1, Math.round(cores * FOREGROUND_SHARE)));
-    importLane = Math.max(1, usable - foreground);
+    // Import is last in the one order (workPriority.ts): it keeps a quarter, at least one thread so it never stalls.
+    importLane = Math.max(1, Math.round(usable * IMPORT_SHARE_BESIDE_WORK));
+    foreground = Math.max(1, usable - importLane);
   }
   const lowMemory = input.mobile === true || (typeof input.deviceMemoryGB === 'number' && input.deviceMemoryGB > 0 && input.deviceMemoryGB <= 4);
   if (lowMemory) importLane = Math.min(importLane, LOW_MEMORY_IMPORT);
@@ -223,8 +229,8 @@ export type EditLane = 'foreground' | 'background';
  * them, at most MAX_TONE_HELPERS each. The foreground lane's renders tone on helpers. The background lane gets half of
  * them while it is busy (`backgroundBusy`: an export, or an analyse for the pick queue; both run the own denoise's tiles
  * there, about 17 s of one core per 45 MP photo at ISO 3200), otherwise none. Busy with nothing on screen to render
- * (`rendering` false), the background lane gets them all. 16 cores while importing and editing: 4 = 2 lanes + 2 helpers
- * for the foreground lane; exporting or analysing too: 1 helper each.
+ * (`rendering` false), the background lane gets them all. 16 cores while importing and editing: 10 = 2 lanes + 8 spare,
+ * so 3 helpers for the foreground lane; exporting or analysing too: 3 each.
  */
 export const toneHelpersFor = (budget: CoreBudget, lane: EditLane, backgroundBusy: boolean, rendering = true): number => {
   const spare = Math.max(0, budget.foreground - EDIT_LANES);
