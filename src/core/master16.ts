@@ -10,6 +10,7 @@ import { applyLensCorrection, hasLensCorrection, validLens } from './lensCorrect
 import { applyHeal, validHeal } from './heal';
 import { applyFinishingRgb16, validGrain, validVignette } from './finishing';
 import { validWhiteBalance } from './asShotWhite';
+import { motionBlurKernel, motionBlurPixel, validMotionBlur } from './motionBlur';
 import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetailRgb16, applyPhotoEditLinear, detailParams, hasDetail, isNeutralTone, type PhotoEdit } from './photoEdits';
 import { cropRectangle, DEFAULT_FRAMING, lensCentre, rotationCoverage, type PhotoFraming } from './photoFraming';
@@ -364,7 +365,10 @@ function applyDetailMaskRgb16(image: Rgb16Image, mask: Mask, masks: readonly Mas
   const denoiseRadius = noiseStrength(local.denoise) > 0 ? ((local.denoise ?? 0) > 1 ? 2 : 1) : 0;
   const grain = noiseStrength(local.denoiseLuminance);
   // Colour then grain filtering chain their neighbourhoods; detail adds its own reach after them.
-  const margin = Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius) + denoiseRadius + (grain > 0 ? 2 : 0);
+  const blur = validMotionBlur(mask.motionBlur) ? motionBlurKernel(mask.motionBlur, edge) : null;
+  const margin = Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius) + denoiseRadius + (grain > 0 ? 2 : 0) + (blur?.halo ?? 0);
+  const blurSample = new Uint16Array(3);
+  const needsLuma = masks.some(other => other.kind === 'tonal');
   // A band's top halo is retained before writing its interior. Ensuring at
   // least one margin's worth of interior keeps the previous original halo
   // sufficient, even for Clarity on a full-resolution Nikon image.
@@ -378,6 +382,11 @@ function applyDetailMaskRgb16(image: Rgb16Image, mask: Mask, masks: readonly Mas
     const last = Math.min(height, to + margin);
     const source = data.slice(first * stride, last * stride);
     if (kept && first < from) source.set(kept, 0);
+    const blurAlpha = blur ? effectiveAlpha(mask, masks, width, last - first, {
+      aspect: height / width,
+      view: { x: 0, y: first / height, w: 1, h: (last - first) / height },
+      ...(needsLuma ? { luma: lumaFromRgb16(source, width, 0, last - first) } : {}),
+    }) : null;
     // Capture the original (not locally adjusted) lower halo for next stripe.
     kept = to < height ? source.slice((Math.max(first, to - margin) - first) * stride, (to - first) * stride) : null;
     if (denoiseRadius > 0) denoiseChromaRgb16(source, width, last - first, noiseStrength(local.denoise), denoiseRadius as 1 | 2);
@@ -385,19 +394,22 @@ function applyDetailMaskRgb16(image: Rgb16Image, mask: Mask, masks: readonly Mas
     applyToneRgb16(source, local);
     applyDetailRgb16(source, width, last - first, local, edge);
     const bandHeight = to - from;
-    const alpha = effectiveAlpha(mask, masks, width, bandHeight, {
+    const offset = (from - first) * width;
+    const alpha = blurAlpha?.subarray(offset, offset + width * bandHeight) ?? effectiveAlpha(mask, masks, width, bandHeight, {
       aspect: height / width,
       view: { x: 0, y: from / height, w: 1, h: bandHeight / height },
-      ...(masks.some(other => other.kind === 'tonal') ? { luma: lumaFromRgb16(data, width, from, bandHeight) } : {}),
+      ...(needsLuma ? { luma: lumaFromRgb16(data, width, from, bandHeight) } : {}),
     });
     for (let p = 0; p < alpha.length; p += 1) {
       const a = alpha[p];
       if (a <= 0) continue;
       const original = (from * width + p) * 3;
-      const adjusted = ((from - first) * width + p) * 3;
-      if (pop !== undefined) colourPopAt(source, adjusted, 65535, pop, mask.colourPopWidth);
+      if (blur && blurAlpha) motionBlurPixel(source, width, last - first, offset + p, blurAlpha, blur.taps, blurSample);
+      const sample = blur ? blurSample : source;
+      const adjusted = blur ? 0 : (offset + p) * 3;
+      if (pop !== undefined) colourPopAt(sample, adjusted, 65535, pop, mask.colourPopWidth);
       for (let c = 0; c < 3; c++) {
-        data[original + c] = blendSrgb16(data[original + c], source[adjusted + c], a);
+        data[original + c] = blendSrgb16(data[original + c], sample[adjusted + c], a);
       }
     }
   }
@@ -439,7 +451,7 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
     if (!maskIsActive(mask)) continue;
     const local: PhotoEdit = { exposure: 0, warmth: 0, colour: 0, ...mask.edit };
     if (consumed.has(mask.id)) { delete local.denoise; delete local.denoiseLuminance; }
-    if (hasDetail(local) || noiseStrength(local.denoise) > 0 || noiseStrength(local.denoiseLuminance) > 0) {
+    if (validMotionBlur(mask.motionBlur) || hasDetail(local) || noiseStrength(local.denoise) > 0 || noiseStrength(local.denoiseLuminance) > 0) {
       applyDetailMaskRgb16(image, mask, masks, local, detailBandPixels);
       continue;
     }

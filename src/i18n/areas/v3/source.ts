@@ -1,3 +1,4 @@
+import { motionBlurWords } from './motionBlurWords';
 /**
  * InFlight V3: every word the small four-screen app shows (Add photos, Choose, Edit best, Export). British English, the
  * source for every translation. Placeholders in braces ({count}, {done}) are filled in by `src/v3/ui/text.ts`; keep their
@@ -494,4 +495,5 @@ export const source = {
   ...homeWords,
   ...syncWords,
   ...brightDetail,
+  ...motionBlurWords,
 };

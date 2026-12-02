@@ -1,3 +1,4 @@
+import { validMotionBlur, type MotionBlur } from './motionBlur';
 import { MIXER_BANDS, type MixerBand } from './curveMixer';
 
 export const COLOUR_POP_CHOICES = [...MIXER_BANDS, 'monochrome'] as const;
@@ -123,17 +124,19 @@ export type Mask = MaskShape & {
   colourPopWidth?: number;
   /** Switched off by the person: kept (shape, strokes, sliders) but not drawn or exported until switched back on. */
   hidden?: boolean;
+  /** Direction and distance for conventional, protected motion blur. Omitted when off. */
+  motionBlur?: MotionBlur;
 };
 
 export const MAX_MASKS = 12;
 
 export function usesDetail(masks: Mask[] | undefined): boolean {
-  return !!masks?.some((mask) => LOCAL_DETAIL_KEYS.some((key) => !!mask.edit[key]));
+  return !!masks?.some((mask) => LOCAL_DETAIL_KEYS.some((key) => !!mask.edit[key]) || (!mask.hidden && validMotionBlur(mask.motionBlur)));
 }
 
 /** A mask changes the picture only when it is switched on and has at least one slider set. */
 export function maskIsActive(mask: Mask): boolean {
-  return !mask.hidden && (validColourPop(mask.colourPop) || MASK_EDIT_KEYS.some((key) => !!mask.edit[key]));
+  return !mask.hidden && (validMotionBlur(mask.motionBlur) || validColourPop(mask.colourPop) || MASK_EDIT_KEYS.some((key) => !!mask.edit[key]));
 }
 
 export function hasActiveMasks(masks: Mask[] | undefined): boolean {
@@ -208,6 +211,7 @@ export function validMasks(value: unknown): value is Mask[] {
     if (typeof mask.id !== 'string' || !mask.id || typeof mask.invert !== 'boolean' || !finite(mask.feather, 0, 1)) return false;
     if (ids.has(mask.id) || (mask.hidden !== undefined && typeof mask.hidden !== 'boolean')) return false;
     ids.add(mask.id);
+    if (mask.motionBlur !== undefined && !validMotionBlur(mask.motionBlur)) return false;
     if (mask.limit !== undefined) {
       const limit = mask.limit as Record<string, unknown> | null;
       if (typeof limit !== 'object' || limit === null || typeof limit.id !== 'string' || !limit.id || limit.id === mask.id ||
@@ -258,7 +262,7 @@ export function validMasks(value: unknown): value is Mask[] {
  */
 export function onlyAdjustmentsChanged(before: readonly Mask[], after: readonly Mask[]): boolean {
   if (before.length !== after.length || before.length === 0) return false;
-  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined, colourPop: undefined, colourPopSample: undefined, colourPopWidth: undefined });
+  const shape = (mask: Mask) => JSON.stringify({ ...mask, edit: undefined, feather: undefined, motionBlur: undefined, colourPop: undefined, colourPopSample: undefined, colourPopWidth: undefined });
   let changed = false;
   for (let i = 0; i < before.length; i += 1) {
     if (before[i] === after[i]) continue;
