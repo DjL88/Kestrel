@@ -291,3 +291,38 @@ test('removing a project during a slow location flush cannot resurrect its links
   assert.deepEqual(await reading, { files: [], dropped: [] });
   assert.deepEqual(await openLocationStore(backend).read('project'), { files: [], dropped: [] });
 });
+
+test('a failed location write stays available and the latest version is retried', async () => {
+  const backend = memoryBackend();
+  const put = backend.put.bind(backend);
+  let fail = true;
+  backend.put = async (key, value) => {
+    if (fail) throw new Error('disk unavailable');
+    await put(key, value);
+  };
+  const store = openLocationStore(backend);
+  const first = { files: [at('/old/A.NEF')], dropped: [] };
+  const latest = { files: [at('/new/A.NEF')], dropped: ['B.JPG|5|7'] };
+  store.write('project', first);
+  await store.flush();
+  assert.deepEqual(await store.read('project'), first, 'the failed write remains available');
+  assert.equal(backend.data.has('project'), false);
+  store.write('project', latest);
+  await store.flush();
+  assert.deepEqual(await store.read('project'), latest);
+  fail = false;
+  await store.flush();
+  assert.deepEqual(await openLocationStore(backend).read('project'), latest);
+});
+
+test('removal discards a failed pending location write', async () => {
+  const backend = memoryBackend();
+  backend.put = async () => { throw new Error('disk unavailable'); };
+  const store = openLocationStore(backend);
+  store.write('project', { files: [at('/shoot/A.NEF')], dropped: [] });
+  await store.flush();
+  await store.remove('project');
+  await store.flush();
+  assert.deepEqual(await store.read('project'), { files: [], dropped: [] });
+  assert.equal(backend.data.has('project'), false);
+});
