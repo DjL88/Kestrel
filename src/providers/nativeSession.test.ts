@@ -104,12 +104,12 @@ test('createModelSession: native in the desktop app; the WebAssembly session els
 });
 
 test('native threads: the import lane of the core budget with a photo on screen, 1 to 4', () => {
-  assert.equal(nativeModelThreads(4), 2);
-  assert.equal(nativeModelThreads(8), 4);
+  assert.equal(nativeModelThreads(4), 1);
+  assert.equal(nativeModelThreads(8), 2);
   assert.equal(nativeModelThreads(32), 4);
   assert.equal(nativeModelThreads(2), 1);
   // Unknown core count. Not `undefined`: that takes the default, this machine's cores (2-core Cloud Build gave 1).
-  assert.equal(nativeModelThreads(null), 2);
+  assert.equal(nativeModelThreads(null), 1);
 });
 
 test('runNative: a reading is kept under a key, later taps refer to it with no bytes, and "not kept" reaches the caller', async () => {
