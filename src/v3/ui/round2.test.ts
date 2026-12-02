@@ -33,3 +33,15 @@ test('Choose menu stars: a press gives that many; the photo\'s own top star agai
   assert.equal(starsFor(1, 4), 1);
   assert.equal(starsFor(3, 3), 0);
 });
+
+test('"Edit this next" is offered only on a pick still waiting, and only while Edit has a queue (left out, not greyed out)', async () => {
+  const { offersEditNext } = await import('./ChooseMenu');
+  const pick = (status: string, picked = true) => ({ picked, edit: { status } }) as unknown as Parameters<typeof offersEditNext>[0];
+  assert.equal(offersEditNext(pick('queued'), true), true);
+  assert.equal(offersEditNext(pick('none'), true), true);
+  assert.equal(offersEditNext(pick('failed'), true), true);
+  assert.equal(offersEditNext(pick('none'), false), false, 'no queue: nothing to jump');
+  assert.equal(offersEditNext(pick('ready'), true), false, 'already done');
+  assert.equal(offersEditNext(pick('editing'), true), false, 'already under way');
+  assert.equal(offersEditNext(pick('queued', false), true), false, 'not a pick');
+});

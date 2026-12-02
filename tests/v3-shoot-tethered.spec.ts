@@ -83,6 +83,8 @@ test('Shoot tethered from a watched folder: frames land in Choose, the newest is
   // Stop from Jobs: the shoot ends with a receipt saying how many frames arrived.
   await page.getByTestId('v3-jobs-toggle').click();
   await page.getByTestId('v3-running-job').filter({ hasText: 'Shoot tethered' }).getByTestId('v3-job-stop').click();
+  // Stop asks once, in the row.
+  await page.getByTestId('v3-running-job').filter({ hasText: 'Shoot tethered' }).getByTestId('v3-job-stop-yes').click();
   await expect(page.getByTestId('v3-job').filter({ hasText: 'Shoot tethered' })).toHaveCount(0);
   await page.getByTestId('v3-jobs-done').locator('summary').click();
   await expect(page.getByTestId('v3-receipt').filter({ hasText: 'Shoot tethered ended' })).toContainText('Frames: 2');

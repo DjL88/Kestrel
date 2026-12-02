@@ -12,7 +12,7 @@ import { Icon, type IconName } from './Icons';
 import { T, say, type TextKey } from './text';
 
 export type ChooseMenuAction =
-  | { type: 'edit' } | { type: 'large' } | { type: 'select' } | { type: 'burst' }
+  | { type: 'edit' } | { type: 'large' } | { type: 'select' } | { type: 'burst' } | { type: 'editNext' }
   | { type: 'decision'; value: V3Decision }
   | { type: 'rating'; value: number };
 
@@ -27,6 +27,18 @@ const DECIDE: readonly (Item & { value: V3Decision })[] = [
   { id: 'setAside', value: 'reject', action: { type: 'decision', value: 'reject' }, word: 'chSetAside', tip: 'chTipSetAside', icon: 'reject', keys: 'X' },
   { id: 'undecided', value: null, action: { type: 'decision', value: null }, word: 'cmdUndecided', tip: 'cmTipUndecided', icon: 'waiting', keys: 'U' },
 ];
+/** "Edit this next" (owner, 2 Dec: "no jump queue options"): a pick still waiting goes to the front of Edit's queue. */
+const EDIT_NEXT: Item = { id: 'editNext', action: { type: 'editNext' }, word: 'cmEditNext', tip: 'cmTipEditNext', icon: 'edit' };
+
+/**
+ * Offered only where it does something: on a pick whose edit is not done or under way, while Edit has a queue at all
+ * (pure, tested). Left out otherwise, never greyed out.
+ */
+export function offersEditNext(photo: Pick<V3Photo, 'picked' | 'edit'>, editsQueued: boolean): boolean {
+  const status = photo.edit.status;
+  return editsQueued && photo.picked && (status === 'none' || status === 'queued' || status === 'failed');
+}
+
 const BURST: Item = { id: 'burst', action: { type: 'burst' }, word: 'chOpenBurst', tip: 'cmTipBurst', icon: 'burst', keys: 'B' };
 const SELECT: Item = { id: 'select', action: { type: 'select' }, word: 'cmSelect', tip: 'cmTipSelect', icon: 'tick' };
 
@@ -44,8 +56,10 @@ export function menuPosition(at: { x: number; y: number }, size: { width: number
   };
 }
 
-export function ChooseMenu({ photo, at, showKeys, onAction, onClose }: {
+export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = false }: {
   photo: V3Photo;
+  /** Offer "Edit this next" (offersEditNext). */
+  editNext?: boolean;
   at: { x: number; y: number };
   showKeys: boolean;
   onAction: (action: ChooseMenuAction) => void;
@@ -117,6 +131,7 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose }: {
     <div ref={box} className="v3-choose-menu" role="menu" aria-label={photo.name} style={{ left: place.left, top: place.top }}
       onKeyDown={onKeyDown} data-testid="v3-choose-menu">
       {TOP.map((item, i) => button(item, { first: i === 0 }))}
+      {editNext && button(EDIT_NEXT)}
       <div role="group" aria-labelledby="v3-cm-decide" className="v3-menu-group">
         <p className="v3-menu-heading" id="v3-cm-decide" aria-hidden="true">{T.cmDecide}</p>
         {DECIDE.map((item) => button(item, { checked: photo.decision === item.value }))}
