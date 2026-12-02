@@ -181,7 +181,7 @@ test('Save as ZIP: every file goes in one ZIP, named by date, written where the 
   await zipped.save(new Blob(['x']), 'a.jpg');
   await zipped.save(new Blob(['y']), 'b.jpg');
   assert.equal(saved.length, 0, 'nothing is written until the ZIP closes');
-  assert.deepEqual(await zipped.close(), { written: 2, failedParts: [] });
+  assert.deepEqual(await zipped.close(), { written: 2, failedParts: [], cancelledParts: [] });
   assert.deepEqual(saved, [{ name: 'inflight-share-2026-12-01.zip', files: ['a.jpg', 'b.jpg'] }]);
   assert.equal(zipName('carousel', new Date(2026, 11, 1)), 'inflight-carousel-2026-12-01.zip');
 });
@@ -198,7 +198,48 @@ test('a large ZIP save is split into parts as it goes (memory stays bounded); a 
   fail = true;
   await zipped.save(new Blob(['123456']), 'c.jpg');
   const end = await zipped.close();
-  assert.deepEqual(end, { written: 1, failedParts: ['inflight-share-2026-12-01-2.zip', 'inflight-share-2026-12-01-3.zip'] });
+  assert.deepEqual(end, { written: 1, failedParts: ['inflight-share-2026-12-01-2.zip', 'inflight-share-2026-12-01-3.zip'], cancelledParts: [] });
+});
+
+test('cancelling a later ZIP part keeps written files and rejects current and queued saves as cancelled', async () => {
+  const asked: string[] = [];
+  const packed: string[][] = [];
+  let declined = false;
+  const zipped = zipSaving({
+    where: null,
+    declined: () => declined,
+    async save(_blob, name) {
+      asked.push(name);
+      await Promise.resolve();
+      if (asked.length === 2) { declined = true; throw new Error('msgExportCancelled'); }
+    },
+  }, 'inflight-share.zip', {
+    partBytes: 10,
+    async archive(files) { packed.push(files.map((file) => file.name)); return new Blob(); },
+  });
+  const image = new Blob(['123456']);
+  await zipped.save(image, 'a.jpg');
+  await zipped.save(image, 'b.jpg');
+  const current = zipped.save(image, 'c.jpg'); // flushes b.jpg; the second Save dialog is declined
+  const queued = zipped.save(image, 'd.jpg');
+  await Promise.all([
+    assert.rejects(current, /msgExportCancelled/),
+    assert.rejects(queued, /msgExportCancelled/),
+  ]);
+  assert.deepEqual(await zipped.close(), { written: 1, failedParts: [], cancelledParts: ['inflight-share-2.zip'] });
+  assert.deepEqual(packed, [['a.jpg'], ['b.jpg']], 'no more archives are made after cancellation');
+  assert.deepEqual(asked, ['inflight-share.zip', 'inflight-share-2.zip']);
+});
+
+test('cancelling the first and only ZIP Save dialog writes nothing without reporting a failure', async () => {
+  let declined = false;
+  const zipped = zipSaving({
+    where: null,
+    declined: () => declined,
+    async save() { declined = true; throw new Error('msgExportCancelled'); },
+  }, 'inflight-carousel.zip', { archive: async () => new Blob() });
+  await zipped.save(new Blob(['one']), 'slide.jpg');
+  assert.deepEqual(await zipped.close(), { written: 0, failedParts: [], cancelledParts: ['inflight-carousel.zip'] });
 });
 
 // ---------------------------------------------------------------- item 3: each platform's size

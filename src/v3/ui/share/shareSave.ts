@@ -111,6 +111,7 @@ async function closeZip(zipped: ZipSaving | null, made: unknown[], failed: Faile
   const got = await zipped.close();
   if (got.written < made.length) made.length = got.written;
   for (const name of got.failedParts) failed.push({ id: '', name, message: 'msgExportFailed' });
+  for (const name of got.cancelledParts) failed.push({ id: '', name, message: 'msgExportCancelled' });
 }
 
 /** How many files a save makes. */
