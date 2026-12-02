@@ -25,7 +25,7 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
-  encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
+  editStageKey, editStageRgb16Area, encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOfThreaded, type StageCache } from './stagedRender';
 import { portHelper, TonePool, tonePoolSize } from './tonePool';
@@ -41,7 +41,8 @@ import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
-import { regionCovers } from './regionDetail';
+import { regionCovers, regionFor } from './regionDetail';
+import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
@@ -297,7 +298,42 @@ function roomForUnstaged(picture: Rgb16Image, asked: boolean | undefined): boole
   return asked === true && picture.width * picture.height * 6 <= 420 * 1024 * 1024;
 }
 
+/**
+ * The desktop app's 100% view (DetailOpenJob `area`): the whole develop is kept, unchanged, and only the region around
+ * the tiles on screen is staged from it (master16.ts editStageRgb16Area); a pan past it stages the next region from the
+ * kept develop. Value for value that region of the whole picture's stage.
+ */
+async function detailOpenArea(job: DetailOpenJob & { area: NonNullable<DetailOpenJob['area']> }) {
+  const mine = (opening = { id: job.id, dropped: false });
+  const started = performance.now();
+  let full: Rgb16Image;
+  if (job.source) {
+    detail = null; // one full-size picture at a time
+    detailSource = null;
+    post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
+    full = await openFull(job.source);
+    detailSource = { id: job.id, picture: full };
+  } else {
+    if (!detailSource || detailSource.id !== job.id) { opening = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
+    detail = null;
+    full = detailSource.picture;
+  }
+  post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
+  const size = { width: full.width, height: full.height };
+  const area = regionFor(job.area.rects, job.area.subject, size) ?? { x: 0, y: 0, ...size };
+  const staged = await editStageRgb16Area(full, job.recipe, lensCentre(full.width, full.height, DEFAULT_FRAMING, 0), denoiseThreads, area);
+  opening = null;
+  if (mine.dropped) {
+    if (detailSource?.id === job.id) detailSource = null;
+    post({ type: 'superseded', job: job.job });
+    return;
+  }
+  detail = new DetailSession(job.id, staged, editStageKey(job.recipe), { x: area.x, y: area.y, fullWidth: full.width, fullHeight: full.height });
+  post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
+}
+
 async function detailOpen(job: DetailOpenJob) {
+  if (job.area) { await detailOpenArea({ ...job, area: job.area }); return; }
   const mine = (opening = { id: job.id, dropped: false });
   const started = performance.now();
   let full: Rgb16Image;

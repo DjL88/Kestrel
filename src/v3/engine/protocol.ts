@@ -123,6 +123,12 @@ export interface DetailOpenJob {
    * region holds them with context (`regionCovers`); else the reply is 'outside'.
    */
   region?: { x: number; y: number; fullWidth: number; fullHeight: number };
+  /**
+   * The desktop app: the source (or the kept full develop, with no source) is the whole picture, but stage only the
+   * region around these tiles and the subject (regionDetail.ts regionFor, master16.ts editStageRgb16Area), and keep the
+   * whole develop so a pan past it stages the next region with no new develop.
+   */
+  area?: { rects: V3PixelRect[]; subject: V3Box | null };
 }
 
 /** Exact 100% tiles of the open detail session. */

@@ -30,7 +30,7 @@ import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extrac
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { rangedMeasureInputs } from './rangedMeasure';
 import { asShotWhiteInBrowser, closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
-import { regionFor, regionSafe } from './regionDetail';
+import { areaSafe, regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops, type RecoverySeed } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type HalfDeveloped, type PixelSize } from './rawSource';
@@ -2834,6 +2834,11 @@ export function createV3Engine(): V3Engine {
     /** Set once the lock is granted, until the stage is made (or fails). */
     release: (() => void) | null;
     progress: V3DetailProgress;
+    /**
+     * Only the region around the tiles on screen was staged, from the full develop the worker keeps (the desktop app,
+     * regionDetail.ts): a pan past it stages the next region from that develop, with no new develop.
+     */
+    area?: boolean;
   }
   let detail: DetailState | null = null;
   /** The photo open on the 100% view's region decoder (regionDetail.ts), and its upright full size. */
@@ -2927,18 +2932,27 @@ export function createV3Engine(): V3Engine {
 
   const failedKey = (key: string | null) => (key === 'msgDevelopTimedOut' || key === 'msgEditTimedOut' ? 'msgDetailTimedOut' : 'msgDetailFailed');
 
-  const openDetail = (rec: Rec, recipe: PhotoEdit, restage = false, regionRects?: readonly V3PixelRect[]): DetailState => {
-    // Another photo's full detail goes first (one full-size picture at a time). A restage keeps the worker's kept develop.
+  const openDetail = (
+    rec: Rec, recipe: PhotoEdit, restage = false, regionRects?: readonly V3PixelRect[], areaRects?: readonly V3PixelRect[],
+  ): DetailState => {
+    // Another photo's full detail goes first (one full-size picture at a time). A restage keeps the worker's kept develop,
+    // and the slot the person's look already holds: let go, the next background pick would take it in between.
+    const held = restage ? detailSlot : null;
+    if (restage) detailSlot = null;
     if (detail && !restage) dropDetail();
     else detail = null;
     let resolveReady!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => { resolveReady = resolve; });
-    const session: DetailState = { id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() } };
+    const session: DetailState = {
+      id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
+    };
+    // The region on screen and the subject, for the worker to stage around (regionDetail.ts regionFor).
+    const area = areaRects ? { rects: areaRects.map((r) => ({ ...r })), subject: refinedSubject(rec.photo)?.box ?? null } : undefined;
     detail = session;
     changed();
     const set = (patch: Partial<V3DetailProgress>) => { session.progress = { ...session.progress, ...patch }; if (detail === session) changed(); };
     void (async () => {
-      const release = await holdHeavy();
+      const release = held ?? await holdHeavy();
       session.release = release;
       let ok = false;
       let failure: string | null = null;
@@ -2949,7 +2963,7 @@ export function createV3Engine(): V3Engine {
         if (restage) {
           // A Noise or Heal change: stage again from the full develop the worker kept, with no new develop.
           set({ step: 'staging', progress: 0.4, startedAt: now() });
-          reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, recipe }, [], STAGE_TIMEOUT_MS,
+          reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, recipe, ...(area ? { area } : {}) }, [], STAGE_TIMEOUT_MS,
             (progress) => set({ progress: Math.max(0.4, progress) }));
           if (reply.type === 'missing') reply = null;
         }
@@ -2967,7 +2981,7 @@ export function createV3Engine(): V3Engine {
           set({ step: 'staging', progress: 0.4, startedAt: now() });
           reply = await askEdit('foreground', {
             type: 'detail-open', job: (nextJob += 1), id: rec.id, source: opened.source, recipe, keepSource: regional ? false : roomyDevice(),
-            ...(regional ? { region: regional.region } : {}),
+            ...(regional ? { region: regional.region } : {}), ...(area && !regional ? { area } : {}),
           }, opened.transfer, STAGE_TIMEOUT_MS, (progress) => set({ progress: Math.max(0.4, progress) }));
         }
         if (reply.type === 'detail-ready') { mark('v3:detail-ready', { id: rec.id, ms: Math.round(reply.ms) }); ok = true; }
@@ -3015,11 +3029,14 @@ export function createV3Engine(): V3Engine {
     // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
     // 'outside' for them, and the whole picture is developed).
     const regional = step <= 1 && rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
+    // The desktop app develops the whole picture (natively, a few seconds) but stages only the region around the tiles on
+    // screen: the own denoise of a whole 45 MP frame is minutes (regionDetail.ts areaSafe).
+    const area = step <= 1 && develop.route() === 'native' && areaSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
-      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined);
+      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined);
       const ok = await d.ready;
       if (!ok || seq !== detailSeq) return [];
       const started = now();
@@ -3035,7 +3052,9 @@ export function createV3Engine(): V3Engine {
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }
       if (reply.type === 'outside') {
-        // Panned past the developed region: develop the region around these tiles (the photo stays open on the decoder).
+        // Panned past the staged region. The desktop app stages the region around these tiles from the full develop the
+        // worker keeps (no new develop); the browser develops the region around them (the photo stays open on the decoder).
+        if (d.area) { if (detail === d) detail = null; restage = true; continue; }
         if (detail === d) dropDetail();
         restage = false;
         continue;
