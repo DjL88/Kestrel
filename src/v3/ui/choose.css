@@ -249,7 +249,9 @@
   border: 2px solid var(--border-default); border-radius: var(--radius-md);
 }
 .v3-choose-filter select:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; }
-.v3-choose.is-phone .v3-choose-filter select { min-height: 44px; font-size: 16px; }
+/* On a phone this row scrolls sideways. Let it scroll before squeezing Show into a narrow arrow. */
+.v3-choose.is-phone .v3-choose-filter { min-width: min-content; }
+.v3-choose.is-phone .v3-choose-filter select { min-width: 7rem; min-height: 44px; font-size: 16px; }
 
 /* The photo's menu (right-click, long press, Shift+F10): fixed, kept in the window, Edit first and in bold. */
 .v3-choose-menu {
