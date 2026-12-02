@@ -172,7 +172,9 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove }: {
   const save = (event: FormEvent) => { event.preventDefault(); onRename(name); setMode('view'); };
 
   return (
-    <li className="v3-project" data-testid="v3-project" data-open={open ? 'true' : undefined} data-menu={menu ? 'true' : undefined}>
+    <li className="v3-project" data-testid="v3-project" data-open={open ? 'true' : undefined} data-menu={menu ? 'true' : undefined}
+      // Right-click on a computer, a long press on a touch screen (browsers send both as this event): the same ⋯ menu.
+      onContextMenu={(event) => { if (mode !== 'view') return; event.preventDefault(); setMenu(true); }}>
       <button type="button" className="v3-project-open" onClick={onOpen} title={say('projectOpenHint', { name: project.name })}>
         <span className="v3-project-cover">
           {project.coverUrl
