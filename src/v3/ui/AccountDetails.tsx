@@ -19,6 +19,7 @@ import { loadLicence, useLicence, useLicenceKnown } from '../../providers/licenc
 import { projectsText } from '../../i18n/areas/projects';
 import { dataPanelState, emailCheck, planName, planOfflineUntil } from './accountFacts';
 import { T, say } from './text';
+import { appDateFormat } from './displayFormat';
 
 let licenceRead = false;
 
@@ -42,7 +43,7 @@ export default function AccountDetails({ online }: { online: boolean }) {
   const until = licenceKnown ? planOfflineUntil(licencePlan(licence)) : null;
   const check = emailCheck(session ?? null);
   const data = dataPanelState(online, dataClient.configured);
-  const day = (ms: number) => new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(ms);
+  const day = (ms: number) => appDateFormat({ dateStyle: 'long' }).format(ms);
 
   async function resend() {
     if (busy || !online) return;

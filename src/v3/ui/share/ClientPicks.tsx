@@ -14,6 +14,7 @@ import { CLIENT_DAYS, CLIENT_PREVIEW_EDGE, clientLink, clientPhotoId, photosToSe
 import { Icon } from '../Icons';
 import { Sheet } from '../Sheet';
 import { T, say, type TextKey } from '../text';
+import { appDateString } from '../displayFormat';
 import { forgetLink, rememberLink } from '../clientPicksChoose';
 import { useOnline } from '../useAccount';
 
@@ -134,7 +135,7 @@ function ClientPicksSheet({ engine, photos, defaultName, projectId, onClose }: {
             <ul className="v3-plain-list" data-testid="v3-client-links">
               {links.map((l) => (
                 <li key={l.galleryId} className="v3-row">
-                  <span>{say('clientLinkRow', { name: l.name, count: l.published, date: new Date(l.expiresAtMs).toLocaleDateString() })}</span>
+                  <span>{say('clientLinkRow', { name: l.name, count: l.published, date: appDateString(l.expiresAtMs) })}</span>
                   <button type="button" className="v3-button v3-small v3-quiet" onClick={() => { void closeLink(l.galleryId).then(() => { forgetLink(l.galleryId); refresh(); }); }}>{T.clientClose}</button>
                 </li>
               ))}
