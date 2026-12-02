@@ -37,6 +37,19 @@ export function regionSafe(recipe: PhotoEdit): boolean {
   return finishTileSafe(recipe);
 }
 
+/**
+ * The desktop app's region: the whole picture is developed (natively, a few seconds) and the slow, whole-frame part of
+ * the stage reads all of it (lens, fringes, healing; the own denoise's noise model and guard), but only the own-denoise
+ * tiles touching the region are run, and the colour and luminance noise reduction run on the region cut out
+ * (master16.ts editStageRgb16Area). So own denoise, healing and the highlights brought back are all fine here. Denoise
+ * zones keep the whole-picture stage, as they do for the browser's region (not yet checked region by region), and so
+ * does a finish that is not tile-safe.
+ */
+export function areaSafe(recipe: PhotoEdit): boolean {
+  if (hasDenoiseZones(recipe.denoiseZones)) return false;
+  return finishTileSafe(recipe);
+}
+
 /** Context kept around a region for the staged edit: 3% of the long edge (lens geometry moves corners that far), at least REGION_MARGIN_MIN. */
 export function regionMargin(full: PixelSize): number {
   return Math.max(REGION_MARGIN_MIN, Math.ceil(0.03 * Math.max(full.width, full.height)));
