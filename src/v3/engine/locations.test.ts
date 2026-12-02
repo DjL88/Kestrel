@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberLocations, reopenPlan, sameFileNow, sanitiseLocations, type V3FileLocation,
+  answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberLocations, rememberRelinked, reopenPlan, sameFileNow, sanitiseLocations, type V3FileLocation,
 } from './locations';
 import { openLocationStore, type KeyValueBackend } from './persistence';
 import { photoKey } from './helpers';
@@ -19,14 +19,27 @@ test('locations read back from storage: old projects (nothing stored) and broken
   assert.deepEqual(sanitiseLocations([{ ...good, name: 'other.NEF' }]), [good]);
 });
 
-test('remembering adds new files once and moves a known file (same name, size and time) to its new path', () => {
+test('remembering adds new files once; explicit Relink moves a known original to its new path', () => {
   const a = at('/shoot/A.NEF');
   const b = at('/shoot/B.NEF', 200);
-  let list = rememberLocations([], [a, b, a]);
+  const list = rememberLocations([], [a, b, a]);
   assert.deepEqual(list, [a, b]);
   const moved = at('/backup/A.NEF');
-  list = rememberLocations(list, [moved]);
-  assert.deepEqual(list, [moved, b]);
+  assert.deepEqual(rememberLocations(list, [moved]), [a, b]);
+  const relinked = rememberRelinked({ files: list, dropped: [] }, [{ missing: a, file: moved }]);
+  assert.deepEqual(relinked.files, [moved, b]);
+  const stale = rememberRelinked(relinked, [{ missing: a, file: at('/third/A.NEF') }]);
+  assert.deepEqual(stale, relinked, 'the answer about an old recorded path cannot override a newer link');
+});
+
+test('ordinary imports cannot redirect an existing catalogue link on a metadata-key collision', () => {
+  const original = at('/Card one/DSC_0001.NEF');
+  const collision = at('/Card two/DSC_0001.NEF');
+  assert.equal(photoKey(original), photoKey(collision));
+  const kept = rememberAdded({ files: [original], dropped: [] }, [collision], []);
+  assert.deepEqual(kept.files, [original]);
+  assert.deepEqual(reopenPlan(kept.files, [original]).found, [original]);
+  assert.deepEqual(rememberAdded({ files: [], dropped: [] }, [original, collision], []).files, [original]);
 });
 
 test('reopen: a recorded path whose file has the same size and time is opened; a gone or changed file is listed as not found', () => {
@@ -167,11 +180,13 @@ test('answering a relink question takes that file away from the other questions;
 });
 
 test('remembering never gives one original to two photos, but keeps a new file that replaced a gone one at the same path', () => {
-  const first = relinkedLocation(at('/old1/IMG_0001.JPG', 100, 1000), at('/new/IMG_0001.JPG', 100, 50_000));
-  const second = relinkedLocation(at('/old2/IMG_0001.JPG', 100, 2000), at('/new/IMG_0001.JPG', 100, 50_000));
-  const list = rememberLocations([at('/old1/IMG_0001.JPG', 100, 1000), at('/old2/IMG_0001.JPG', 100, 2000)], [first]);
+  const first = at('/old1/IMG_0001.JPG', 100, 1000);
+  const second = at('/old2/IMG_0001.JPG', 100, 2000);
+  const file = at('/new/IMG_0001.JPG', 100, 50_000);
+  const list = rememberRelinked({ files: [first, second], dropped: [] }, [{ missing: first, file }]);
+  assert.deepEqual(list.files, [relinkedLocation(first, file), second]);
   // The same file claimed for a second photo is refused: the first keeps it, the second stays where it was recorded.
-  assert.deepEqual(rememberLocations(list, [second]), list);
+  assert.deepEqual(rememberRelinked(list, [{ missing: second, file }]), list);
   // A card reformatted and reshot: a different file (other time) now at a path a gone photo used. Both are kept,
   // and reopening tells them apart by time.
   const old = at('/Volumes/NIKON/DSC_0001.NEF', 100, 1000);

@@ -88,6 +88,47 @@ const currentPlace = (page: Page) => page.locator('.v3-shell').getAttribute('dat
 const pickerCalls = (page: Page) => page.evaluate(() => (window as unknown as { __pickerCalls: number }).__pickerCalls);
 const projectCard = (page: Page) => page.getByTestId('v3-project').first().locator('.v3-project-open');
 
+test('ordinary import cannot redirect a known original to a different file with identical metadata', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'Uses the desktop layout’s folder picker.');
+  const errors: string[] = [];
+  await standIns(page);
+  await page.addInitScript(() => {
+    const proto = FileSystemFileHandle.prototype;
+    const read = proto.getFile;
+    proto.getFile = async function () {
+      const file = await read.call(this);
+      if (file.name !== 'duplicate.jpg') return file;
+      // Different JPEGs, but camera-style identical name, length and timestamp.
+      return new File([file, new Uint8Array(32_768 - file.size)], file.name, {
+        type: 'image/jpeg', lastModified: 1_700_000_000_000,
+      });
+    };
+  });
+  await open(page, errors);
+  await writePhotos(page, 'Kingfishers', ['duplicate.jpg', 'original.jpg']);
+  await writePhotos(page, 'Second card', ['added.jpg', 'duplicate.jpg']);
+  const openFolder = () => page.getByRole('button', { name: 'Open folder' }).click();
+  await openFolder();
+  await photos(page, 2);
+  await expect.poll(() => keptPaths(page)).toContain('Kingfishers/duplicate.jpg');
+
+  await places(page).getByRole('button', { name: /^Add/ }).click();
+  await page.evaluate(() => sessionStorage.setItem('test-folder', 'Second card'));
+  await openFolder();
+  await photos(page, 3);
+  await expect.poll(() => keptPaths(page)).toEqual(expect.arrayContaining([
+    'Kingfishers/duplicate.jpg', 'Second card/added.jpg',
+  ]));
+  expect(await keptPaths(page)).not.toContain('Second card/duplicate.jpg');
+
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  await photos(page, 3);
+  await expect.poll(() => keptPaths(page)).toContain('Kingfishers/duplicate.jpg');
+  expect(errors).toEqual([]);
+});
+
 test('a project reopens its photos from where they were: no folder asked for again, Allow once, Find moved photos', async ({ page }, testInfo) => {
   const phone = testInfo.project.name === 'phone';
   const errors: string[] = [];

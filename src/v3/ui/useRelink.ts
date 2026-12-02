@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { V3Engine, V3LinkedFile } from '../contract';
 import { photoKey } from '../engine/helpers';
-import { answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
+import { answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberRelinked, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
 import { openLocationStore } from '../engine/persistence';
 import { canLinkFiles, filesForRelink, linkedFile, locationOf, statPaths } from '../../providers/v3LinkedFiles';
 import { canRememberDrops, canRememberWebFiles, statWebLinks, webAccess, webFilesForRelink, webLinkedFile } from '../../providers/v3WebFiles';
@@ -169,8 +169,12 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   }, []);
 
   const attach = useCallback((projectId: string, pairs: { missing: V3FileLocation; file: V3FileLocation }[]) => {
-    addLinked(projectId, pairs.map(({ missing, file }) => fileAt(relinkedLocation(missing, file))));
-  }, [addLinked]);
+    if (!pairs.length) return;
+    engine.addFiles(pairs.map(({ missing, file }) => fileAt(relinkedLocation(missing, file))));
+    chain.current = chain.current.then(async () => store.write(projectId, rememberRelinked(await store.read(projectId), pairs))).catch(() => undefined);
+    const keys = new Set(pairs.map(({ missing }) => photoKey(missing)));
+    setView((now) => (now?.projectId === projectId ? { ...now, missing: now.missing.filter((file) => !keys.has(photoKey(file))) } : now));
+  }, [engine, store]);
 
   /** Choose a folder; attach the sure matches, ask about the rest. Answers how many photos it attached. */
   const relink = useCallback(async (): Promise<number> => {
