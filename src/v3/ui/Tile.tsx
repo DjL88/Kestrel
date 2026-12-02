@@ -138,9 +138,12 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const camera = cameraStars(photo);
   const yours = isYourChoice(photo);
   const ready = readinessBadge(photo);
+  const copy = copyNumberOf(photo);
   const subject = tileSubject(photo);
   const source = !compact && photo.kind === 'raw';
   const third = nameLine || !!subject;
+  // A rating or working copy is a status in its own right, even without a pick or a decision.
+  const showBadges = !!(photo.decision || photo.picked || yours || ready || photo.noSubject || copy || (compact && photo.rating > 0) || (source && !third));
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onMenu) return;
@@ -216,13 +219,13 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || yours || ready || photo.noSubject || (source && !third)) && (
+        {showBadges && (
           <span className="v3-tile-line v3-tile-badges">
             {photo.noSubject && <span className="v3-badge-word is-no-subject" data-testid="v3-no-subject"><Icon name="review" size={13} /><span>{T.chNoSubject}</span></span>}
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
             {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}
-            {copyNumberOf(photo) && <span className="v3-badge-word is-copy" data-testid="v3-copy-badge"><span>{say('copyLabel', { n: copyNumberOf(photo)! })}</span></span>}
+            {!!copy && <span className="v3-badge-word is-copy" data-testid="v3-copy-badge"><span>{say('copyLabel', { n: copy })}</span></span>}
             {yours && photo.decision !== 'keep' && camera > 0 && photo.rating === 0 && (
               <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
             )}
