@@ -81,3 +81,21 @@ test('an overlapping subject can still be prefetched without increasing the regi
   assert.ok(regionCovers(planned, [{ x: 3800, y: 2300, width: 500, height: 400 }], Z8));
   assert.ok(planned.width * planned.height <= 2 * visible.width * visible.height);
 });
+
+test('viewport coverage and prefetch area remain bounded across 10,000 deterministic cases', () => {
+  let seed = 42;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  for (let i = 0; i < 10_000; i++) {
+    const x = Math.floor(random() * Z8.width), y = Math.floor(random() * Z8.height);
+    const width = Math.min(Z8.width - x, 1 + Math.floor(random() * 2048));
+    const height = Math.min(Z8.height - y, 1 + Math.floor(random() * 2048));
+    const tiles = [{ x, y, width, height }];
+    const sx = random(), sy = random();
+    const subject = { x: sx, y: sy, w: random() * (1 - sx), h: random() * (1 - sy) };
+    const region = regionFor(tiles, subject, Z8)!;
+    const visible = regionFor(tiles, null, Z8)!;
+    assert.ok(regionCovers(region, tiles, Z8));
+    assert.ok(region.x >= 0 && region.y >= 0 && region.x + region.width <= Z8.width && region.y + region.height <= Z8.height);
+    assert.ok(region.width * region.height <= 2 * visible.width * visible.height);
+  }
+});
