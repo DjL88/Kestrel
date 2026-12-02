@@ -61,21 +61,24 @@ export const sameFileNow = (file: V3FileLocation, now: V3FileStat | null): boole
   !!now && now.size === file.size && sameDiskTime(now.lastModified, diskTime(file));
 
 /**
- * The project's list with these files added: one entry per photo, a photo seen again at a new path moves there. One
- * original is never given to two photos: a file at a path another photo already has (same time on disk) is refused, so
- * the first keeps it. A different file now at a gone photo's path (a card reformatted and reshot) is kept beside it;
- * reopening tells them apart by time.
+ * Add new locations; an ordinary import cannot move a known original just by matching its metadata.
+ * Never give a path and disk timestamp to two identities. A replacement at the same path with a different
+ * timestamp may still be recorded next to the missing original.
  */
 export function rememberLocations(list: readonly V3FileLocation[], added: readonly V3FileLocation[]): V3FileLocation[] {
   const out = [...list];
-  for (const file of added) {
-    const key = photoKey(file);
-    const owner = out.find((known) => known.path === file.path && photoKey(known) !== key && sameDiskTime(diskTime(known), diskTime(file)));
-    if (owner) continue;
-    const at = out.findIndex((known) => photoKey(known) === key);
-    if (at >= 0) out[at] = file; else out.push(file);
-  }
+  for (const file of added) keepLocation(out, file);
   return out;
+}
+
+function keepLocation(out: V3FileLocation[], file: V3FileLocation, movedFrom?: string): void {
+  const key = photoKey(file);
+  const owner = out.find((known) => known.path === file.path && photoKey(known) !== key && sameDiskTime(diskTime(known), diskTime(file)));
+  if (owner) return;
+  const at = out.findIndex((known) => photoKey(known) === key);
+  if (at < 0) out.push(file);
+  // Do not let a new source with the same name, size and timestamp take over the recorded original.
+  else if (movedFrom !== undefined && out[at].path === movedFrom) out[at] = file;
 }
 
 /** What a project keeps on the desktop app: where its photos are, and the photos dropped in, which have no path. */
@@ -87,7 +90,17 @@ export interface V3ProjectFiles {
 
 /** A project's record with these photos added: the linked ones remembered, the dropped ones counted once each. */
 export function rememberAdded(entry: V3ProjectFiles, added: readonly V3FileLocation[], droppedKeys: readonly string[]): V3ProjectFiles {
-  const files = rememberLocations(entry.files, added);
+  return withLocations(entry, rememberLocations(entry.files, added), droppedKeys);
+}
+
+/** Only the dedicated Find moved photos flow may change a photo's path, and only from the path it looked up. */
+export function rememberRelinked(entry: V3ProjectFiles, pairs: readonly { missing: V3FileLocation; file: V3FileLocation }[]): V3ProjectFiles {
+  const files = [...entry.files];
+  for (const { missing, file } of pairs) keepLocation(files, relinkedLocation(missing, file), missing.path);
+  return withLocations(entry, files, []);
+}
+
+function withLocations(entry: V3ProjectFiles, files: V3FileLocation[], droppedKeys: readonly string[]): V3ProjectFiles {
   const linked = new Set(files.map(photoKey));
   const dropped = [...new Set([...entry.dropped, ...droppedKeys])].filter((key) => !linked.has(key));
   return { files, dropped };
