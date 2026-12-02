@@ -430,7 +430,10 @@ test('pencil: a pen press is recognised, the shell switches to 48 px targets, an
   expect((await settings.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('Control+Comma'); // a mouse click would make the mouse the last input
   await page.getByTestId('v3-settings-tab-account').focus();
-  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown'); // Account → Appearance → Shortcuts → Peripherals
+  // Down the tab list by keys to Peripherals: which tabs come between depends on the device (Files, Auto Correct).
+  const peripherals = page.getByTestId('v3-settings-tab-peripherals');
+  for (let i = 0; i < 8 && (await peripherals.getAttribute('aria-selected')) !== 'true'; i += 1) await page.keyboard.press('ArrowDown');
+  await expect(peripherals).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('v3-controls')).toContainText('Last input: pencil or stylus');
 });
 
