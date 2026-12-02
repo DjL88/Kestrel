@@ -1,7 +1,7 @@
 /**
  * What the person decided, kept between sessions in IndexedDB `inflight-v3`: decision, rating, pick, recipe and strength
- * per file, keyed by name + size + last-modified. Never the file or its pixels. Every call fails soft: without storage
- * (private window, blocked site data) V3 still works, it just does not remember.
+ * per file, keyed by name + size + last-modified. Never the file or its pixels. If storage refuses a write, working
+ * values stay queued in memory and the app reports the failure until the IndexedDB transaction commits.
  *
  * On the desktop app a project also keeps where its photos are (`openLocationStore`, IndexedDB `inflight-v3-files`, one
  * list of paths per project), so reopening it reads them again. A separate database, so the decisions above are stored
@@ -13,6 +13,8 @@ import { sanitiseDropped, sanitiseLocations, type V3ProjectFiles } from './locat
 const DB_NAME = 'inflight-v3';
 const STORE = 'photos';
 const WRITE_DELAY_MS = 400;
+
+export type PhotoSaveState = 'saved' | 'saving' | 'failed';
 
 export interface PhotoStore {
   read(key: string): Promise<PersistedPhoto | null>;
@@ -30,65 +32,107 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-export function openPhotoStore(): PhotoStore {
+export function openPhotoStore(onSaveState: (state: PhotoSaveState) => void = () => undefined): PhotoStore {
   let db: Promise<IDBDatabase | null> | null = null;
   const pending = new Map<string, PersistedPhoto>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let running: Promise<void> | null = null;
+  let state: PhotoSaveState | null = null;
+  const mark = (next: PhotoSaveState) => {
+    if (state === next) return;
+    state = next;
+    onSaveState(next);
+  };
 
   const open = (): Promise<IDBDatabase | null> => {
     if (db) return db;
-    db = new Promise<IDBDatabase | null>((resolve) => {
+    const opening = new Promise<IDBDatabase | null>((resolve) => {
       try {
         if (typeof indexedDB === 'undefined') { resolve(null); return; }
         const req = indexedDB.open(DB_NAME, 1);
+        let blocked = false;
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          const database = req.result;
+          if (blocked) { database.close(); return; }
+          const release = () => { if (db === opening) db = null; };
+          database.onversionchange = () => { database.close(); release(); };
+          database.onclose = release;
+          resolve(database);
+        };
         req.onerror = () => resolve(null);
-        req.onblocked = () => resolve(null);
+        req.onblocked = () => { blocked = true; resolve(null); };
       } catch {
         resolve(null);
       }
     });
-    return db;
+    db = opening;
+    void opening.then((result) => { if (!result && db === opening) db = null; });
+    return opening;
   };
 
-  const flush = async () => {
+  const flush = (): Promise<void> => {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (!pending.size) return;
-    const batch = [...pending.entries()];
-    pending.clear();
-    const database = await open();
-    if (!database) return;
-    try {
-      const tx = database.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      for (const [key, value] of batch) store.put(value, key);
-      await new Promise<void>((resolve) => { tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); tx.onabort = () => resolve(); });
-    } catch {
-      // Storage refused (quota, closed database): the session carries on without remembering.
-    }
+    if (running) return running;
+    if (!pending.size) return Promise.resolve();
+    running = (async () => {
+      mark('saving');
+      // Keep each value pending until its whole transaction completes. A newer write to the same key must survive
+      // whichever way the in-flight batch finishes, and an overlapping flush must never issue an older transaction.
+      while (pending.size) {
+        const batch = [...pending.entries()];
+        const handle = open();
+        const database = await handle;
+        if (!database) { mark('failed'); return; }
+        try {
+          const tx = database.transaction(STORE, 'readwrite', { durability: 'strict' });
+          const committed = new Promise<boolean>((resolve) => {
+            tx.oncomplete = () => resolve(true);
+            tx.onabort = () => resolve(false);
+          });
+          try {
+            const store = tx.objectStore(STORE);
+            for (const [key, value] of batch) store.put(value, key);
+          } catch {
+            // Abort the entire batch even if a synchronous put failure follows other accepted requests.
+            tx.abort();
+          }
+          if (!await committed) throw new Error('Photo changes were not committed');
+        } catch {
+          // Retry can reopen a connection that was closed unexpectedly or whose opening was blocked.
+          if (db === handle) { db = null; database.close(); }
+          mark('failed');
+          return;
+        }
+        for (const [key, value] of batch) if (pending.get(key) === value) pending.delete(key);
+      }
+      mark('saved');
+    })().finally(() => { running = null; });
+    return running;
   };
 
   return {
     async read(key) {
+      if (pending.has(key)) return pending.get(key)!;
       const database = await open();
-      if (!database) return null;
+      if (!database) return pending.get(key) ?? null;
       try {
         const value = await request(database.transaction(STORE, 'readonly').objectStore(STORE).get(key));
-        return sanitisePersisted(value);
+        return pending.get(key) ?? sanitisePersisted(value);
       } catch {
-        return null;
+        return pending.get(key) ?? null;
       }
     },
     write(key, value) {
       pending.set(key, value);
-      if (!timer) timer = setTimeout(() => { void flush(); }, WRITE_DELAY_MS);
+      if (state !== 'failed') mark('saving');
+      if (!timer && !running) timer = setTimeout(() => { void flush(); }, WRITE_DELAY_MS);
     },
     flush,
     close() {
-      void flush().then(() => open()).then((database) => database?.close()).catch(() => undefined);
+      void flush().then(async () => { (await db)?.close(); }).catch(() => undefined);
     },
   };
 }

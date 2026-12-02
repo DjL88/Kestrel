@@ -53,7 +53,7 @@ import {
   patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
-import { openPhotoStore } from './persistence';
+import { openPhotoStore, type PhotoSaveState } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { placeFor } from './placeNames';
 import { withPlaceXmp } from './placeXmp';
@@ -259,7 +259,8 @@ export function createV3Engine(): V3Engine {
   const byId = new Map<string, Rec>();
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
-  const store = openPhotoStore();
+  let saveState: PhotoSaveState | undefined;
+  const store = openPhotoStore((state) => { saveState = state; changed(); });
   const measureCache = openMeasureCache();
   // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
   const develop = createDevelopService();
@@ -306,7 +307,7 @@ export function createV3Engine(): V3Engine {
     const photos = recs.map((rec) => rec.photo);
     const counts = countsOf(photos);
     current = {
-      photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
+      photos, counts, ...(saveState ? { saveState } : {}), importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
       jobs: refreshJobs(), detailProgress: detailNow(), editingPaused: editPaused,
       ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
@@ -3746,6 +3747,7 @@ export function createV3Engine(): V3Engine {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    retryPhotoSave: store.flush,
     addFiles,
     clear,
     setDecision,

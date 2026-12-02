@@ -113,6 +113,7 @@
 .v3-topbar:not(.is-phone) > .v3-topbar-slot > * { min-width: 0; }
 .v3-topbar:not(.is-phone) > .v3-topbar-end { justify-self: end; }
 .v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
+.v3-phone-photo-save { flex: none; padding: 2px 12px; text-align: end; font-size: 0.8em; }
 .v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
 .v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
 .v3-topbar.is-phone .v3-topbar-title { font-size: 1.07em; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
