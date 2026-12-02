@@ -117,9 +117,10 @@ export function EditPicture({
   // Percentages count device pixels: 100% = one original pixel per device pixel (CanvasGeometry). Layout stays in CSS pixels.
   const percentRatio = ratio * dpr;
   const most = maxScale(percentRatio);
+  // Told for each photo too (not only when the size changes), so a zoom carried from the last photo of the same size lands.
   useEffect(() => {
     if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio: percentRatio, content });
-  }, [pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [photo.id, pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, percentRatio);

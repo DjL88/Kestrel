@@ -187,7 +187,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     anchor.current = follow;
     if (previous === null) setLarge(true);
   }, [follow]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [zoom, setZoom] = useZoom(large ? selectedId : null);
+  // The next or previous photo keeps the zoom and the spot (owner, 2 Dec 2026), as Lightroom Classic does.
+  const [zoom, setZoom] = useZoom(large ? selectedId : null, true);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [moveOn, setMoveOnState] = useState(loadMoveOn);
