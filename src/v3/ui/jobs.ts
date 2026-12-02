@@ -56,7 +56,7 @@ export interface JobsView {
 }
 
 const WHY: Record<NonNullable<V3CloudTally['lastFallback']>, keyof typeof T> = {
-  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff',
+  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff', 'no-runs': 'hybridWhyNoRuns',
 };
 
 /** "12 in the cloud, 4 on this device — connection lost": the counts, and why some came back, never more. */
