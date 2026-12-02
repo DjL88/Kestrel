@@ -71,6 +71,7 @@ import { settingsTabs } from './settingsTabs';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
 import { styleAreas } from './styleAreas';
+import { builtInStyleWords } from './builtInStyleWords';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -475,6 +476,7 @@ export const source = {
   ...whiteBalance,
   ...commandSearch,
   ...styleAreas,
+  ...builtInStyleWords,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,
   // Export › Send to a client for picks (Pro).
