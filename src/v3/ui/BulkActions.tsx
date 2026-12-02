@@ -15,13 +15,18 @@ import { T, say } from './text';
 
 type Open = 'subject' | 'edits' | null;
 
-export function BulkActions({ engine, ids, shown: onScreen, byId }: {
+/** The photo menu asks for a form: `n` changes each time, `from` is the copied edit's photo (offered first). */
+export interface BulkAsk { form: 'subject' | 'edits'; n: number; from: string | null }
+
+export function BulkActions({ engine, ids, shown: onScreen, byId, ask = null }: {
   engine: V3Engine;
   /** The ticked photos. */
   ids: readonly string[];
   /** The photo shown in the panel: offered first as the one whose edits are copied. */
   shown: V3Photo | null;
   byId: ReadonlyMap<string, V3Photo>;
+  /** Open a form because the photo menu asked (Paste only…, Set subject…). */
+  ask?: BulkAsk | null;
 }) {
   const tell = useSay();
   const [open, setOpen] = useState<Open>(null);
@@ -33,12 +38,19 @@ export function BulkActions({ engine, ids, shown: onScreen, byId }: {
   // Photos with edits to copy: the one shown first, then the ticked ones in order.
   const sources = useMemo(() => {
     const out: V3Photo[] = [];
-    for (const photo of [onScreen, ...ids.map((id) => byId.get(id))]) if (photo?.edit.recipe && !out.includes(photo)) out.push(photo);
+    const copied = ask?.form === 'edits' && ask.from ? byId.get(ask.from) : undefined;
+    for (const photo of [copied, onScreen, ...ids.map((id) => byId.get(id))]) if (photo?.edit.recipe && !out.includes(photo)) out.push(photo);
     return out;
-  }, [onScreen, ids, byId]);
+  }, [onScreen, ids, byId, ask]);
   const shown = sources.find((photo) => photo.id === fromId) ?? sources[0] ?? null;
   const targets = useMemo(() => ids.filter((id) => id !== shown?.id), [ids, shown]);
   const hasEdits = Boolean(shown?.edit.recipe);
+
+  useEffect(() => {
+    if (!ask) return;
+    setOpen(ask.form);
+    if (ask.form === 'edits') setFromId(ask.from);
+  }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (open === 'subject' && !names.length) void loadSuggestionNames().then(setNames, () => undefined); }, [open, names.length]);
 

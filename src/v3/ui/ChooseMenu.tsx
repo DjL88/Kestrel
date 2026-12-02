@@ -13,6 +13,7 @@ import { T, say, type TextKey } from './text';
 
 export type ChooseMenuAction =
   | { type: 'edit' } | { type: 'large' } | { type: 'select' } | { type: 'burst' } | { type: 'editNext' }
+  | { type: 'copyEdit' } | { type: 'pasteEdit' } | { type: 'pasteOnly' } | { type: 'subject' } | { type: 'clear' }
   | { type: 'decision'; value: V3Decision }
   | { type: 'rating'; value: number };
 
@@ -41,6 +42,28 @@ export function offersEditNext(photo: Pick<V3Photo, 'picked' | 'edit'>, editsQue
 
 const BURST: Item = { id: 'burst', action: { type: 'burst' }, word: 'chOpenBurst', tip: 'cmTipBurst', icon: 'burst', keys: 'B' };
 const SELECT: Item = { id: 'select', action: { type: 'select' }, word: 'cmSelect', tip: 'cmTipSelect', icon: 'tick' };
+const PASTE: Item = { id: 'pasteEdit', action: { type: 'pasteEdit' }, word: 'cmPasteTo', tip: 'cmTipNothingCopied', icon: 'copy' };
+const PASTE_ONLY: Item = { id: 'pasteOnly', action: { type: 'pasteOnly' }, word: 'cmPasteOnly', tip: 'cmTipPasteOnly', icon: 'copy' };
+const COPY: Item = { id: 'copyEdit', action: { type: 'copyEdit' }, word: 'ctxCopyEdit', tip: 'cmTipCopyEdit', icon: 'copy' };
+const SUBJECT: Item = { id: 'subject', action: { type: 'subject' }, word: 'bulkSetSubject', tip: 'tipBulkSetSubject', icon: 'edit' };
+const CLEAR: Item = { id: 'clear', action: { type: 'clear' }, word: 'cmClearSelection', tip: 'chTipSelectClear', icon: 'reject' };
+
+/**
+ * Several photos ticked and one of them right-clicked: the menu acts on all of them. Decision and stars are ticked only
+ * when every ticked photo has the same one (undefined: they differ). Paste needs an edit copied first.
+ */
+export interface ChooseMenuSeveral {
+  count: number;
+  decision: V3Decision | undefined;
+  rating: number | undefined;
+  /** The photo whose edit was copied (Copy edit here or in Edit), and its name; null when nothing is copied. */
+  pasteFrom: { id: string; name: string } | null;
+}
+
+/** What a group of photos has in common: the one value, or undefined when they differ (pure, tested). */
+export function commonValue<T>(values: readonly T[]): T | undefined {
+  return values.length > 0 && values.every((value) => value === values[0]) ? values[0] : undefined;
+}
 
 /** The stars a press on star `n` gives: the photo's own top star again removes them (pure, tested). */
 export function starsFor(n: number, current: number): number {
@@ -56,9 +79,11 @@ export function menuPosition(at: { x: number; y: number }, size: { width: number
   };
 }
 
-export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = false }: {
+export function ChooseMenu({ photo, at, showKeys, onAction, onClose, several = null, editNext = false }: {
   photo: V3Photo;
-  /** Offer "Edit this next" (offersEditNext). */
+  /** Several ticked photos, this one among them: the menu acts on all of them. */
+  several?: ChooseMenuSeveral | null;
+  /** Offer "Edit this next" for a single pick. */
   editNext?: boolean;
   at: { x: number; y: number };
   showKeys: boolean;
@@ -72,7 +97,7 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = 
     const element = box.current;
     if (!element) return;
     setPlace(menuPosition(at, { width: element.offsetWidth, height: element.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }));
-    element.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }, [at]);
 
   useEffect(() => {
@@ -100,7 +125,7 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = 
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
     event.preventDefault();
-    const stops = [...(box.current?.querySelectorAll<HTMLButtonElement>('button[data-stop]') ?? [])];
+    const stops = [...(box.current?.querySelectorAll<HTMLButtonElement>('button[data-stop]:not(:disabled)') ?? [])];
     const from = now?.closest('.v3-menu-stars')?.querySelector<HTMLButtonElement>('button[data-stop]') ?? now;
     const index = stops.indexOf(from as HTMLButtonElement);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1
@@ -108,15 +133,15 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = 
     stops[next]?.focus();
   };
 
-  const button = (item: Item, extra: { checked?: boolean; first?: boolean } = {}) => {
+  const button = (item: Item, extra: { checked?: boolean; first?: boolean; disabled?: boolean; word?: string; tip?: string } = {}) => {
     const radio = extra.checked !== undefined;
     return (
       <button key={item.id} type="button" role={radio ? 'menuitemradio' : 'menuitem'} aria-checked={radio ? extra.checked : undefined}
-        className={`v3-menu-item${extra.first ? ' is-first' : ''}`} data-stop="" title={T[item.tip]}
+        className={`v3-menu-item${extra.first ? ' is-first' : ''}`} data-stop="" title={extra.tip ?? T[item.tip]} disabled={extra.disabled}
         onClick={() => onAction(item.action)} data-action={item.id}>
         <span className="v3-menu-item-word">
           <Icon name={item.icon} size={16} />
-          <span>{item.id === 'edit' && !photo.picked ? T.cmEditAndPick : T[item.word]}</span>
+          <span>{extra.word ?? (item.id === 'edit' && !photo.picked ? T.cmEditAndPick : T[item.word])}</span>
         </span>
         <span className="v3-menu-item-end">
           {extra.checked && <Icon name="tick" size={16} />}
@@ -126,15 +151,22 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = 
     );
   };
 
-  const rating = Math.max(0, Math.min(5, Math.round(photo.rating || 0)));
+  const many = several;
+  // Several photos: a star is ticked only when every one has it, and pressing it never removes stars (they differ).
+  const rating = many ? (many.rating ?? -1) : Math.max(0, Math.min(5, Math.round(photo.rating || 0)));
+  const decision = many ? many.decision : photo.decision;
+  const heading = many ? say('chSelected', { count: many.count }) : photo.name;
+  const pasteTip = many?.pasteFrom ? say('cmTipPasteTo', { name: many.pasteFrom.name }) : T.cmTipNothingCopied;
   return (
-    <div ref={box} className="v3-choose-menu" role="menu" aria-label={photo.name} style={{ left: place.left, top: place.top }}
-      onKeyDown={onKeyDown} data-testid="v3-choose-menu">
-      {TOP.map((item, i) => button(item, { first: i === 0 }))}
-      {editNext && button(EDIT_NEXT)}
+    <div ref={box} className="v3-choose-menu" role="menu" aria-label={heading} style={{ left: place.left, top: place.top }}
+      onKeyDown={onKeyDown} data-testid="v3-choose-menu" data-several={many ? many.count : undefined}>
+      {many
+        ? <p className="v3-menu-heading is-top" data-testid="v3-choose-menu-count">{heading}</p>
+        : TOP.map((item, i) => button(item, { first: i === 0 }))}
+      {!many && editNext && button(EDIT_NEXT)}
       <div role="group" aria-labelledby="v3-cm-decide" className="v3-menu-group">
         <p className="v3-menu-heading" id="v3-cm-decide" aria-hidden="true">{T.cmDecide}</p>
-        {DECIDE.map((item) => button(item, { checked: photo.decision === item.value }))}
+        {DECIDE.map((item) => button(item, { checked: decision === item.value }))}
       </div>
       <div role="group" aria-labelledby="v3-cm-stars" className="v3-menu-group">
         <p className="v3-menu-heading" id="v3-cm-stars" aria-hidden="true">{T.chStarsHeading}</p>
@@ -153,8 +185,20 @@ export function ChooseMenu({ photo, at, showKeys, onAction, onClose, editNext = 
         </div>
       </div>
       <div className="v3-menu-group">
-        {photo.groupSize > 1 && button(BURST)}
-        {button(SELECT)}
+        {many ? (
+          <>
+            {button(PASTE, { word: say('cmPasteTo', { count: many.count }), tip: pasteTip, disabled: !many.pasteFrom })}
+            {button(PASTE_ONLY, { disabled: !many.pasteFrom, tip: many.pasteFrom ? T.cmTipPasteOnly : T.cmTipNothingCopied })}
+            {button(COPY, { disabled: !photo.edit.recipe })}
+            {button(SUBJECT)}
+            {button(CLEAR)}
+          </>
+        ) : (
+          <>
+            {photo.groupSize > 1 && button(BURST)}
+            {button(SELECT)}
+          </>
+        )}
       </div>
     </div>
   );

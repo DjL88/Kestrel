@@ -44,6 +44,13 @@ export const round2 = {
   cmDecide: "Decide",
   cmTipUndecided: "Neither kept nor set aside, so it waits for you.",
   cmTipBurst: "See the burst's best three side by side at 100%.",
+  cmPasteTo: "Paste edit to {count} photos",
+  cmTipPasteTo: "Light, Colour and Detail from {name}. Paste only… to choose the parts.",
+  cmPasteOnly: "Paste only…",
+  cmTipPasteOnly: "Choose which parts of the copied edit to paste.",
+  cmTipNothingCopied: "Copy an edit first, here or in Edit.",
+  cmTipCopyEdit: "Copy this photo's edit to paste on others.",
+  cmClearSelection: "Clear the selection",
   cmAddedToPicks: "Added to picks. Opening Edit.",
   cmCannotEdit: "This file could not be opened, so it cannot be edited.",
   // Jobs: running, then Done

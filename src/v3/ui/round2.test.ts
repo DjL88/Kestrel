@@ -1,7 +1,7 @@
 /** Round 2 (owner feedback, 30 Nov): the photo menu stays in the window, Carry on names the shoot. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { menuPosition, starsFor } from './ChooseMenu';
+import { commonValue, menuPosition, starsFor } from './ChooseMenu';
 import { carryOnName } from './projects';
 
 test('the photo menu opens at the pointer and is kept inside the window', () => {
@@ -44,4 +44,12 @@ test('"Edit this next" is offered only on a pick still waiting, and only while E
   assert.equal(offersEditNext(pick('ready'), true), false, 'already done');
   assert.equal(offersEditNext(pick('editing'), true), false, 'already under way');
   assert.equal(offersEditNext(pick('queued', false), true), false, 'not a pick');
+});
+
+test('Choose menu, several photos: a decision or star count is shown only when every ticked photo has the same one', () => {
+  assert.equal(commonValue(['keep', 'keep', 'keep']), 'keep');
+  assert.equal(commonValue(['keep', null, 'keep']), undefined);
+  assert.equal(commonValue([null, null]), null);
+  assert.equal(commonValue([3, 3]), 3);
+  assert.equal(commonValue([]), undefined);
 });
