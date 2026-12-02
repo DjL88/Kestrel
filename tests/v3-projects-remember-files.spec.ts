@@ -207,7 +207,7 @@ test('a project reopens its photos from where they were: no folder asked for aga
   const question = card.getByTestId('v3-relink-question');
   await expect(question).toContainText('k-2.jpg: a file with the same name and size is here, but its date is different.');
   await expect(question).toContainText('Moved/k-2.jpg');
-  await question.getByRole('button', { name: 'Use this file' }).click();
+  await question.getByRole('button', { name: 'Use this file Moved/k-2.jpg', exact: true }).click();
   await photos(page, 3);
   await expect(card).toHaveCount(0);
   await places(page).getByRole('button', { name: /^Choose/ }).click();
@@ -225,6 +225,51 @@ test('a project reopens its photos from where they were: no folder asked for aga
 
   expect(choosers).toBe(0);
   expect(errors).toEqual([]);
+});
+
+test('relink candidate buttons name the path for two files with the same name', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'Uses the desktop layout’s folder picker.');
+  await standIns(page);
+  await open(page, []);
+  await writePhotos(page, 'Kingfishers', ['found.jpg', 'same-name.jpg']);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await photos(page, 2);
+  await expect.poll(() => keptPaths(page)).toContain('Kingfishers/same-name.jpg');
+
+  // Two byte-identical copies force a choice without depending on the filesystem clock.
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const original = await root.getDirectoryHandle('Kingfishers');
+    const file = await (await original.getFileHandle('same-name.jpg')).getFile();
+    const bytes = await file.arrayBuffer();
+    const moved = await root.getDirectoryHandle('Moved', { create: true });
+    for (const folder of ['Card one', 'Card two']) {
+      const dir = await moved.getDirectoryHandle(folder, { create: true });
+      const copy = await dir.getFileHandle(file.name, { create: true });
+      const writer = await copy.createWritable();
+      await writer.write(bytes);
+      await writer.close();
+    }
+    await original.removeEntry(file.name);
+    sessionStorage.setItem('test-folder', 'Moved');
+  });
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  const card = page.getByTestId('v3-relink');
+  await card.getByTestId('v3-relink-button').click();
+  const question = card.getByTestId('v3-relink-question');
+  await expect(question).toBeVisible();
+  const first = question.getByRole('button', { name: 'Use this file Moved/Card one/same-name.jpg', exact: true });
+  const second = question.getByRole('button', { name: 'Use this file Moved/Card two/same-name.jpg', exact: true });
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await second.focus();
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => keptPaths(page)).toContain('Moved/Card two/same-name.jpg');
+  expect(await keptPaths(page)).not.toContain('Moved/Card one/same-name.jpg');
 });
 
 test('a late file permission answer cannot open photos in a different shoot', async ({ page }, testInfo) => {
