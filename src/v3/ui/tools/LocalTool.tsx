@@ -100,7 +100,10 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [picture, setPicture] = useState<Rgba | null>(null);
-  const ready = (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot') && Boolean(recipe);
+  // A mask's recipe is usable before the exact pixels finish rendering. Keep the
+  // controls responsive while the engine works; the picture may still be a preview.
+  const ready = Boolean(recipe);
+  const processing = ready && photo.edit.status !== 'ready' && photo.edit.status !== 'left-as-shot';
   const fk = framingKey(photo.edit.framing ?? DEFAULT_FRAMING);
   const pixels = photo.edit.pixels;
   const aspect = pixels ? pixels.height / pixels.width : picture ? picture.height / picture.width : 2 / 3;
@@ -290,7 +293,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const hint = mode === 'tap' ? (reading ? T.maskTapReading : byPack ? T.maskTapHintPack : T.maskTapHintMore) : mode === 'gradient' ? T.maskDragGradient : mode === 'oval' ? T.maskDragOval : mode === 'brush' ? T.maskBrushHint : null;
 
   return (
-    <div className="v3-masks" data-testid="v3-masks">
+    <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
+      {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{T.studioNotReady}</p>}
       <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
         stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null}
         taps={mode === 'tap' ? (tapping.current?.taps ?? []) : []} tapPoint={mode === 'tap' ? tapPoint : null}
