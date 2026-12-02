@@ -294,7 +294,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
 
   return (
     <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
-      {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{T.studioNotReady}</p>}
+      {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{photo.edit.status === "queued" ? T.statusQueued : say("summaryWorking", { done: 0, total: 1 })}</p>}
       <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
         stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null}
         taps={mode === 'tap' ? (tapping.current?.taps ?? []) : []} tapPoint={mode === 'tap' ? tapPoint : null}
