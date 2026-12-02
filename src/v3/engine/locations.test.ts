@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberLocations, reopenPlan, sameFileNow, sanitiseLocations, type V3FileLocation,
+  answerRelink, droppedAsMissing, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberLocations, reopenPlan, sameFileNow, sanitiseLocations, type V3FileLocation,
 } from './locations';
 import { openLocationStore, type KeyValueBackend } from './persistence';
+import { photoKey } from './helpers';
 
 const at = (path: string, size = 100, lastModified = 1_700_000_000_000): V3FileLocation =>
   ({ path, name: path.split(/[\\/]/).at(-1)!, size, lastModified });
@@ -204,4 +205,25 @@ test('location store keeps the dropped-in count beside the paths', async () => {
   assert.deepEqual(await openLocationStore(backend).read('v3-a'), { files: [at('/a.NEF')], dropped: ['x|1|2'] });
   backend.data.set('v3-junk', { files: [], dropped: [3, 'ok'] });
   assert.deepEqual(await store.read('v3-junk'), { files: [], dropped: ['ok'] });
+});
+
+test('photos dropped in are looked for by folder: their key gives the name, size and time Find moved photos matches on', () => {
+  const dropped = ['DSC_0001.NEF|33000000|1764600000000', 'odd|name.jpg|120|1764600001000', 'broken', 'x|notanumber|5', '|5|5'];
+  const missing = droppedAsMissing(dropped);
+  assert.deepEqual(missing, [
+    { path: '', name: 'DSC_0001.NEF', size: 33000000, lastModified: 1764600000000 },
+    { path: '', name: 'odd|name.jpg', size: 120, lastModified: 1764600001000 },
+  ]);
+  // The key a dropped photo's decisions are kept under is the key the found file is added with.
+  assert.equal(photoKey(missing[0]), dropped[0]);
+  // One folder choice: the file there with the same name, size and time is attached by itself, with its path.
+  const inFolder = [{ path: 'D:\Photos\Dippers\DSC_0001.NEF', name: 'DSC_0001.NEF', size: 33000000, lastModified: 1764600000000 }];
+  const result = matchRelink(missing, inFolder, pathsInUse([], missing));
+  assert.equal(result.attach.length, 1);
+  assert.equal(result.notFound.length, 1);
+  const placed = relinkedLocation(result.attach[0].missing, result.attach[0].file);
+  assert.equal(placed.path, inFolder[0].path);
+  assert.equal(photoKey(placed), dropped[0]);
+  // Once it has a path it is no longer counted as dropped, so the next reopen reads it from there without asking.
+  assert.deepEqual(rememberAdded({ files: [], dropped: [dropped[0]] }, [placed], []), { files: [placed], dropped: [] });
 });

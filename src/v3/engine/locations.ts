@@ -93,6 +93,25 @@ export function rememberAdded(entry: V3ProjectFiles, added: readonly V3FileLocat
   return { files, dropped };
 }
 
+/**
+ * Photos dropped in, as photos to look for: a drop gives no path, but its key holds the name, size and time, which is
+ * what Find moved photos matches on. Their path is empty until the person chooses the folder they are in; a key that
+ * does not read as name, size and time is left out. So a project of dropped photos reopens with one folder choice, not
+ * by adding every photo again.
+ */
+export function droppedAsMissing(dropped: readonly string[]): V3FileLocation[] {
+  const out: V3FileLocation[] = [];
+  for (const key of dropped) {
+    // The name may hold "|" itself: the size and time are the last two parts.
+    const parts = key.split('|');
+    if (parts.length < 3) continue;
+    const lastModified = Number(parts.pop()), size = Number(parts.pop()), name = parts.join('|');
+    if (!name || !isCount(size) || !isCount(lastModified)) continue;
+    out.push({ path: '', name, size: Math.floor(size), lastModified: Math.floor(lastModified) });
+  }
+  return out;
+}
+
 /** Stored dropped-in keys read back: anything that is not a string is dropped. */
 export const sanitiseDropped = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === 'string' && key.length > 0))] : [];
