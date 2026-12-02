@@ -26,6 +26,7 @@ import { CommitSlider } from '../CommitSlider';
 import type { EditTabSlotProps } from '../editTabSlots';
 import { namedStep } from '../historyStore';
 import { keyContext } from '../keyContext';
+import { ATMOSPHERE_KINDS, atmosphereAmount, atmosphereKind, atmosphereLayer, withAtmosphereAmount, type AtmosphereKind } from '../maskAtmosphere';
 import { samplePicture } from '../live/sample';
 import { useV3Settings, OVERLAY_STYLES, type OverlayStyle } from '../settings';
 import { useSay } from '../shellContext';
@@ -44,6 +45,10 @@ const KIND_WORDS: Record<V3LayerKind, TextKey> = {
 };
 const BAND_WORDS: Record<TonalBand, TextKey> = {
   highlights: 'maskBandHighlights', shadows: 'maskBandShadows', whites: 'maskBandWhites', blacks: 'maskBandBlacks', range: 'maskBandRange',
+};
+const ATMOSPHERE_WORDS: Record<AtmosphereKind, { name: TextKey; tip: TextKey }> = {
+  light: { name: 'maskSoftLight', tip: 'maskSoftLightTip' },
+  haze: { name: 'maskHaze', tip: 'maskHazeTip' },
 };
 const STYLE_WORDS: Record<OverlayStyle, TextKey> = { tint: 'maskStyleTint', outline: 'maskStyleOutline', grey: 'maskStyleGrey' };
 const LAYER_SLIDERS: Record<V3LayerKey, TextKey> = {
@@ -214,6 +219,18 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     return build.ok ? null : build.reason;
   };
 
+  const addAtmosphere = (kind: AtmosphereKind) => {
+    const built = atmosphereLayer(masks, kind);
+    if (!built.ok) { tell('info', refusalWord(built.reason)); return; }
+    const result = addUserLayer(masks, built);
+    if (!result.ok) { tell('info', refusalWord(result.reason)); return; }
+    setShow(false);
+    setMode(kind === "light" ? "oval" : "gradient");
+    commit(result.masks, say('histMaskAdded', { n: layers.length + 1, kind: T[ATMOSPHERE_WORDS[kind].name] }));
+    select(built.mask.id);
+  };
+  const selectedAtmosphere = selected ? atmosphereKind(selected) : undefined;
+
   /** One tap: a new area, or a part added to (or taken from) the area being built. One Undo step each. */
   const onTap = async (point: { x: number; y: number }, remove: boolean) => {
     const was = tapping.current;
@@ -329,6 +346,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                 <button type="button" className="v3-mask-row" aria-pressed={mask.id === selectedId} onClick={() => select(mask.id === selectedId ? null : mask.id)}
                   data-testid="v3-mask-row" data-kind={layerKind(mask)} data-invert={mask.invert ? 'yes' : 'no'}>
                   <span className="v3-mask-name">{nameOf(mask)}</span>
+                  {atmosphereKind(mask) && <span className="v3-muted"> · {T[ATMOSPHERE_WORDS[atmosphereKind(mask)!].name]}</span>}
                   {mask.hidden && <span className="v3-muted"> · {T.maskShow}: {T.switchOff}</span>}
                   {mask.invert && <span className="v3-muted"> · {T.maskInvert}</span>}
                 </button>
@@ -352,6 +370,17 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
           })}
         </div>
         {refusedOf('subject') && refusedOf('subject') !== 'full' && <p className="v3-hint" data-testid="v3-mask-subject-refused">{refusalWord(refusedOf('subject')!)}</p>}
+      </section>
+
+      <section aria-labelledby="v3-mask-atmosphere-title">
+        <h3 id="v3-mask-atmosphere-title" className="v3-small-heading">{T.maskAtmosphere}</h3>
+        <div className="v3-studio-pills" role="group" aria-labelledby="v3-mask-atmosphere-title">
+          {ATMOSPHERE_KINDS.map((kind) => (
+            <button key={kind} type="button" className="v3-chip" disabled={Boolean(refusedOf('oval'))}
+              title={refusedOf('oval') ? refusalWord(refusedOf('oval')!) : T[ATMOSPHERE_WORDS[kind].tip]}
+              onClick={() => addAtmosphere(kind)} data-testid={`v3-mask-atmosphere-${kind}`}>{T[ATMOSPHERE_WORDS[kind].name]}</button>
+          ))}
+        </div>
       </section>
 
       {hint && <p className="v3-hint v3-studio-place" role="status" aria-busy={reading || undefined} data-testid="v3-mask-hint">{hint}</p>}
@@ -420,6 +449,20 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             onEnd={() => { engine.setInteracting(false); onDraft(null); }}
             onCommit={(v) => { engine.setInteracting(false); change(featherLayer(masks, selected.id, v / 100), `${T.maskFeather} ${percent(v)}`); }} />
 
+          {selectedAtmosphere && (
+            <CommitSlider label={T[ATMOSPHERE_WORDS[selectedAtmosphere].name]} min={0} max={100} step={1}
+              value={atmosphereAmount(selected, selectedAtmosphere)} format={percent} typeable
+              hint={T[ATMOSPHERE_WORDS[selectedAtmosphere].tip]} testId="v3-mask-atmosphere-amount"
+              onStart={() => engine.setInteracting(true)}
+              onDraft={(value) => { if (recipe) onDraft({ ...recipe, masks: updateLayer(masks, selected.id, (mask) => withAtmosphereAmount(mask, selectedAtmosphere, value)) }); }}
+              onEnd={() => { engine.setInteracting(false); onDraft(null); }}
+              onCommit={(value) => {
+                engine.setInteracting(false);
+                change(updateLayer(masks, selected.id, (mask) => withAtmosphereAmount(mask, selectedAtmosphere, value)),
+                  `${T[ATMOSPHERE_WORDS[selectedAtmosphere].name]} ${percent(value)}`);
+              }} />
+          )}
+
           {layerKind(selected) !== 'range' && (
             <label className="v3-select" title={T.tipMaskLimit}>
               <span>{T.maskLimit}</span>
@@ -468,7 +511,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
           {V3_LAYER_GROUPS.map((group) => (
             <div key={group.id} className="v3-mask-slider-group" role="group" aria-label={T[LAYER_GROUP_WORDS[group.id]]} data-testid={`v3-mask-group-${group.id}`}>
               <h4 className="v3-small-heading">{T[LAYER_GROUP_WORDS[group.id]]}</h4>
-              {group.keys.map((key) => {
+              {group.keys.filter(key => selectedAtmosphere !== 'haze' || key !== 'contrast').map((key) => {
                 const [min, max] = layerRange(key);
                 return (
                   <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={min} max={max} step={0.05}

@@ -1,0 +1,103 @@
+import type { FragmentDrafts } from './source';
+import type { maskAtmosphereWords } from './maskAtmosphereWords';
+
+export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = {
+  cy: {
+    maskAtmosphere: "Golau a niwl",
+    maskSoftLight: "Golau meddal",
+    maskSoftLightTip: "Goleuwch hirgrwn meddal. Defnyddiwch Gynhesrwydd i arlliwio’r golau.",
+    maskHaze: "Niwl",
+    maskHazeTip: "Meddalwch y cyferbyniad ar hyd graddiant. Defnyddiwch Gynhesrwydd i arlliwio’r niwl.",
+  },
+  gd: {
+    maskAtmosphere: "Solas is ceò",
+    maskSoftLight: "Solas bog",
+    maskSoftLightTip: "Soillsich ugh-chruth bog. Cleachd Blàths gus dath a chur air an t-solas.",
+    maskHaze: "Ceò",
+    maskHazeTip: "Lùghdaich an coimeas air caisead. Cleachd Blàths gus dath a chur air a’ cheò.",
+  },
+  ga: {
+    maskAtmosphere: "Solas agus ceobhrán",
+    maskSoftLight: "Solas bog",
+    maskSoftLightTip: "Soilsigh ubhchruth bog. Úsáid Teas le dath a chur ar an solas.",
+    maskHaze: "Ceobhrán",
+    maskHazeTip: "Maolaigh an chodarsnacht feadh grádáin. Úsáid Teas le dath a chur ar an gceobhrán.",
+  },
+  fr: {
+    maskAtmosphere: "Lumière et brume",
+    maskSoftLight: "Lumière douce",
+    maskSoftLightTip: "Éclairez une zone ovale aux bords doux. Utilisez Chaleur pour teinter la lumière.",
+    maskHaze: "Brume",
+    maskHazeTip: "Adoucissez le contraste avec un dégradé. Utilisez Chaleur pour teinter la brume.",
+  },
+  de: {
+    maskAtmosphere: "Licht und Dunst",
+    maskSoftLight: "Weiches Licht",
+    maskSoftLightTip: "Helle einen weichen ovalen Bereich auf. Mit Wärme kannst du das Licht tönen.",
+    maskHaze: "Dunst",
+    maskHazeTip: "Weiche den Kontrast mit einem Verlauf auf. Mit Wärme kannst du den Dunst tönen.",
+  },
+  es: {
+    maskAtmosphere: "Luz y bruma",
+    maskSoftLight: "Luz suave",
+    maskSoftLightTip: "Ilumina un óvalo de bordes suaves. Usa Calidez para teñir la luz.",
+    maskHaze: "Bruma",
+    maskHazeTip: "Suaviza el contraste con un degradado. Usa Calidez para teñir la bruma.",
+  },
+  nl: {
+    maskAtmosphere: "Licht en nevel",
+    maskSoftLight: "Zacht licht",
+    maskSoftLightTip: "Maak een ovaal met zachte randen lichter. Gebruik Warmte om het licht te kleuren.",
+    maskHaze: "Nevel",
+    maskHazeTip: "Verzacht het contrast met een verloop. Gebruik Warmte om de nevel te kleuren.",
+  },
+  it: {
+    maskAtmosphere: "Luce e foschia",
+    maskSoftLight: "Luce soffusa",
+    maskSoftLightTip: "Illumina un ovale dai bordi morbidi. Usa Calore per dare una tinta alla luce.",
+    maskHaze: "Foschia",
+    maskHazeTip: "Attenua il contrasto con una sfumatura. Usa Calore per dare una tinta alla foschia.",
+  },
+  pt: {
+    maskAtmosphere: "Luz e névoa",
+    maskSoftLight: "Luz suave",
+    maskSoftLightTip: "Ilumina uma oval com contornos suaves. Usa Temperatura para dar cor à luz.",
+    maskHaze: "Névoa",
+    maskHazeTip: "Suaviza o contraste com um degradê. Usa Temperatura para dar cor à névoa.",
+  },
+  da: {
+    maskAtmosphere: "Lys og dis",
+    maskSoftLight: "Blødt lys",
+    maskSoftLightTip: "Gør en oval med bløde kanter lysere. Brug Varme til at tone lyset.",
+    maskHaze: "Dis",
+    maskHazeTip: "Blødgør kontrasten med en graduering. Brug Varme til at tone disen.",
+  },
+  sv: {
+    maskAtmosphere: "Ljus och dis",
+    maskSoftLight: "Mjukt ljus",
+    maskSoftLightTip: "Gör en oval med mjuka kanter ljusare. Använd Värme för att tona ljuset.",
+    maskHaze: "Dis",
+    maskHazeTip: "Mjuka upp kontrasten med en övertoning. Använd Värme för att tona diset.",
+  },
+  nb: {
+    maskAtmosphere: "Lys og dis",
+    maskSoftLight: "Mykt lys",
+    maskSoftLightTip: "Gjør en oval med myke kanter lysere. Bruk Varme til å tone lyset.",
+    maskHaze: "Dis",
+    maskHazeTip: "Myk opp kontrasten med en gradering. Bruk Varme til å tone disen.",
+  },
+  fi: {
+    maskAtmosphere: "Valo ja usva",
+    maskSoftLight: "Pehmeä valo",
+    maskSoftLightTip: "Kirkasta pehmeäreunaista soikiota. Sävytä valoa Lämmöllä.",
+    maskHaze: "Usva",
+    maskHazeTip: "Pehmennä kontrastia liukuvasti. Sävytä usvaa Lämmöllä.",
+  },
+  is: {
+    maskAtmosphere: "Ljós og móða",
+    maskSoftLight: "Mjúkt ljós",
+    maskSoftLightTip: "Lýstu upp sporöskju með mjúkum brúnum. Notaðu Hlýju til að tóna ljósið.",
+    maskHaze: "Móða",
+    maskHazeTip: "Mýktu birtuskilin með stigli. Notaðu Hlýju til að tóna móðuna.",
+  },
+};

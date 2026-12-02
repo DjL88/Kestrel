@@ -56,6 +56,7 @@ import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { placeNames } from './placeNames';
+import { maskAtmosphereWords } from './maskAtmosphereWords';
 import { finishTools } from './finishTools';
 import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
@@ -451,6 +452,7 @@ export const source = {
   // Settings › Learn my style from my library.
   ...styleLearn,
   // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...maskAtmosphereWords,
   ...finishTools,
   // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
   ...chooseParity,
