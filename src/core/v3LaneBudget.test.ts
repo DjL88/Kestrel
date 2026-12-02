@@ -72,19 +72,20 @@ const lanes = (cores: number | undefined, activity: CoreActivity = ALL) => {
   return [b.reserve, b.foreground, b.import];
 };
 
-test('the owner\'s table: importing while editing and exporting', () => {
-  assert.deepEqual(lanes(16), [2, 4, 10]);
-  assert.deepEqual(lanes(10), [2, 3, 5]);
-  assert.deepEqual(lanes(8), [2, 2, 4]);
-  assert.deepEqual(lanes(4), [1, 1, 2]);
+test('the one order (owner, 2 Dec 2026): importing beside editing and exporting, the import keeps a quarter', () => {
+  // [reserve, foreground, import]: import is last in the order (workPriority.ts IMPORT_SHARE_BESIDE_WORK).
+  assert.deepEqual(lanes(16), [2, 10, 4]);
+  assert.deepEqual(lanes(10), [2, 6, 2]);
+  assert.deepEqual(lanes(8), [2, 4, 2]);
+  assert.deepEqual(lanes(4), [1, 2, 1]);
   assert.deepEqual(lanes(2), [1, 1, 1]);
 });
 
-test('rounding: the foreground is a quarter of the cores, halves rounded up, at least one', () => {
-  assert.deepEqual(lanes(6), [1, 2, 3]); // 1.5 → 2
-  assert.deepEqual(lanes(12), [2, 3, 7]);
-  assert.deepEqual(lanes(14), [2, 4, 8]); // 3.5 → 4
-  assert.deepEqual(lanes(32), [2, 8, 22]);
+test('rounding: the import is a quarter of the usable cores, halves rounded up, at least one', () => {
+  assert.deepEqual(lanes(6), [1, 4, 1]); // 5 usable: 1.25 → 1
+  assert.deepEqual(lanes(12), [2, 7, 3]); // 10 usable: 2.5 → 3
+  assert.deepEqual(lanes(14), [2, 9, 3]); // 12 usable: 3
+  assert.deepEqual(lanes(32), [2, 22, 8]); // 30 usable: 7.5 → 8
   assert.deepEqual(lanes(1), [1, 1, 1]);
 });
 
@@ -120,8 +121,8 @@ test('not editing or exporting: the import borrows the foreground share, never t
   assert.deepEqual(lanes(4, { importing: true, editing: false, exporting: false }), [1, 0, 3]);
 });
 
-test('idle: the balanced split, so the first job of either kind starts sane', () => {
-  assert.deepEqual(lanes(16, { importing: false, editing: false, exporting: false }), [2, 4, 10]);
+test('idle: the same split, so the first job of either kind starts sane (the budget follows at its first job boundary)', () => {
+  assert.deepEqual(lanes(16, { importing: false, editing: false, exporting: false }), [2, 10, 4]);
 });
 
 test('unknown or nonsense core counts count as UNKNOWN_CORES', () => {
@@ -129,7 +130,7 @@ test('unknown or nonsense core counts count as UNKNOWN_CORES', () => {
   for (const cores of [undefined, Number.NaN, 0, -3, Number.POSITIVE_INFINITY]) {
     const b = coreBudget({ cores, activity: ALL });
     assert.equal(b.cores, UNKNOWN_CORES);
-    assert.deepEqual([b.reserve, b.foreground, b.import], [1, 1, 2]);
+    assert.deepEqual([b.reserve, b.foreground, b.import], [1, 2, 1]);
   }
   assert.equal(coreBudget({ cores: 9.7, activity: ALL }).cores, 9);
 });
@@ -138,35 +139,41 @@ test('a phone or a small-memory device imports on at most LOW_MEMORY_IMPORT thre
   assert.equal(coreBudget({ cores: 8, mobile: true, activity: { importing: true, editing: false, exporting: false } }).import, LOW_MEMORY_IMPORT);
   assert.equal(coreBudget({ cores: 16, deviceMemoryGB: 4, activity: ALL }).import, LOW_MEMORY_IMPORT);
   // Chromium caps deviceMemory at 8, so 8 says nothing low.
-  assert.equal(coreBudget({ cores: 16, deviceMemoryGB: 8, activity: ALL }).import, 10);
+  assert.equal(coreBudget({ cores: 16, deviceMemoryGB: 8, activity: ALL }).import, 4);
 });
 
 test('measure workers follow the import lane, at least one, at most MAX_MEASURE_WORKERS (the pipeline has the rest)', () => {
   assert.equal(MAX_MEASURE_WORKERS, 8);
-  assert.equal(measureWorkers(coreBudget({ cores: 16, activity: ALL })), 8);
-  assert.equal(measureWorkers(coreBudget({ cores: 8, activity: ALL })), 4);
+  assert.equal(measureWorkers(coreBudget({ cores: 16, activity: ALL })), 4);
+  assert.equal(measureWorkers(coreBudget({ cores: 8, activity: ALL })), 2);
   assert.equal(measureWorkers(coreBudget({ cores: 16, activity: { importing: true, editing: false, exporting: false } })), 8);
   assert.equal(measureWorkers(coreBudget({ cores: 16, activity: { importing: false, editing: true, exporting: false } })), 1);
 });
 
+/** Importing alone on 16 cores: the import lane is 14 threads, 8 of them measure workers. */
+const IMPORT_ONLY: CoreActivity = { importing: true, editing: false, exporting: false };
+
 test('the pipeline takes what the measure workers leave of the import lane, at least one', () => {
-  const b = coreBudget({ cores: 16, activity: ALL });
-  assert.equal(pipelineWorkers(b, 0), 10);
-  assert.equal(pipelineWorkers(b, 6), 4);
-  assert.equal(pipelineWorkers(b, measureWorkers(b)), 2); // 16 cores, all busy: 8 measuring + 2 pipeline = the 10
-  assert.equal(pipelineWorkers(b, 10), 1);
-  assert.equal(pipelineWorkers(b, 12), 1);
+  const b = coreBudget({ cores: 16, activity: IMPORT_ONLY });
+  assert.equal(pipelineWorkers(b, 0), 14);
+  assert.equal(pipelineWorkers(b, 6), 8);
+  assert.equal(pipelineWorkers(b, measureWorkers(b)), 6); // all 8 measuring + 6 pipeline = the 14
+  assert.equal(pipelineWorkers(b, 14), 1);
+  assert.equal(pipelineWorkers(b, 16), 1);
+  // Beside editing, the import's quarter: 4 threads, all measuring, the pipeline still gets one.
+  const beside = coreBudget({ cores: 16, activity: ALL });
+  assert.equal(pipelineWorkers(beside, measureWorkers(beside)), 1);
 });
 
 test('photos still waiting to be measured keep their measure workers: a finished measure never lends its core out', () => {
-  const b = coreBudget({ cores: 16, activity: ALL });
+  const b = coreBudget({ cores: 16, activity: IMPORT_ONLY });
   // One of eight measures finished and photos are queued: the next measure takes that worker, not the pipeline.
-  assert.equal(pipelineWorkers(b, 7, 150), 2);
-  assert.equal(pipelineWorkers(b, 0, 150), 2);
+  assert.equal(pipelineWorkers(b, 7, 150), 6);
+  assert.equal(pipelineWorkers(b, 0, 150), 6);
   // Fewer photos queued than free workers: only those are held back.
-  assert.equal(pipelineWorkers(b, 5, 1), 4);
+  assert.equal(pipelineWorkers(b, 5, 1), 8);
   // The queue empty: the measures still running are all that is held back.
-  assert.equal(pipelineWorkers(b, 7, 0), 3);
+  assert.equal(pipelineWorkers(b, 7, 0), 7);
   for (let busy = 0; busy <= measureWorkers(b); busy += 1) {
     for (const queued of [0, 1, 3, 200]) {
       const measuring = Math.max(busy, queued > 0 ? Math.min(measureWorkers(b), busy + queued) : 0);
@@ -182,10 +189,11 @@ test('tone helpers go to the lane that uses them: the foreground lane renders, t
   };
   const IMPORT_EDIT: CoreActivity = { importing: true, editing: true, exporting: false };
   // The owner's case: 4 foreground threads = the two edit lanes + 2 helpers, split while an export runs.
-  assert.deepEqual(helpers(16), [1, 1]);
-  assert.deepEqual(helpers(16, IMPORT_EDIT), [2, 0]);
-  assert.deepEqual(helpers(10), [1, 0]);
-  assert.deepEqual(helpers(8), [0, 0]);
+  // Beside the import the foreground now has 10 of 16 threads: the two lanes + 8 spare, at most 3 helpers a lane.
+  assert.deepEqual(helpers(16), [3, 3]);
+  assert.deepEqual(helpers(16, IMPORT_EDIT), [3, 0]);
+  assert.deepEqual(helpers(10), [2, 2]);
+  assert.deepEqual(helpers(8), [1, 1]);
   // Nothing importing: the borrowed cores, at most MAX_TONE_HELPERS each.
   assert.deepEqual(helpers(16, { importing: false, editing: true, exporting: false }), [3, 0]);
   assert.deepEqual(helpers(16, { importing: false, editing: true, exporting: true }), [3, 3]);
@@ -211,8 +219,8 @@ test('sameBudget compares the lanes', () => {
 
 test('an export with nothing on screen to render takes every tone helper; with a render beside it they are shared', () => {
   const b = coreBudget({ cores: 16, activity: { importing: true, editing: true, exporting: true } });
-  assert.deepEqual([toneHelpersFor(b, 'foreground', true), toneHelpersFor(b, 'background', true)], [1, 1]);
-  assert.deepEqual([toneHelpersFor(b, 'foreground', true, false), toneHelpersFor(b, 'background', true, false)], [0, 2]);
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true), toneHelpersFor(b, 'background', true)], [3, 3]);
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true, false), toneHelpersFor(b, 'background', true, false)], [0, 3]);
   const alone = coreBudget({ cores: 10, activity: { importing: false, editing: false, exporting: true } });
   assert.deepEqual([toneHelpersFor(alone, 'foreground', true, false), toneHelpersFor(alone, 'background', true, false)], [0, 3]);
   // Never more threads than the foreground share: the two lanes and their helpers.

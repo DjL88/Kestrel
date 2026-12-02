@@ -33,9 +33,21 @@ function JobsEdge({ view }: { view: JobsView }) {
 
 const statusWord = (job: ShellJob) => job.word ?? (job.state === 'waiting' ? T.jobWaiting : job.state === 'paused' ? T.jobPausedWord : say('jobPercent', { value: percentOf(job.done, job.total) }));
 
-/** One running job in the list: name, progress, %, where it is, and Pause / Stop when the engine runs it. */
+/**
+ * One running job in the list: name, progress, %, where it is, then its buttons (owner, 2 Dec: "can't pause or quit the
+ * job"): Pause or Resume, and Stop last, a little apart, which asks once in the row ("Stop this job? Photos already done
+ * stay done.") rather than in a dialog. Words on every button. On a computer they sit at the row's right; in the phone's
+ * sheet, on a line of their own under the name and progress, each at least 44 px tall.
+ */
 function RunningJob({ job, engine }: { job: ShellJob; engine: Pick<V3Engine, 'stopJob' | 'pauseJob'> }) {
   const value = percentOf(job.done, job.total);
+  const [asking, setAsking] = useState(false);
+  const engineControls = !!job.engineId && (job.canPause || job.canStop);
+  const canStop = !!job.onStop || (!!job.engineId && job.canStop);
+  const canPause = !!job.engineId && job.canPause;
+  const stop = () => { setAsking(false); if (job.onStop) job.onStop(); else engine.stopJob(job.engineId!); };
+  const stopWord = job.onStop ? job.stopLabel ?? T.tetherStop : T.jobStop;
+  const stopTip = job.onStop && !job.stopLabel ? T.tetherStopTip : T.jobTipStop;
   return (
     <li className="v3-job-item" data-testid="v3-running-job" data-state={job.state}>
       <p className="v3-job-item-line">
@@ -44,25 +56,28 @@ function RunningJob({ job, engine }: { job: ShellJob; engine: Pick<V3Engine, 'st
         <span className="v3-muted">{job.status}</span>
       </p>
       <progress max={100} value={value} aria-label={say('jobProgressLabel', { name: job.title, value })} />
-      {job.onStop && (
-        <span className="v3-row v3-job-actions">
-          <button type="button" className="v3-shell-button" title={job.stopLabel ? T.jobTipStop : T.tetherStopTip} onClick={job.onStop} data-testid="v3-job-stop">
-            <span>{job.stopLabel ?? T.tetherStop}</span>
-          </button>
-        </span>
-      )}
-      {(job.canPause || job.canStop) && job.engineId && (
-        <span className="v3-row v3-job-actions">
-          {job.canPause && (
-            <button type="button" className="v3-shell-button" title={job.state === 'paused' ? T.jobTipResume : T.jobTipPause}
-              onClick={() => engine.pauseJob(job.engineId!, job.state !== 'paused')} data-testid="v3-job-pause">
-              <span>{job.state === 'paused' ? T.jobResume : T.jobPause}</span>
-            </button>
-          )}
-          {job.canStop && (
-            <button type="button" className="v3-shell-button" title={T.jobTipStop} onClick={() => engine.stopJob(job.engineId!)} data-testid="v3-job-stop">
-              <span>{T.jobStop}</span>
-            </button>
+      {(engineControls || job.onStop) && (
+        <span className="v3-job-actions" role="group" aria-label={job.title}>
+          {asking ? (
+            <span className="v3-job-confirm" data-testid="v3-job-stop-ask">
+              <span>{T.jobStopAsk}</span>
+              <button type="button" className="v3-button v3-quiet" onClick={stop} data-testid="v3-job-stop-yes">{T.jobStopYes}</button>
+              <button type="button" className="v3-button v3-quiet" onClick={() => setAsking(false)} autoFocus data-testid="v3-job-stop-no">{T.jobKeepGoing}</button>
+            </span>
+          ) : (
+            <>
+              {canPause && (
+                <button type="button" className="v3-button v3-quiet v3-job-pause" title={job.state === 'paused' ? T.jobTipResume : T.jobTipPause}
+                  onClick={() => engine.pauseJob(job.engineId!, job.state !== 'paused')} data-testid="v3-job-pause">
+                  <span>{job.state === 'paused' ? T.jobResume : T.jobPause}</span>
+                </button>
+              )}
+              {canStop && (
+                <button type="button" className="v3-button v3-quiet v3-job-stop" title={stopTip} onClick={() => setAsking(true)} data-testid="v3-job-stop">
+                  <span>{stopWord}</span>
+                </button>
+              )}
+            </>
           )}
         </span>
       )}

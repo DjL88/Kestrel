@@ -171,9 +171,21 @@ function writeTile(f: Frame, j: TileJob, out: Float32Array): void {
 /** Pixels each way a tile looks beyond its edge: more with the local guard, whose 16 px blocks must be whole and exact. */
 const haloFor = (o: TileOptions) => o.localGuard ? TILE_HALO_LOCAL : TILE_HALO;
 
-/** Runs the engine over the whole picture, tile by tile, writing through the frame. */
-function runTiles(f: Frame, su: Setup, options: TileOptions): void {
-  for (const j of tileJobs(f, haloFor(options))) writeTile(f, j, denoiseLinear(readRegion(f, j.tx - j.hx0, j.ty - j.hy0, j.bw, j.bh), j.bw, j.bh, su.model, options, su.sigmas));
+/**
+ * Only part of the picture (the 100% view's region, regionDetail.ts): the noise model and the guard still read the whole
+ * frame, and every tile that touches `only` is run exactly as it would be for the whole picture, so those pixels are the
+ * whole denoise's value for value. Tiles that do not touch it are left as they were (not denoised).
+ */
+export interface AreaOption { only?: { x: number; y: number; width: number; height: number } }
+
+const touches = (j: TileJob, only: AreaOption['only']) => !only
+  || (j.tx < only.x + only.width && j.tx + j.w > only.x && j.ty < only.y + only.height && j.ty + j.h > only.y);
+
+/** Runs the engine over the whole picture (or the tiles touching `only`), tile by tile, writing through the frame. */
+function runTiles(f: Frame, su: Setup, options: TileOptions, only?: AreaOption['only']): void {
+  for (const j of tileJobs(f, haloFor(options))) {
+    if (touches(j, only)) writeTile(f, j, denoiseLinear(readRegion(f, j.tx - j.hx0, j.ty - j.hy0, j.bw, j.bh), j.bw, j.bh, su.model, options, su.sigmas));
+  }
 }
 
 /**
@@ -192,8 +204,8 @@ export function runTileTask(t: TileTask): Uint16Array {
 }
 
 /** Like `runTiles` for a 16-bit master, with at most `concurrency` tiles in flight on `runner` (a thread pool). Memory stays bounded by the tiles in flight. */
-async function runTilesParallel(image: Rgb16Image, out: Uint16Array, su: Setup, options: TileOptions, runner: TileRunner, concurrency: number): Promise<void> {
-  const f = { width: image.width, height: image.height }, jobs = tileJobs(f as Frame, haloFor(options));
+async function runTilesParallel(image: Rgb16Image, out: Uint16Array, su: Setup, options: TileOptions, runner: TileRunner, concurrency: number, only?: AreaOption['only']): Promise<void> {
+  const f = { width: image.width, height: image.height }, jobs = tileJobs(f as Frame, haloFor(options)).filter((j) => touches(j, only));
   let next = 0;
   const lane = async () => {
     for (let k = next++; k < jobs.length; k = next++) {
@@ -255,7 +267,7 @@ export function ownDenoise(rgba: Uint8ClampedArray, width: number, height: numbe
 export const guardedOwnDenoise = (rgba: Uint8ClampedArray, width: number, height: number, options: OwnDenoiseOptions) => ownDenoise(rgba, width, height, { ...options, guard: true });
 
 /** RGB16 master in, new RGB16 data out (the input is never modified): the same engine and maths as the 8-bit preview. */
-export function ownDenoiseRgb16(image: Rgb16Image, options: OwnDenoiseOptions & GuardOption): { data: Uint16Array; model: NoiseModel | null; strength: number; note: string | null; guarded: boolean } {
+export function ownDenoiseRgb16(image: Rgb16Image, options: OwnDenoiseOptions & GuardOption & AreaOption): { data: Uint16Array; model: NoiseModel | null; strength: number; note: string | null; guarded: boolean } {
   validate(image.width, image.height, image.data.length, 3, options.strength);
   const out = new Uint16Array(image.data);
   if (!options.strength && !options.zones) return { data: out, model: null, strength: 0, note: null, guarded: false };
@@ -263,14 +275,14 @@ export function ownDenoiseRgb16(image: Rgb16Image, options: OwnDenoiseOptions & 
   if (!su) return { data: out, model: null, strength: 0, note: UNREADABLE, guarded: false };
   const factor = options.guard ? guardFactor(f, su, options) : 1;
   if (!factor) return { data: out, model: su.model, strength: 0, note: REFUSED, guarded: true };
-  runTiles(f, su, tileOptionsFor(options, factor));
+  runTiles(f, su, tileOptionsFor(options, factor), options.only);
   return { data: out, model: su.model, strength: options.strength * factor, note: factor < 1 ? REDUCED : null, guarded: factor < 1 };
 }
 
 export interface ParallelOption { runner: TileRunner; /** Tiles in flight at once (default 4). */ concurrency?: number }
 
 /** `ownDenoiseRgb16` with the tiles spread over a thread pool. The result is the same as the in-line one, value for value. */
-export async function ownDenoiseRgb16Parallel(image: Rgb16Image, options: OwnDenoiseOptions & GuardOption & ParallelOption): Promise<{ data: Uint16Array; model: NoiseModel | null; strength: number; note: string | null; guarded: boolean }> {
+export async function ownDenoiseRgb16Parallel(image: Rgb16Image, options: OwnDenoiseOptions & GuardOption & ParallelOption & AreaOption): Promise<{ data: Uint16Array; model: NoiseModel | null; strength: number; note: string | null; guarded: boolean }> {
   validate(image.width, image.height, image.data.length, 3, options.strength);
   const out = new Uint16Array(image.data);
   if (!options.strength && !options.zones) return { data: out, model: null, strength: 0, note: null, guarded: false };
@@ -278,6 +290,6 @@ export async function ownDenoiseRgb16Parallel(image: Rgb16Image, options: OwnDen
   if (!su) return { data: out, model: null, strength: 0, note: UNREADABLE, guarded: false };
   const factor = options.guard ? guardFactor(f, su, options) : 1;
   if (!factor) return { data: out, model: su.model, strength: 0, note: REFUSED, guarded: true };
-  await runTilesParallel(image, out, su, tileOptionsFor(options, factor), options.runner, options.concurrency ?? 4);
+  await runTilesParallel(image, out, su, tileOptionsFor(options, factor), options.runner, options.concurrency ?? 4, options.only);
   return { data: out, model: su.model, strength: options.strength * factor, note: factor < 1 ? REDUCED : null, guarded: factor < 1 };
 }

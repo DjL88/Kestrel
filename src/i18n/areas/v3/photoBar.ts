@@ -12,4 +12,6 @@ export const photoBar = {
   ctxZoom100: "Zoom to 100%",
   ctxCopyEdit: "Copy edit",
   ctxPasteEdit: "Paste edit",
+  // View › This photo: where the picture comes from, its size, full detail (owner, 2 Dec: out of the bar).
+  viewAbout: "This photo",
 };

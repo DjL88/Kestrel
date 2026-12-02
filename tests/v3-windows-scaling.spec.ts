@@ -82,12 +82,13 @@ for (const size of SIZES) {
       await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
       const source = page.getByTestId('v3-source');
       await expect(source).toContainText('1,200');
-      // The source words show in full: not cut by the row's other column.
-      expect(await page.evaluate(() => {
-        const words = document.querySelector('[data-testid="v3-source"]')!.getBoundingClientRect();
-        const status = document.querySelector('.v3-picture-status')!.getBoundingClientRect();
-        return words.right <= status.right + 0.5;
-      }), 'the source words are not cut').toBe(true);
+      // The source words show in full in View › This photo (owner, 2 Dec: out of the bar under the photo).
+      await page.getByTestId('v3-view-menu').click();
+      await expect(source).toBeVisible();
+      expect(await source.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= window.innerWidth + 0.5),
+        'the source words are not cut').toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('v3-view-panel')).toBeHidden();
       const share = await page.evaluate(() => {
         const r = document.querySelector('[data-testid="v3-edit-picture"], .v3-edit-canvas')!.getBoundingClientRect();
         return (r.width * r.height) / (innerWidth * innerHeight);
