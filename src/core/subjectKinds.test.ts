@@ -83,3 +83,23 @@ test('a whole-frame label the subject finder contradicts becomes unknown; an air
   assert.deepEqual(labelsTheSubjectAllows([], bird, true), []);
   assert.equal(labelsTheSubjectAllows(null, bird, true), null);
 });
+
+test('owner, 3 Dec 2026: a boxed bird is not a boat, and is a bird when the labels nearly agree', async () => {
+  const { labelsTheSubjectAllows, kindOfLabels } = await import('./subjectKinds');
+  const bird = { label: 'bird', source: 'detector' as const };
+  const none = { label: null, source: 'focus-point' as const };
+  // The finder sees boats well: a bird it boxed on the water is not a boat.
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'boat', score: 0.09 }, { label: 'waterbird', score: 0.088 }], bird, true), []);
+  // A boat nobody boxed as a bird stays a boat.
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'boat', score: 0.09 }], none, true), [{ label: 'boat', score: 0.09 }]);
+  // Aircraft first, a bird label near-tied, the finder boxed a bird: the bird leads (and so the species can run).
+  const tied = labelsTheSubjectAllows([{ label: 'aircraft', score: 0.081 }, { label: 'sky', score: 0.08 }, { label: 'raptor', score: 0.079 }], bird, true);
+  assert.deepEqual(tied?.map((l) => l.label), ['raptor', 'aircraft', 'sky']);
+  assert.equal(kindOfLabels(tied), 'bird');
+  // A plant near-tied is the setting, not the subject: it never leads.
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'aircraft', score: 0.09 }, { label: 'plant', score: 0.089 }], bird, true)?.map((l) => l.label), ['aircraft', 'plant']);
+  // A distant aircraft boxed as a bird, with no living label: still an aircraft.
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'aircraft', score: 0.09 }, { label: 'sky', score: 0.088 }], bird, true)?.map((l) => l.label), ['aircraft', 'sky']);
+  // No bird box: an aircraft label stands, even with a bird label behind it.
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'aircraft', score: 0.09 }, { label: 'bird', score: 0.089 }], none, true)?.map((l) => l.label), ['aircraft', 'bird']);
+});
