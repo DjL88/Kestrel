@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_EDIT } from '../../core/photoEdits';
 import { applyMasks, fullContext } from '../../core/masks';
 import { editRgb16, master16Blocker } from '../../core/master16';
+import { withGradientFields } from '../../core/v3Masks';
 import { maskIsActive, validMasks, type Mask } from '../../core/maskTypes';
 import { atmosphereAmount, atmosphereKind, atmosphereLayer, withAtmosphereAmount, type AtmosphereKind } from './maskAtmosphere';
 
@@ -43,8 +44,20 @@ test('Haze lifts shadows and softens bright tones only on the covered side of th
   assert.equal(out(22, 24), 225);
 });
 
+test('Side light puts a neutral midtone lift on the chosen side with an unchanged far side', () => {
+  const mask = withAtmosphereAmount(layer('side'), 'side', 100);
+  const left = render(mask);
+  assert.ok(left(2, 12) > left(8, 12), 'lift tails off away from the source');
+  assert.ok(left(8, 12) > 35);
+  assert.equal(left(16, 12), 35);
+  assert.equal(left(24, 12), 225);
+  const right = render(withGradientFields(mask, { startX: 90, startY: 50, endX: 35, endY: 50 }));
+  assert.equal(right(2, 12), 35);
+  assert.ok(right(24, 12) > 225);
+});
+
 test('the templates are ordinary persistent masks, with independent tint and reversible strength', () => {
-  for (const kind of ['light', 'haze'] as const) {
+  for (const kind of ['light', 'side', 'haze'] as const) {
     const mask = JSON.parse(JSON.stringify(layer(kind))) as Mask;
     assert.ok(validMasks([mask]));
     assert.equal(atmosphereKind(mask), kind);
