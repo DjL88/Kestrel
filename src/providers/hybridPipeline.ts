@@ -88,10 +88,17 @@ function eitherSignal(a: AbortSignal, b: AbortSignal): AbortSignal {
 const isAbort = (error: unknown) => (error as { name?: string } | null)?.name === 'AbortError';
 
 export async function runHybrid<T>(task: HybridTask<T>): Promise<HybridOutcome<T>> {
+  // A queued item can already have been stopped, and a native worker can reply after Stop.
+  task.signal?.throwIfAborted();
+  const runHere = () => {
+    task.signal?.throwIfAborted();
+    return task.device();
+  };
   const ledger = task.ledger ?? hybridLedger;
   const route = routeStage(task.stage, task.item, task.context());
   if (route.place === 'device') {
-    const value = await task.device();
+    const value = await runHere();
+    task.signal?.throwIfAborted();
     // A route that stayed here only because the connection is known lost reads as a fallback in the receipt.
     const lost: FallbackReason | null = route.reason === 'offline' ? 'offline' : route.reason === 'unreachable' ? (task.connectivity.snapshot().reason ?? 'offline') : null;
     ledger.record(task.stage, 'device', lost);
@@ -102,17 +109,20 @@ export async function runHybrid<T>(task: HybridTask<T>): Promise<HybridOutcome<T
   const limit = limiter.signal;
   const signal = task.signal ? eitherSignal(task.signal, limit) : limit;
   try {
+    signal.throwIfAborted();
     const value = await task.cloud(signal);
+    signal.throwIfAborted();
     clearTimeout(timer);
     task.connectivity.reportSuccess();
     ledger.record(task.stage, 'cloud');
     return { value, place: 'cloud', reason: route.reason, fellBack: null };
   } catch (error) {
     clearTimeout(timer);
-    if (task.signal?.aborted) throw error;
+    task.signal?.throwIfAborted();
     const why: FallbackReason = limit.aborted ? 'timeout' : isAbort(error) ? 'timeout' : failureReason(error, task.connectivity.snapshot().online);
     task.connectivity.reportFailure(why);
-    const value = await task.device();
+    const value = await runHere();
+    task.signal?.throwIfAborted();
     ledger.record(task.stage, 'device', why);
     return { value, place: 'device', reason: route.reason, fellBack: why };
   }
@@ -257,9 +267,11 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
   const connectivityOf = deps.connectivity ?? (() => sharedConnectivity(() => settingsOf().endpoint));
   const consents = deps.consents ?? stageConsents;
   return async (id, signal) => {
+    signal.throwIfAborted();
     const settings = settingsOf();
     if (!settings.cloudEnabled || !settings.endpoint) return device(id, signal);
     const file = await host.fileOf(id);
+    signal.throwIfAborted();
     if (!file) return device(id, signal);
     const endpoint = settings.endpoint;
     const connectivity = connectivityOf();
@@ -271,6 +283,7 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
       // The photo on screen never waits on the network.
       if (about.get() || host.onScreen(id)) about.refresh(); else await about.ready(ABOUT_WAIT_MS);
     }
+    signal.throwIfAborted();
     const item = { id, bytes: file.size, megapixels: host.megapixelsOf(id), isRaw: true, onScreen: host.onScreen(id) };
     const context = (consent: boolean): RouteContext => {
       const switches = cloudStageSwitches(settingsOf());
@@ -291,6 +304,7 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
         const tickets = service.tickets ? (deps.tickets ?? runTicketSource)() : null;
         if (!tickets) return developHalfOnService(endpoint, service, file, { token: (deps.token ?? readProcessingToken)(), signal: s, fetch: deps.fetch });
         const ticket = await tickets.ticketFor('preview', id, Math.max(1, host.batch().length), host.megapixelsOf(id) ?? undefined);
+        s.throwIfAborted();
         if (!ticket) throw new StageError('No cloud runs left.', 402, false);
         try {
           return await developHalfOnService(endpoint, service, file, { ticket, signal: s, fetch: deps.fetch });
