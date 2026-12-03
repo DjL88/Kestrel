@@ -10,7 +10,7 @@ test('Masks returns the canvas to the selected tool when Tap an area ends', asyn
   const layers = page.getByTestId('v3-mask-row');
   await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
-  await expect(hint).toContainText('Drag on the photo from the centre out.');
+  await expect(hint).toContainText('Drag across the photo to draw an oval.');
 
   await openMaskAdd(page);
   await tap.click();
@@ -18,7 +18,7 @@ test('Masks returns the canvas to the selected tool when Tap an area ends', asyn
   await layers.first().click();
   await expect(tap).toHaveAttribute('aria-pressed', 'false');
   await expect(layers.first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(hint).toContainText('Drag on the photo from the centre out.');
+  await expect(hint).toContainText('Drag across the photo to draw an oval.');
 
   if (info.project.name === 'desktop') {
     const centre = page.getByTestId('v3-oval-centreX');

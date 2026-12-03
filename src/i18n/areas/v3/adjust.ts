@@ -133,7 +133,7 @@ export const adjust = {
   maskEndX: "End across %",
   maskEndY: "End down %",
   maskDragGradient: "Drag on the photo: full strength to none.",
-  maskDragOval: "Drag on the photo from the centre out.",
+  maskDragOval: "Drag across the photo to draw an oval.",
   maskTapHint: "Tap the photo on the area you want.",
   maskBrushHint: "Paint on the photo. A finger still moves it.",
   maskBrushSize: "Brush size",
