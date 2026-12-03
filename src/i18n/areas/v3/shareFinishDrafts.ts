@@ -89,6 +89,12 @@ Glissez la bande pour la faire défiler
 Texte des panneaux
 Enregistrement de {count} fichiers dans Tâches, avant les retouches.
 Les photos pas encore retouchées le sont d'abord.
+Imprimer
+Papier
+Préparation de l’image à imprimer, comme pour l’export.
+L’image à imprimer n’a pas pu être préparée
+Imprimé en {width} × {height} cm, {ppi} ppp
+Sous 200 ppp, les fins détails peuvent paraître flous de près.
 `,
   de: `
 Text auf dem Foto
@@ -156,6 +162,12 @@ Streifen ziehen, um ihn zu verschieben
 Text der Felder
 {count} Dateien werden in Aufgaben gespeichert, vor dem Bearbeiten.
 Noch nicht bearbeitete Fotos werden zuerst bearbeitet.
+Drucken
+Papier
+Das Druckbild wird wie beim Export erstellt.
+Das Druckbild konnte nicht erstellt werden
+Druck in {width} × {height} cm, {ppi} ppi
+Unter 200 ppi können feine Details aus der Nähe weich wirken.
 `,
   es: `
 Texto en la foto
@@ -223,6 +235,12 @@ Arrastra la tira para deslizarla
 Texto de los paneles
 Guardando {count} archivos en Tareas, antes de editar.
 Las fotos aún sin editar se editan primero.
+Imprimir
+Papel
+Preparando la imagen de impresión igual que en la exportación.
+No se pudo preparar la imagen de impresión
+Se imprime a {width} × {height} cm, {ppi} ppp
+Por debajo de 200 ppp, los detalles finos pueden verse suaves de cerca.
 `,
   nl: `
 Tekst op foto
@@ -290,6 +308,12 @@ Sleep de strook om te schuiven
 Tekst op panelen
 {count} bestanden worden opgeslagen in Taken, vóór het bewerken.
 Foto's die nog niet bewerkt zijn, worden eerst bewerkt.
+Afdrukken
+Papier
+De afdrukafbeelding wordt gemaakt zoals bij exporteren.
+De afdrukafbeelding kon niet worden gemaakt
+Afdruk op {width} × {height} cm, {ppi} ppi
+Onder 200 ppi kunnen fijne details van dichtbij zacht ogen.
 `,
   it: `
 Testo sulla foto
@@ -357,6 +381,12 @@ Trascina la striscia per farla scorrere
 Testo dei pannelli
 Salvataggio di {count} file in Attività, prima delle modifiche.
 Le foto non ancora modificate vengono modificate prima.
+Stampa
+Carta
+Preparazione dell’immagine di stampa come per l’esportazione.
+Impossibile preparare l’immagine di stampa
+Stampa a {width} × {height} cm, {ppi} ppi
+Sotto i 200 ppi i dettagli fini possono sembrare morbidi da vicino.
 `,
   pt: `
 Texto na foto
@@ -424,6 +454,12 @@ Arraste a faixa para a deslizar
 Texto dos painéis
 A guardar {count} ficheiros em Tarefas, antes da edição.
 As fotos ainda não editadas são editadas primeiro.
+Imprimir
+Papel
+A preparar a imagem de impressão como na exportação.
+Não foi possível preparar a imagem de impressão
+Imprime a {width} × {height} cm, {ppi} ppp
+Abaixo de 200 ppp, os detalhes finos podem parecer suaves de perto.
 `,
   da: `
 Tekst på foto
@@ -491,6 +527,12 @@ Træk strimlen for at skubbe den
 Tekst på panelerne
 Gemmer {count} filer i Opgaver, før redigering.
 Fotos, der ikke er redigeret endnu, redigeres først.
+Udskriv
+Papir
+Udskriftsbilledet laves på samme måde som ved eksport.
+Udskriftsbilledet kunne ikke laves
+Udskrives i {width} × {height} cm, {ppi} ppi
+Under 200 ppi kan fine detaljer se bløde ud tæt på.
 `,
   sv: `
 Text på fotot
@@ -558,6 +600,12 @@ Dra remsan för att skjuta den
 Text på panelerna
 Sparar {count} filer i Jobb, före redigering.
 Foton som inte redigerats än redigeras först.
+Skriv ut
+Papper
+Utskriftsbilden görs på samma sätt som vid export.
+Utskriftsbilden kunde inte göras
+Skrivs ut i {width} × {height} cm, {ppi} ppi
+Under 200 ppi kan fina detaljer se mjuka ut på nära håll.
 `,
   nb: `
 Tekst på bildet
@@ -625,6 +673,12 @@ Dra stripen for å skyve den
 Tekst på panelene
 Lagrer {count} filer i Jobber, før redigering.
 Bilder som ikke er redigert ennå, redigeres først.
+Skriv ut
+Papir
+Utskriftsbildet lages på samme måte som ved eksport.
+Utskriftsbildet kunne ikke lages
+Skrives ut i {width} × {height} cm, {ppi} ppi
+Under 200 ppi kan fine detaljer se myke ut på nært hold.
 `,
   fi: `
 Teksti kuvassa
@@ -692,6 +746,12 @@ Vedä nauhaa siirtääksesi sitä
 Paneelien teksti
 Tallennetaan {count} tiedostoa Töihin, ennen muokkausta.
 Vielä muokkaamattomat kuvat muokataan ensin.
+Tulosta
+Paperi
+Tulostettava kuva tehdään samalla tavalla kuin viennissä.
+Tulostettavaa kuvaa ei voitu tehdä
+Tulostuu kokoon {width} × {height} cm, {ppi} ppi
+Alle 200 ppi:n tarkkuudella pienet yksityiskohdat voivat näyttää läheltä pehmeiltä.
 `,
   is: `
 Texti á mynd
@@ -759,6 +819,12 @@ Dragðu ræmuna til að færa hana
 Texti á spjöldum
 Vista {count} skrár í Verkum, á undan vinnslu.
 Myndir sem eru ekki unnar enn eru unnar fyrst.
+Prenta
+Pappír
+Prentmyndin er gerð á sama hátt og við útflutning.
+Ekki tókst að gera prentmyndina
+Prentast í {width} × {height} cm, {ppi} ppi
+Undir 200 ppi geta fín smáatriði virst mjúk í návígi.
 `,
   cy: `
 Testun ar y llun
@@ -826,6 +892,12 @@ Llusgwch y stribed i'w lithro
 Testun y paneli
 Yn cadw {count} ffeil yn Tasgau, o flaen golygu.
 Mae lluniau heb eu golygu eto'n cael eu golygu'n gyntaf.
+Argraffu
+Papur
+Yn gwneud y llun i’w argraffu yn yr un ffordd ag allforio.
+Doedd dim modd gwneud y llun i’w argraffu
+Yn argraffu ar {width} × {height} cm, {ppi} ppi
+O dan 200 ppi, gall manylion mân edrych yn feddal yn agos.
 `,
   gd: `
 Teacsa air an dealbh
@@ -893,6 +965,12 @@ Slaod an stiall airson a sleamhnachadh
 Teacsa nam panailean
 A' sàbhaladh {count} faidhlichean ann an Obraichean, ro dheasachadh.
 Thèid dealbhan nach deach a dheasachadh fhathast a dheasachadh an toiseach.
+Clò-bhuail
+Pàipear
+A’ dèanamh an deilbh airson clò-bhualadh mar a nithear le às-phortadh.
+Cha b’ urrainn an dealbh clò-bhualaidh a dhèanamh
+Clò-bhuailidh e aig {width} × {height} cm, {ppi} ppi
+Fo 200 ppi, faodaidh mion-fhiosrachadh a bhith bog faisg air làimh.
 `,
   ga: `
 Téacs ar an ngrianghraf
@@ -960,6 +1038,12 @@ Tarraing an stiall chun í a shleamhnú
 Téacs na bpainéal
 Ag sábháil {count} comhad i bPostanna, roimh eagarthóireacht.
 Déantar eagarthóireacht ar ghrianghraif nach bhfuil curtha in eagar fós ar dtús.
+Priontáil
+Páipéar
+Ag déanamh an phictiúir le priontáil ar an mbealach céanna le heaspórtáil.
+Níorbh fhéidir an pictiúr le priontáil a dhéanamh
+Priontálfar ag {width} × {height} cm, {ppi} ppi
+Faoi 200 ppi, d’fhéadfadh mionsonraí a bheith bog nuair a fhéachtar go dlúth orthu.
 `,
 };
 
