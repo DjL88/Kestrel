@@ -172,17 +172,34 @@ test('focus check at 100%: the camera preview inside a RAW, labelled, in 300 ms 
   await expect(label).toContainText('The file at 100%, before editing');
 });
 
-test('Group by: parts of the day, renamed, split and merged; None shows one list', async ({ page }) => {
+test('Group by: parts of the day, renamed, split and merged; None shows one list', async ({ page }, info) => {
   await open(page);
   await addPhotos(page, 4);
   await expect(page.locator('[data-group-by="parts"]')).toHaveAttribute('aria-pressed', 'true');
   const groups = page.getByTestId('v3-grid-group');
   const before = await groups.count();
   expect(before).toBeGreaterThanOrEqual(1);
-  // Rename the group in view.
-  await page.getByTestId('v3-group-actions').getByRole('button', { name: 'Rename' }).click();
-  await page.getByLabel('Name for this group').fill('Ceremony');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const grid = page.getByTestId('v3-grid');
+  const headers = page.getByTestId('v3-grid-group-header');
+  await expect(grid.getByRole('button', { name: 'Rename' })).toHaveCount(0); // not an interactive child of the listbox
+  await expect(page.getByTestId('v3-group-actions').getByRole('button', { name: /Rename|Split here/ })).toHaveCount(0);
+  // The first header aligns with its virtual group; keyboard Rename has its own dialog and focus return.
+  const firstRename = headers.first().getByRole('button', { name: 'Rename' });
+  const firstHeaderBox = (await headers.first().boundingBox())!;
+  expect(Math.abs(firstHeaderBox.y - (await groups.first().boundingBox())!.y)).toBeLessThan(2);
+  if (info.project.name === 'phone') expect((await firstRename.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await firstRename.press('Enter');
+  const dialog = page.getByTestId('v3-rename-group');
+  const name = dialog.getByLabel('Name for this group');
+  await expect(name).toBeFocused();
+  await name.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(firstRename).toBeFocused();
+  await firstRename.press('Enter');
+  await name.fill('Ceremony');
+  await name.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(firstRename).toBeFocused();
   await expect(page.getByTestId('v3-group-current')).toHaveText('Ceremony');
   await expect(groups.first()).toHaveAttribute('aria-label', /^Ceremony,/);
   // Split at the last photo of the first group, then merge back.
@@ -191,12 +208,29 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   if (await page.getByTestId('v3-large').isVisible()) await page.keyboard.press('Escape');
   const firstCount = await groups.first().getByTestId('v3-tile').count();
   test.skip(firstCount < 2, 'the drawn pictures fell into one-photo parts; split needs two');
-  await page.getByTestId('v3-group-actions').getByRole('button', { name: 'Split here' }).click();
+  await grid.evaluate(element => { element.scrollTop = 0; });
+  const ceremony = headers.filter({ hasText: 'Ceremony' });
+  const localSplit = ceremony.getByRole('button', { name: 'Split here' });
+  await expect(localSplit).toBeEnabled();
+  if (info.project.name === 'phone') await localSplit.tap(); else await localSplit.click();
   await expect(groups).toHaveCount(before + 1);
+
+  // Rename the other group without changing the current photo or accidentally splitting that group.
+  await grid.evaluate(element => { element.scrollTop = 0; });
+  await expect(ceremony.getByRole('button', { name: 'Split here' })).toBeDisabled();
+  const selected = grid.locator('[data-testid="v3-tile"][aria-selected="true"]');
+  const chosen = await selected.getAttribute('data-photo-id');
+  const renameOther = ceremony.getByRole('button', { name: 'Rename' });
+  if (info.project.name === 'phone') await renameOther.tap(); else await renameOther.click();
+  await name.fill('Before ceremony');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(groups.first()).toHaveAttribute('aria-label', /^Before ceremony,/);
+  await expect(selected).toHaveAttribute('data-photo-id', chosen!);
   await page.getByTestId('v3-group-actions').getByRole('button', { name: 'Merge with previous' }).click();
   await expect(groups).toHaveCount(before);
   await page.locator('[data-group-by="none"]').click();
   await expect(page.getByTestId('v3-group-actions')).toHaveCount(0);
+  await expect(headers).toHaveCount(0);
   await expect(page.getByTestId('v3-tile')).toHaveCount(4);
   await page.locator('[data-group-by="parts"]').click();
 });

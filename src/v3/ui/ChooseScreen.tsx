@@ -37,6 +37,7 @@ import { useV3Settings } from './settings';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
+import { Sheet } from './Sheet';
 import { ChooseMenu, commonValue, offersEditNext, type ChooseMenuAction, type ChooseMenuSeveral } from './ChooseMenu';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
@@ -176,6 +177,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const [moreOpen, setMoreOpen] = useState(false);
   const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!renaming) return;
+    const frame = requestAnimationFrame(() => renameInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [renaming]);
   const [topIndex, setTopIndex] = useState(0);
   const gridRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -508,9 +515,14 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   };
 
   // ---------------------------------------------------------------- group bar actions
-  const splitHere = () => {
-    if (!currentGroup || !selected) { tell('info', T.chMsgCannotSplit); return; }
-    if (!addEdit(splitAtEdit(grouping, currentGroup.id, selected.id), T.chMsgSplit)) tell('info', T.chMsgCannotSplit);
+  const splitIn = checked.size === 0 && selectedIndex >= 0 && selected && currentGroup && currentGroup.photoIds.indexOf(selected.id) > 0
+    ? currentGroup.id : null;
+  const splitHere = (groupId: string) => {
+    if (groupId !== splitIn || !selected || !addEdit(splitAtEdit(grouping, groupId, selected.id), T.chMsgSplit)) {
+      tell('info', T.chMsgCannotSplit);
+      return;
+    }
+    focusGrid();
   };
   const splitOff = () => {
     if (!currentGroup) return;
@@ -526,13 +538,34 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   // The burst the bar above the grid is about: the one opened in place, else the selected photo's folded burst.
   const burstGroup = !stackBursts ? null : openBurst ?? (selected && selected.groupSize > 1 ? selected.groupId : null);
   const groupLabel = currentGroup ? groupName(currentGroup, words, pluralSpecies) : '';
+  const renameGroup = renaming ? grouping.groups.find((group) => group.id === renaming) : undefined;
+  const renameLabel = renameGroup ? groupName(renameGroup, words, pluralSpecies) : '';
+  // A background grouping refinement can retire the open name; never leave Choose shortcuts blocked.
+  useEffect(() => { if (renaming && !renameGroup) setRenaming(null); }, [renaming, renameGroup]);
 
   const grid = (
     <div className="v3-choose-grid">
       <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} reveal={reveal} checked={checked} selecting={selecting || checked.size > 0}
         compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu}
         openBurst={stackBursts ? openBurst : null} onExpand={stackBursts ? onExpand : undefined}
-        focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
+        focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex}
+        onRenameGroup={setRenaming} splitGroupId={splitIn} onSplitGroup={splitHere} />
+      <Sheet open={Boolean(renameGroup)} title={`${T.chRename} · ${renameLabel}`} onClose={() => setRenaming(null)} testId="v3-rename-group">
+        {renameGroup && (
+          <form key={renameGroup.id} className="v3-rename" onSubmit={(event) => {
+            event.preventDefault();
+            const value = new FormData(event.currentTarget).get('name');
+            const name = typeof value === 'string' ? value.trim() : '';
+            if (name) addEdit(renameEdit(grouping, renameGroup.id, name), say('chMsgRenamed', { name }));
+            setRenaming(null);
+          }}>
+            <input ref={renameInput} name="name" className="v3-rename-input" defaultValue={renameGroup.name ?? ''} placeholder={renameLabel}
+              aria-label={T.chRenameLabel} maxLength={60} />
+            <button type="submit" className="v3-button">{T.chSave}</button>
+            <button type="button" className="v3-button v3-quiet" onClick={() => setRenaming(null)}>{T.chCancel}</button>
+          </form>
+        )}
+      </Sheet>
       {large && selected && (
         <LargeView engine={cull} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
           onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} onBurst={toggleBurst} onEdit={() => openInEdit(selected.id)} />
@@ -681,32 +714,10 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
         {groupBy === 'subjects' && <PackConsentLine role="subjectLabels" />}
         {groupBy !== 'none' && currentGroup && (
           <div className="v3-group-actions" role="group" aria-label={groupLabel} data-testid="v3-group-actions">
-            {renaming === currentGroup.id ? (
-              <form className="v3-rename" onSubmit={(event) => {
-                event.preventDefault();
-                const value = new FormData(event.currentTarget).get('name');
-                const name = typeof value === 'string' ? value.trim() : '';
-                if (name) addEdit(renameEdit(grouping, currentGroup.id, name), say('chMsgRenamed', { name }));
-                setRenaming(null);
-                focusGrid();
-              }}>
-                <input name="name" className="v3-rename-input" defaultValue={currentGroup.name ?? ''} placeholder={groupLabel}
-                  aria-label={T.chRenameLabel} maxLength={60} autoFocus
-                  onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setRenaming(null); focusGrid(); } }} />
-                <button type="submit" className="v3-button">{T.chSave}</button>
-                <button type="button" className="v3-button v3-quiet" onClick={() => { setRenaming(null); focusGrid(); }}>{T.chCancel}</button>
-              </form>
-            ) : (
-              <>
-                <strong className="v3-group-current" data-testid="v3-group-current">{groupLabel}</strong>
-                <button type="button" className="v3-button v3-small" title={T.chTipRename} onClick={() => setRenaming(currentGroup.id)}>{T.chRename}</button>
-                {checked.size > 0
-                  ? <button type="button" className="v3-button v3-small" title={T.chTipSplitOff} onClick={splitOff}>{T.chSplitOff}</button>
-                  : <button type="button" className="v3-button v3-small" title={T.chTipSplit} onClick={splitHere}>{T.chSplitHere}</button>}
-                {previousGroup && <button type="button" className="v3-button v3-small" title={T.chTipMerge} onClick={() => merge(previousGroup)}>{T.chMergePrevious}</button>}
-                {nextGroup && <button type="button" className="v3-button v3-small" title={T.chTipMerge} onClick={() => merge(nextGroup)}>{T.chMergeNext}</button>}
-              </>
-            )}
+            <strong className="v3-group-current" data-testid="v3-group-current">{groupLabel}</strong>
+            {checked.size > 0 && <button type="button" className="v3-button v3-small" title={T.chTipSplitOff} onClick={splitOff}>{T.chSplitOff}</button>}
+            {previousGroup && <button type="button" className="v3-button v3-small" title={T.chTipMerge} onClick={() => merge(previousGroup)}>{T.chMergePrevious}</button>}
+            {nextGroup && <button type="button" className="v3-button v3-small" title={T.chTipMerge} onClick={() => merge(nextGroup)}>{T.chMergeNext}</button>}
           </div>
         )}
       </div>
