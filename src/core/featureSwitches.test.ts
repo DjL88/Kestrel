@@ -24,7 +24,11 @@ test('the registry has stable unique ids, two scopes at most, and every part is 
   }
   // Every optional model pack a build can download is covered by a switch.
   for (const pack of OPTIONAL_MODELS) assert.ok(SWITCHABLE_FEATURES.some((f) => f.modelIds?.includes(pack.id)), `${pack.id} has no switch`);
-  assert.ok(ids.includes('cloud-processing') && ids.includes('own-ai-second-opinion') && ids.includes('enhance-loop'));
+  assert.ok(ids.includes('cloud-processing') && ids.includes('own-ai-second-opinion') && ids.includes('linked-photos'));
+  // Switches for V2-only features were removed with V2 (wiring audit, 3 Dec): they switched nothing in V3.
+  for (const gone of ['enhance-loop', 'finish-best', 'flight-batch', 'on-image-advice', 'verification-chain']) assert.ok(!ids.includes(gone), gone);
+  // Server-only switches have no device side to show the owner.
+  for (const id of ['cloud-recipe', 'cloud-storage']) assert.deepEqual(switchableFeature(id)?.scopes, ['cloud'], id);
 });
 
 test('with no list at all (offline, first run) amber and green features are as shipped, and licence-red models are OFF', () => {
@@ -69,8 +73,8 @@ test('the default is current behaviour for the rest, and a missing list is harml
 });
 
 test('a damaged or newer list never breaks an older app: unknown ids, scopes and values are dropped', () => {
-  assert.deepEqual(parseSwitchDoc({ 'species-id': { device: false, cloud: false, extra: false }, 'future-thing': { device: false }, 'enhance-loop': { device: true }, 'fine-edge-mask': 'off' }),
-    { 'species-id': { device: false }, 'enhance-loop': { device: true } }, 'cloud is not a scope of species-id, and unknown ids and non-booleans are ignored');
+  assert.deepEqual(parseSwitchDoc({ 'species-id': { device: false, cloud: false, extra: false }, 'future-thing': { device: false }, 'enhance-loop': { device: true }, 'linked-photos': { device: true }, 'fine-edge-mask': 'off' }),
+    { 'species-id': { device: false }, 'linked-photos': { device: true } }, 'cloud is not a scope of species-id, and unknown ids and non-booleans are ignored');
 });
 
 test('an off switch stops a model by its catalogue or session id, and only that model', () => {
@@ -84,20 +88,19 @@ test('an off switch stops a model by its catalogue or session id, and only that 
 });
 
 test('an off switch hides a preview even when this device turned it on, and never turns one on', () => {
-  const storage = { getItem: (k: string) => (k === 'kestrel.preview.enhance-loop.v1' ? '1' : null) };
-  assert.equal(previewOn('enhanceLoop', storage), true);
-  setOwnerSwitches(parseSwitchDoc({ 'enhance-loop': { device: false } }));
-  assert.equal(previewOn('enhanceLoop', storage), false);
-  setOwnerSwitches(parseSwitchDoc({ 'enhance-loop': { device: true } }));
-  assert.equal(previewOn('finishBest', { getItem: () => null }), false, 'on-switch alone enables nothing');
-  assert.equal(previewOn('enhanceLoop', { getItem: () => null }), false);
+  const storage = { getItem: (k: string) => (k === 'kestrel.preview.subject-box-zoom.v1' ? '1' : null) };
+  assert.equal(previewOn('subjectBoxZoom', storage), true);
+  setOwnerSwitches(parseSwitchDoc({ 'subject-detector': { device: false } }));
+  assert.equal(previewOn('subjectBoxZoom', storage), false);
+  setOwnerSwitches(parseSwitchDoc({ 'subject-detector': { device: true } }));
+  assert.equal(previewOn('subjectBoxZoom', { getItem: () => null }), false, 'on-switch alone enables nothing');
 });
 
 test('an off switch closes a flagged feature, but never an essential one', () => {
-  setOwnerSwitches(parseSwitchDoc({ 'species-id': { device: true }, 'finish-best': { device: false }, 'cloud-processing': { device: false } }));
-  assert.equal(featureAvailable('finishBest', full), false);
+  setOwnerSwitches(parseSwitchDoc({ 'species-id': { device: true }, 'own-ai-second-opinion': { device: false }, 'cloud-processing': { device: false } }));
+  assert.equal(featureAvailable('onlineAi', full), false);
   assert.equal(evaluateFeature('speciesId', full).on, true);
-  assert.equal(evaluateFeature('finishBest', full).reason, 'kill-switch');
+  assert.equal(evaluateFeature('onlineAi', full).reason, 'kill-switch');
   assert.equal(ownerSwitchOffForFeature('cloudAssist'), true);
   for (const essential of ['import', 'basicEditing', 'export', 'localBackup'] as const) assert.equal(featureAvailable(essential, full), true);
   assert.equal(switchableFeature('species-id')?.features?.includes('import' as never), false);
