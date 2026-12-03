@@ -29,6 +29,8 @@ import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
 import { LivePreview } from './live/LivePreview';
+import { ExactPreview } from './live/ExactPreview';
+import { editStageKey } from '../../core/master16';
 import type { OverlayId } from './overlays';
 import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { PictureFrame, type Zoom } from './PictureFrame';
@@ -100,7 +102,7 @@ export function EditPicture({
   const dpr = useDevicePixelRatio();
   // What each layer holds, for the pixel readout (data-source on the picture, PixelDebug with ?debug=pixels).
   const [loaded, setLoaded] = useState<PixelSize & { src: string } | null>(null);
-  const [exactDrawn, setExactDrawn] = useState<PixelSize & { id: string } | null>(null);
+  const [exactDrawn, setExactDrawn] = useState<PixelSize & { id: string; seq: number } | null>(null);
   const [proxySize, setProxySize] = useState<PixelSize | null>(null);
   const [tileCount, setTileCount] = useState(0);
 
@@ -180,7 +182,7 @@ export function EditPicture({
   const shownSrc = picture ? (before ? (beforeUrl ?? picture) : picture) : null;
   const source = editSource({
     picture: Boolean(picture), after: Boolean(after), before, screen: Boolean(photo.screenUrl),
-    exact: exactDrawn?.id === photo.id, draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
+    exact: exactDrawn?.id === photo.id && exactDrawn.seq === (edit.exactSeq ?? 0), draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
   });
   const sourceSize: PixelSize | null = source === 'exactBitmap' ? exactDrawn
     : source === 'draft' ? proxySize
@@ -245,9 +247,9 @@ export function EditPicture({
                   if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
-            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} onDrawn={setExactDrawn} />
+            <ExactPreview engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} onDrawn={setExactDrawn} />
             <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
-              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive}
+              stageKey={edit.recipe ? editStageKey(edit.recipe) : ''} onAvailable={setLive}
               onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
           </div>
         </PictureFrame>
@@ -381,13 +383,6 @@ function CompositionGrid({ mode, scale }: { mode: GridMode; scale: number }) {
   );
 }
 
-/** The recipe fields the proxy already holds; a change to them needs a new proxy. */
-function stageKeyOf(recipe: PhotoEdit | null): string {
-  if (!recipe) return '';
-  const r = recipe as unknown as Record<string, unknown>;
-  return JSON.stringify([r.denoise, r.denoiseLuminance, r.denoiseOwn, r.denoiseZones, r.heal]);
-}
-
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export function sourceWords(photo: V3Photo): string {
@@ -410,31 +405,6 @@ function overlayLegend(overlay: OverlayId | null, checks: readonly PhotoCheck[])
   if (overlay === 'sky') return T.legendSky;
   const key = checks.find((check) => check.id === overlay)?.evidence?.legendKey;
   return key ? (T as unknown as Record<string, string>)[key] ?? null : null;
-}
-
-/**
- * The exact picture as the engine's bitmap, drawn the moment it lands (the JPEG for the img follows later at low
- * priority), so "Exact" in the status is always the exact picture on screen.
- */
-function ExactLayer({ engine, id, seq, hidden, onDrawn }: {
-  engine: V3Engine; id: string; seq: number; hidden: boolean; onDrawn?: (drawn: { id: string; width: number; height: number }) => void;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const [drawn, setDrawn] = useState<{ id: string; seq: number } | null>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    const bitmap = seq > 0 ? engine.exactBitmap(id) : null;
-    if (!canvas || !bitmap) return;
-    try {
-      canvas.width = bitmap.width;
-      canvas.height = bitmap.height;
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-      setDrawn({ id, seq });
-      onDrawn?.({ id, width: bitmap.width, height: bitmap.height });
-    } catch { /* a bitmap already let go: the img shows the same picture */ }
-  }, [engine, id, seq]);
-  const showing = !hidden && drawn !== null && drawn.id === id;
-  return <canvas ref={ref} className={showing ? 'v3-exact-layer is-showing' : 'v3-exact-layer'} aria-hidden="true" data-testid="v3-exact-layer" data-seq={drawn?.seq ?? 0} />;
 }
 
 /**

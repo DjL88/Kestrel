@@ -42,7 +42,7 @@ export function safeSegment(text: string, fallback: string): string {
 }
 
 export class TemplateError extends Error {
-  constructor(message: string) { super(message); this.name = 'TemplateError'; }
+  constructor(message: string, readonly unknownPart?: string) { super(message); this.name = 'TemplateError'; }
 }
 
 export interface ExpandedTemplate {
@@ -74,7 +74,7 @@ export function expandTemplate(template: string, values: TemplateValues, options
   };
   const segments = parts.map((part) => {
     const filled = part.replace(/\{(\w+)\}/g, (whole, name: string) => {
-      if (!(TEMPLATE_TOKENS as readonly string[]).includes(name)) throw new TemplateError(`Unknown part ${whole}. Use ${TEMPLATE_TOKENS.map((t) => `{${t}}`).join(', ')}.`);
+      if (!(TEMPLATE_TOKENS as readonly string[]).includes(name)) throw new TemplateError(`Unknown part ${whole}. Use ${TEMPLATE_TOKENS.map((t) => `{${t}}`).join(', ')}.`, whole);
       const token = name as TemplateToken;
       return safeSegment(raw[token], FALLBACK[token]);
     });

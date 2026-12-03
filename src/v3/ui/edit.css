@@ -280,6 +280,9 @@
 .v3-edit-centre:fullscreen .v3-photo-row { background: var(--bg-surface); }
 /* Focus: the panels step aside, the photo stays (Shift+F or the Focus button brings them back). */
 .v3-edit-place.is-focus .v3-dock-panel, .v3-edit-place.is-focus .v3-filmstrip { display: none; }
+/* A hidden panel must not reserve a grid track beside the fitted photograph. */
+.v3-edit-place.is-focus .v3-dock { grid-template-columns: minmax(0, 1fr); }
+.v3-edit-place.is-focus .v3-dock-show { display: none; }
 
 /* The row under the photo: the words on the left, the buttons at the right in a fixed order. On a wide stage it is one
    line in two columns, so the words (which change: Preview, Refining detail, the legend) can never push a button: the

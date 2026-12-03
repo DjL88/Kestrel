@@ -169,13 +169,17 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   };
 
   // Zoom in true percentages of the original's pixels.
-  const setScale = (scale: number) => setZoom((now: Zoom) => (scale <= 1.001 ? FIT : { scale, pan: { x: now.pan.x * (scale / now.scale), y: now.pan.y * (scale / now.scale) } }));
+  const setScale = (scale: number) => {
+    percentAim.current = null;
+    setZoom((now: Zoom) => (scale <= 1.001 ? FIT : { scale, pan: { x: now.pan.x * (scale / now.scale), y: now.pan.y * (scale / now.scale) } }));
+  };
   const ratio = () => geometry.current?.ratio ?? 1;
   // A zoom asked for in true percent (100%, Zoom to eye, Detail at 100%), the point it centred on, and the view it set.
   // The original's size can land after the photo is on screen (the shown picture's own size stands in until then, and a
   // small one is not enlarged, so 100% of it is fit): when it does, and the view is still the one set, the same percent
   // and point are set again, so "Zoom 100%" never turns into 76% under the person. Any other zoom or pan leaves it be.
   const percentAim = useRef<{ id: string; fraction: number; fx: number; fy: number; view: Zoom } | null>(null);
+  const zoomFit = () => { percentAim.current = null; setZoom(FIT); };
   const zoomToPoint = (fraction: number, fx: number, fy: number, g: CanvasGeometry, photoId: string) => {
     const scale = scaleForPercent(fraction, g.ratio);
     const view = { scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) };
@@ -193,11 +197,19 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       if (zoom.scale <= 1.001) zoomToPoint(carried.kept.percent, carried.kept.fx, carried.kept.fy, g, carried.id);
       return;
     }
+    if (!was || !id) return;
+    const changed = was.ratio !== g.ratio || was.frame.width !== g.frame.width || was.frame.height !== g.frame.height
+      || was.pixels.width !== g.pixels.width || was.pixels.height !== g.pixels.height;
+    if (!changed) return;
     const aim = percentAim.current;
-    if (!aim || !was || aim.id !== currentIdRef.current) return;
-    if (was.pixels.width === g.pixels.width && was.pixels.height === g.pixels.height) return;
-    if (zoom.scale !== aim.view.scale || zoom.pan.x !== aim.view.pan.x || zoom.pan.y !== aim.view.pan.y) return;
-    zoomToPoint(aim.fraction, aim.fx, aim.fy, g, aim.id);
+    if (aim?.id === id && zoom.scale === aim.view.scale && zoom.pan.x === aim.view.pan.x && zoom.pan.y === aim.view.pan.y) {
+      zoomToPoint(aim.fraction, aim.fx, aim.fy, g, id);
+      return;
+    }
+    // Focus, panel/window resize and DPR changes preserve the inspected pixel scale and centre, including after a pan.
+    // Fit has no kept view: it remains fitted to the newly available canvas.
+    const kept = keptViewOf(zoom, was);
+    if (kept) zoomToPoint(kept.percent, kept.fx, kept.fy, g, id);
   };
   const zoomPercent = (fraction: number) => {
     const g = geometry.current;
@@ -207,7 +219,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     zoomToPoint(fraction, 0.5 - zoom.pan.x / (g.content.width * s), 0.5 - zoom.pan.y / (g.content.height * s), g, id);
   };
   const zoomBy = (direction: 1 | -1) => setScale(nextZoomScale(zoom.scale, ratio(), direction));
-  const zoomToggle = () => (zoom.scale > 1.001 ? setZoom(FIT) : zoomPercent(1));
+  const zoomToggle = () => (zoom.scale > 1.001 ? zoomFit() : zoomPercent(1));
   const zoomSubject = () => {
     const g = geometry.current;
     const box = current?.edit.auto?.subject?.box ?? current?.exif.focusBox ?? null;
@@ -297,7 +309,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       else if (compare !== null) setCompare(null);
       else if (document.fullscreenElement || performance.now() - fullChangedAt.current < 400) leaveFullScreen(); // Esc leaves full screen first
       else if (overlay || shapes) { setOverlay(null); setShapes(false); }
-      else if (zoom.scale > 1.001) setZoom(FIT);
+      else if (zoom.scale > 1.001) zoomFit();
       else setGrid(true); // at rest, Back opens the picks grid, never Choose (section 9)
     },
   }, Boolean(current));
@@ -314,7 +326,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       switch (action.type) {
         case 'previous': go(-1); break;
         case 'next': go(1); break;
-        case 'zoomFit': setZoom(FIT); break;
+        case 'zoomFit': zoomFit(); break;
         case 'zoomPercent': zoomPercent(action.fraction); break;
         case 'zoomIn': zoomBy(1); break;
         case 'zoomOut': zoomBy(-1); break;
@@ -469,7 +481,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                     </button>
                   )}
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
-                    onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
+                    onFit={zoomFit} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
                     fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
                 </>
