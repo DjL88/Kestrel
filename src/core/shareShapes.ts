@@ -213,7 +213,7 @@ export function dragOverride(plan: Pick<ShapePlan, 'frac'>, dx: number, dy: numb
 export function shareFileName(name: string, shape: ShareShape, aspect: number, overlay: boolean, ext: 'jpg' | 'tif', used: Set<string>): string {
   const dot = name.lastIndexOf('.');
   const base = (dot > 0 ? name.slice(0, dot) : name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_') || 'photo';
-  const tag = shape.preset === 'frame' ? '' : presetById(shape.preset)?.group === 'print' ? shape.preset.replace(/^in/, '') + (shape.preset.startsWith('in') ? 'in' : '') : ratioLabel(aspect).replace(':', 'x');
+  const tag = shape.preset === 'frame' ? (/^frame-[0-9]+$/.test(shape.id) ? shape.id : '') : presetById(shape.preset)?.group === 'print' ? shape.preset.replace(/^in/, '') + (shape.preset.startsWith('in') ? 'in' : '') : ratioLabel(aspect).replace(':', 'x');
   const stem = [`${base}-inflight`, tag, overlay ? 'overlay' : ''].filter(Boolean).join('-');
   let candidate = `${stem}.${ext}`;
   for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = `${stem}-${n}.${ext}`;

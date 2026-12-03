@@ -1,0 +1,2 @@
+.v3-format-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.v3-format-actions > button { min-height: var(--v3-target, 44px); }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addShape, applyFinish, newShareDoc, photoShare, setOverride, type ShareFinish } from '../../core/shareDoc';
-import { YOUR_FRAME } from '../../core/shareShapes';
+import { addShape, applyFinish, duplicateShape, newShareDoc, photoShare, setOverride, type ShareFinish } from '../../core/shareDoc';
+import { shareFileName, YOUR_FRAME } from '../../core/shareShapes';
 import type { V3Photo } from '../contract';
 import { basePixelRect, canvasRows, isEngineFile, layoutPhoto, layoutShape, photoBase, photoFacts, photoOutputs, sourceCut, WHOLE } from './sharePlan';
 
@@ -101,4 +101,13 @@ test('a "With overlay" copy that would draw nothing on a photo is not saved twic
   assert.equal(photoOutputs(doc, [known], false).length, 2);
   const kite = applyFinish(doc, 'a', 'frame', 'all-shapes', (f) => ({ ...f, watermark: { ...f.watermark, kind: 'kite' } }));
   assert.equal(photoOutputs(kite, [bare], true).length, 4);
+});
+
+test('a copy of Your frame has its own JPEG filename and is never counted as the one engine file', () => {
+  const copy = duplicateShape(newShareDoc(), 'a', 'frame')!;
+  const share = photoShare(copy.doc, 'a');
+  const copiedFrame = share.shapes.find((shape) => shape.id === copy.shapeId)!;
+  assert.equal(isEngineFile(YOUR_FRAME, share, false), true);
+  assert.equal(isEngineFile(copiedFrame, share, false), false);
+  assert.equal(shareFileName('bird.NEF', copiedFrame, 3 / 2, false, 'jpg', new Set()), 'bird-inflight-frame-2.jpg');
 });
