@@ -617,7 +617,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onCarryOnEdit={content.photos > 0 ? () => go('edit') : undefined}
                       insightsSlot={content.photos > 0 ? (
-                        <HomeInsights photos={snapshot.photos}
+                        <HomeInsights photos={snapshot.photos} activeProjectId={openRecord?.id}
                           onSeeSubjects={() => { saveGroupBy('subjects'); go('choose'); }}
                           onSeePlaces={() => { saveGroupBy('place'); go('choose'); }} />
                       ) : undefined}

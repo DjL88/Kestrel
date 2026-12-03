@@ -7,6 +7,10 @@ import type { homeWords } from './homeWords';
  */
 export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
   cy: {
+    homePhotographed: "Beth wnaethoch chi dynnu llun ohono",
+    homePhotographedNote: "Cyfrif o luniau gwreiddiol, nid gweldiadau. Nid yw’r enwau a awgrymir wedi’u cadarnhau.",
+    homePhotographedUnknown: "Pwnc heb ei adnabod",
+    homePhotographedPending: "Aros am ganlyniadau",
     homeCarryOnEdit: "Parhau yn Golygu", homeSubjects: "Eich pynciau",
     homeSubjectsNote: "Dim ond enwau a deipiwyd neu a gadarnhawyd gennych. Mae dyfaliadau'n aros yn Dewis i'w gwirio.",
     homePlaces: "Lleoedd", homePlacesNote: "O'r lleoliad yn eich ffeiliau, wedi'i gyfrifo ar y ddyfais hon.",
@@ -14,6 +18,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Chwilio prosiectau", homeSearchNone: "Does dim enw prosiect â “{text}” ynddo.",
   },
   gd: {
+    homePhotographed: "Na thog thu dealbhan dheth",
+    homePhotographedNote: "Cunntas air dealbhan tùsail, chan ann air na chaidh fhaicinn. Cha deach na h-ainmean a chaidh a mholadh a dhearbhadh.",
+    homePhotographedUnknown: "Cuspair gun aithneachadh",
+    homePhotographedPending: "A’ feitheamh ri toraidhean",
     homeCarryOnEdit: "Lean ort ann an Deasaich", homeSubjects: "Na cuspairean agad",
     homeSubjectsNote: "Dìreach ainmean a sgrìobh no a dhearbh thu. Fuirichidh tomhasan ann an Tagh gus an tèid an sgrùdadh.",
     homePlaces: "Àiteachan", homePlacesNote: "On àite anns na faidhlichean agad, air obrachadh a-mach air an uidheam seo.",
@@ -21,6 +29,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Lorg pròiseactan", homeSearchNone: "Chan eil “{text}” ann an ainm pròiseict sam bith.",
   },
   ga: {
+    homePhotographed: "An méid a ndearna tú grianghraf de",
+    homePhotographedNote: "Líon na ngrianghraf bunaidh, ní líon na dteagmhálacha. Níor deimhníodh na hainmneacha molta.",
+    homePhotographedUnknown: "Ábhar gan aithint",
+    homePhotographedPending: "Ag fanacht le torthaí",
     homeCarryOnEdit: "Lean ar aghaidh le Cuir in eagar", homeSubjects: "Do chuid ábhar",
     homeSubjectsNote: "Ainmneacha a chlóscríobh nó a dhearbhaigh tú amháin. Fanann buille faoi thuairim i Roghnaigh le seiceáil.",
     homePlaces: "Áiteanna", homePlacesNote: "Ón suíomh i do chomhaid, oibrithe amach ar an ngléas seo.",
@@ -28,6 +40,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Cuardaigh tionscadail", homeSearchNone: "Níl “{text}” in ainm aon tionscadail.",
   },
   fr: {
+    homePhotographed: "Ce que vous avez photographié",
+    homePhotographedNote: "Nombre de photos originales, pas d’observations. Les noms suggérés ne sont pas confirmés.",
+    homePhotographedUnknown: "Sujet non identifié",
+    homePhotographedPending: "Résultats en attente",
     homeCarryOnEdit: "Continuer dans Retoucher", homeSubjects: "Vos sujets",
     homeSubjectsNote: "Seulement les noms que vous avez saisis ou confirmés. Les suppositions attendent dans Choisir d'être vérifiées.",
     homePlaces: "Lieux", homePlacesNote: "D'après la position dans vos fichiers, calculée sur cet appareil.",
@@ -35,6 +51,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Rechercher des projets", homeSearchNone: "Aucun nom de projet ne contient « {text} ».",
   },
   de: {
+    homePhotographed: "Was Sie fotografiert haben",
+    homePhotographedNote: "Gezählt werden Originalfotos, keine Sichtungen. Vorgeschlagene Namen sind nicht bestätigt.",
+    homePhotographedUnknown: "Motiv nicht erkannt",
+    homePhotographedPending: "Ergebnisse stehen noch aus",
     homeCarryOnEdit: "In Bearbeiten weitermachen", homeSubjects: "Ihre Motive",
     homeSubjectsNote: "Nur Namen, die Sie eingegeben oder bestätigt haben. Vermutungen warten in Auswählen auf Ihre Prüfung.",
     homePlaces: "Orte", homePlacesNote: "Aus dem Standort in Ihren Dateien, auf diesem Gerät ermittelt.",
@@ -42,6 +62,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Projekte suchen", homeSearchNone: "Kein Projektname enthält „{text}“.",
   },
   es: {
+    homePhotographed: "Lo que fotografiaste",
+    homePhotographedNote: "Se cuentan fotos originales, no avistamientos. Los nombres sugeridos no están confirmados.",
+    homePhotographedUnknown: "Sujeto sin identificar",
+    homePhotographedPending: "Esperando resultados",
     homeCarryOnEdit: "Seguir en Editar", homeSubjects: "Tus temas",
     homeSubjectsNote: "Solo los nombres que escribiste o confirmaste. Las suposiciones esperan en Elegir a que las revises.",
     homePlaces: "Lugares", homePlacesNote: "A partir de la ubicación de tus archivos, calculada en este dispositivo.",
@@ -49,6 +73,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Buscar proyectos", homeSearchNone: "Ningún nombre de proyecto contiene «{text}».",
   },
   nl: {
+    homePhotographed: "Wat je hebt gefotografeerd",
+    homePhotographedNote: "Dit telt originele foto’s, geen waarnemingen. Voorgestelde namen zijn niet bevestigd.",
+    homePhotographedUnknown: "Onderwerp niet herkend",
+    homePhotographedPending: "Wachten op resultaten",
     homeCarryOnEdit: "Verder in Bewerken", homeSubjects: "Je onderwerpen",
     homeSubjectsNote: "Alleen namen die je typte of bevestigde. Gissingen wachten in Kiezen om gecontroleerd te worden.",
     homePlaces: "Plaatsen", homePlacesNote: "Uit de locatie in je bestanden, op dit apparaat bepaald.",
@@ -56,6 +84,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Projecten zoeken", homeSearchNone: "Geen projectnaam bevat ‘{text}’.",
   },
   it: {
+    homePhotographed: "Che cosa hai fotografato",
+    homePhotographedNote: "Il conteggio riguarda le foto originali, non gli avvistamenti. I nomi suggeriti non sono confermati.",
+    homePhotographedUnknown: "Soggetto non identificato",
+    homePhotographedPending: "In attesa dei risultati",
     homeCarryOnEdit: "Continua in Modifica", homeSubjects: "I tuoi soggetti",
     homeSubjectsNote: "Solo i nomi che hai scritto o confermato. Le ipotesi aspettano in Scegli di essere controllate.",
     homePlaces: "Luoghi", homePlacesNote: "Dalla posizione nei tuoi file, calcolata su questo dispositivo.",
@@ -63,6 +95,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Cerca progetti", homeSearchNone: "Nessun nome di progetto contiene «{text}».",
   },
   pt: {
+    homePhotographed: "O que fotografou",
+    homePhotographedNote: "Contam-se fotos originais, não avistamentos. Os nomes sugeridos não estão confirmados.",
+    homePhotographedUnknown: "Tema não identificado",
+    homePhotographedPending: "À espera de resultados",
     homeCarryOnEdit: "Continuar em Editar", homeSubjects: "Os seus temas",
     homeSubjectsNote: "Só os nomes que escreveu ou confirmou. As suposições esperam em Escolher para serem verificadas.",
     homePlaces: "Locais", homePlacesNote: "A partir da localização nos seus ficheiros, calculada neste dispositivo.",
@@ -70,6 +106,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Pesquisar projetos", homeSearchNone: "Nenhum nome de projeto contém «{text}».",
   },
   da: {
+    homePhotographed: "Det, du fotograferede",
+    homePhotographedNote: "Tæller originale fotos, ikke observationer. Foreslåede navne er ikke bekræftet.",
+    homePhotographedUnknown: "Motiv ikke identificeret",
+    homePhotographedPending: "Venter på resultater",
     homeCarryOnEdit: "Fortsæt i Rediger", homeSubjects: "Dine motiver",
     homeSubjectsNote: "Kun navne, du har skrevet eller bekræftet. Gæt venter i Vælg på at blive tjekket.",
     homePlaces: "Steder", homePlacesNote: "Ud fra placeringen i dine filer, beregnet på denne enhed.",
@@ -77,6 +117,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Søg i projekter", homeSearchNone: "Intet projektnavn indeholder “{text}”.",
   },
   sv: {
+    homePhotographed: "Det du fotograferade",
+    homePhotographedNote: "Räknar originalbilder, inte observationer. Föreslagna namn är inte bekräftade.",
+    homePhotographedUnknown: "Motivet är inte identifierat",
+    homePhotographedPending: "Väntar på resultat",
     homeCarryOnEdit: "Fortsätt i Redigera", homeSubjects: "Dina motiv",
     homeSubjectsNote: "Bara namn som du skrivit eller bekräftat. Gissningar väntar i Välj på att kontrolleras.",
     homePlaces: "Platser", homePlacesNote: "Från platsen i dina filer, beräknad på den här enheten.",
@@ -84,6 +128,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Sök projekt", homeSearchNone: "Inget projektnamn innehåller ”{text}”.",
   },
   nb: {
+    homePhotographed: "Det du fotograferte",
+    homePhotographedNote: "Teller originalbilder, ikke observasjoner. Foreslåtte navn er ikke bekreftet.",
+    homePhotographedUnknown: "Motivet er ikke identifisert",
+    homePhotographedPending: "Venter på resultater",
     homeCarryOnEdit: "Fortsett i Rediger", homeSubjects: "Dine motiver",
     homeSubjectsNote: "Bare navn du har skrevet eller bekreftet. Gjetninger venter i Velg på å bli sjekket.",
     homePlaces: "Steder", homePlacesNote: "Fra posisjonen i filene dine, beregnet på denne enheten.",
@@ -91,6 +139,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Søk i prosjekter", homeSearchNone: "Ingen prosjektnavn inneholder «{text}».",
   },
   fi: {
+    homePhotographed: "Mitä kuvasit",
+    homePhotographedNote: "Laskuri näyttää alkuperäiset kuvat, ei havaintoja. Ehdotettuja nimiä ei ole vahvistettu.",
+    homePhotographedUnknown: "Kohdetta ei tunnistettu",
+    homePhotographedPending: "Odotetaan tuloksia",
     homeCarryOnEdit: "Jatka Muokkaa-näkymässä", homeSubjects: "Kohteesi",
     homeSubjectsNote: "Vain nimet, jotka kirjoitit tai vahvistit. Arvaukset odottavat Valitse-näkymässä tarkistusta.",
     homePlaces: "Paikat", homePlacesNote: "Tiedostojesi sijainnista, laskettu tällä laitteella.",
@@ -98,6 +150,10 @@ export const homeWordsDrafts: FragmentDrafts<typeof homeWords> = {
     homeSearchProjects: "Hae projekteja", homeSearchNone: "Minkään projektin nimessä ei ole ”{text}”.",
   },
   is: {
+    homePhotographed: "Það sem þú myndaðir",
+    homePhotographedNote: "Telur upprunalegar myndir, ekki athuganir. Tillögur að heitum hafa ekki verið staðfestar.",
+    homePhotographedUnknown: "Myndefni ekki auðkennt",
+    homePhotographedPending: "Beðið eftir niðurstöðum",
     homeCarryOnEdit: "Halda áfram í Breyta", homeSubjects: "Viðfangsefnin þín",
     homeSubjectsNote: "Aðeins nöfn sem þú skrifaðir eða staðfestir. Ágiskanir bíða í Velja eftir að vera yfirfarnar.",
     homePlaces: "Staðir", homePlacesNote: "Út frá staðsetningunni í skránum þínum, reiknað í þessu tæki.",

@@ -4,10 +4,13 @@
  * grouped that way. Only names a person typed or confirmed are listed, and places come from the files' own GPS, worked
  * out on this device (homeRows.ts). Nothing shows when there is nothing to list: no empty headings.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { V3Photo } from '../contract';
 import { homePlaces, homeSubjects, type HomeRow } from './homeRows';
 import { T, photoCount } from './text';
+import { photographedRows } from './photographedRows';
+import { kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import './homePhotographed.css';
 
 function List({ id, title, note, seeAll, seeAllLabel, rows, onSeeAll }: {
   id: string; title: string; note: string; seeAll: string; seeAllLabel: string; rows: readonly HomeRow[]; onSeeAll: () => void;
@@ -32,16 +35,44 @@ function List({ id, title, note, seeAll, seeAllLabel, rows, onSeeAll }: {
   );
 }
 
-export function HomeInsights({ photos, onSeeSubjects, onSeePlaces }: {
+function Photographed({ photos }: { photos: readonly V3Photo[] }) {
+  const [open, setOpen] = useState(false);
+  const rows = useMemo(() => open ? photographedRows(photos) : [], [open, photos]);
+  const names = useSpeciesNames(rows.some((row) => row.type === 'suggested'));
+  return (
+    <details className="v3-home-photographed" data-testid="v3-home-photographed" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="v3-small-heading">{T.homePhotographed}</summary>
+      {open && <>
+        <p className="v3-muted v3-home-list-note">{T.homePhotographedNote}</p>
+        <ul className="v3-plain-list">
+          {rows.map((row) => {
+            const word = row.type === 'person' ? row.name
+              : row.type === 'suggested' ? `${speciesWord(row.name, names, row.scientific)} (${T.foundSuggested})`
+                : row.type === 'kind' ? kindWord(row.kind)
+                  : row.type === 'tentative' ? T.foundNotSure
+                    : row.type === 'unknown' ? T.homePhotographedUnknown
+                      : row.type === 'pending' ? T.homePhotographedPending : T.unreadable;
+            return <li key={row.key}>{word} · {photoCount(row.count)}</li>;
+          })}
+        </ul>
+      </>}
+    </details>
+  );
+}
+
+export function HomeInsights({ photos, activeProjectId, onSeeSubjects, onSeePlaces }: {
   photos: readonly V3Photo[];
+  activeProjectId?: string;
   onSeeSubjects: () => void;
   onSeePlaces: () => void;
 }) {
   const subjects = useMemo(() => homeSubjects(photos), [photos]);
   const places = useMemo(() => homePlaces(photos), [photos]);
-  if (!subjects.length && !places.length) return null;
+  const showPhotographed = Boolean(activeProjectId && photos.some((photo) => !photo.copyOf && !photo.made));
+  if (!subjects.length && !places.length && !showPhotographed) return null;
   return (
     <div className="v3-home-insights">
+      {showPhotographed && <Photographed key={activeProjectId} photos={photos} />}
       {subjects.length > 0 && (
         <List id="v3-home-subjects" title={T.homeSubjects} note={T.homeSubjectsNote} seeAll={T.homeSeeAll} seeAllLabel={T.homeSeeAllSubjects}
           rows={subjects} onSeeAll={onSeeSubjects} />
