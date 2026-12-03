@@ -445,13 +445,13 @@ export default function App({ engine }: { engine: V3Engine }) {
     onSignOut: signOut,
   };
 
-  // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
+  // Jobs already has the import receipt. Keep it there so a routine success can't sit over Edit controls.
+  // Unreadable files still get an immediate warning as well as named details in Jobs.
   const wasReading = useRef(false);
   useEffect(() => {
     const reading = snapshot.importing || snapshot.counts.arriving > 0;
-    if (wasReading.current && !reading && snapshot.counts.total > 0) {
-      tell('done', say('msgPhotosRead', { count: snapshot.counts.total - snapshot.counts.unreadable }));
-      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpenDone', { count: snapshot.counts.unreadable }));
+    if (wasReading.current && !reading && snapshot.counts.unreadable > 0) {
+      tell('error', say('msgCouldNotOpenDone', { count: snapshot.counts.unreadable }));
     }
     wasReading.current = reading;
   }, [snapshot, tell]);
