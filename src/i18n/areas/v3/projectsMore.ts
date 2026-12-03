@@ -20,6 +20,7 @@ export const projectsMore = {
   projectRemoveToDeleted: "Remove {name} from the list? It stays in Recently deleted for 30 days. Your photos and choices stay.",
   projectsDeletedHeading: "Recently deleted ({count})",
   projectsDeletedLead: "Kept for 30 days, then gone. Your photos and originals are never touched.",
+  projectsDeletedCreated: "Created: {date}",
   projectsDeletedDaysLeft: "Days left: {count}",
   projectsDeletedRestore: "Restore",
   projectsDeletedRestoreHint: "Put {name} back on the list",

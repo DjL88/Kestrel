@@ -13,7 +13,7 @@ import {
   PROJECT_SORTS, carryOnTarget, daysLeft, editedWhen, orderedProjects, searchProjects, toV2Project, type V3DeletedRecord, type V3ProjectRecord,
   type V3ProjectSort, type V3ProjectsState,
 } from './projects';
-import { T, say } from './text';
+import { T, photoCount, say } from './text';
 
 const SORT_WORD: Record<V3ProjectSort, 'projectsSortEdited' | 'projectsSortName' | 'projectsSortCreated'> = {
   edited: 'projectsSortEdited', name: 'projectsSortName', created: 'projectsSortCreated',
@@ -124,34 +124,48 @@ function RecentlyDeleted({ deleted, onRestore, onPurge }: {
 }) {
   const [asking, setAsking] = useState<string | null>(null);
   const now = Date.now();
+  const description = useId();
+  const createdFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'medium' });
   return (
     <details className="v3-projects-deleted" data-testid="v3-projects-deleted">
       <summary>{say('projectsDeletedHeading', { count: deleted.length })}</summary>
       <p className="v3-muted">{T.projectsDeletedLead}</p>
       <ul className="v3-plain-list">
-        {deleted.map((record) => (
-          <li key={record.id} className="v3-projects-deleted-item" data-testid="v3-project-deleted">
-            <span className="v3-project-text">
-              <strong className="v3-project-name">{record.title}</strong>
-              <span className="v3-muted">{say('projectsDeletedDaysLeft', { count: daysLeft(record, now) })}</span>
-            </span>
-            {asking === record.id ? (
-              <span role="group" aria-label={T.projectsDeletedPurge} className="v3-confirm">
-                <span>{say('projectsDeletedPurgeConfirm', { name: record.title })}</span>
-                <button type="button" className="v3-button" onClick={() => { setAsking(null); onPurge(record.id); }}>{T.projectsDeletedPurgeYes}</button>
-                <button type="button" className="v3-button v3-quiet" onClick={() => setAsking(null)} autoFocus>{T.cancel}</button>
+        {deleted.map((record, index) => {
+          const detailsId = `${description}-${index}`;
+          const created = new Date(record.createdAt);
+          const validDate = Number.isFinite(created.getTime());
+          return (
+            <li key={record.id} className="v3-projects-deleted-item" data-testid="v3-project-deleted">
+              <span className="v3-project-text">
+                <span id={detailsId}>
+                  <strong className="v3-project-name">{record.title}</strong>
+                  <span className="v3-muted" style={{ display: 'block' }}>
+                    {photoCount(record.photoCount)}
+                    {validDate && <> · <time dateTime={created.toISOString()}>{say('projectsDeletedCreated', { date: createdFormat.format(created) })}</time></>}
+                  </span>
+                </span>
+                <span className="v3-muted">{say('projectsDeletedDaysLeft', { count: daysLeft(record, now) })}</span>
               </span>
-            ) : (
-              <span className="v3-row">
-                <button type="button" className="v3-button v3-small" onClick={() => onRestore(record.id)}
-                  title={say('projectsDeletedRestoreHint', { name: record.title })} data-testid="v3-project-restore">
-                  <Icon name="undo" /><span>{T.projectsDeletedRestore}</span>
-                </button>
-                <button type="button" className="v3-button v3-small v3-quiet" onClick={() => setAsking(record.id)}>{T.projectsDeletedPurge}</button>
-              </span>
-            )}
-          </li>
-        ))}
+              {asking === record.id ? (
+                <span role="group" aria-label={T.projectsDeletedPurge} className="v3-confirm">
+                  <span>{say('projectsDeletedPurgeConfirm', { name: record.title })}</span>
+                  <button type="button" className="v3-button" aria-describedby={detailsId} onClick={() => { setAsking(null); onPurge(record.id); }}>{T.projectsDeletedPurgeYes}</button>
+                  <button type="button" className="v3-button v3-quiet" onClick={() => setAsking(null)} autoFocus>{T.cancel}</button>
+                </span>
+              ) : (
+                <span className="v3-row">
+                  <button type="button" className="v3-button v3-small" onClick={() => onRestore(record.id)} aria-describedby={detailsId}
+                    title={say('projectsDeletedRestoreHint', { name: record.title })} data-testid="v3-project-restore">
+                    <Icon name="undo" /><span>{T.projectsDeletedRestore}</span>
+                  </button>
+                  <button type="button" className="v3-button v3-small v3-quiet" aria-describedby={detailsId}
+                    onClick={() => setAsking(record.id)}>{T.projectsDeletedPurge}</button>
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </details>
   );
