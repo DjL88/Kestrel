@@ -195,12 +195,46 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const source: DrawSource | null = useMemo(() => (image ? { image, width: image.naturalWidth, height: image.naturalHeight, rect: WHOLE } : null), [image]);
   const base = useMemo(() => (current ? photoBase(current, image ? { width: image.naturalWidth, height: image.naturalHeight } : null) : null), [current, image]);
   const share = useMemo(() => (current ? photoShare(doc, current.id) : null), [doc, current]);
-  const layouts = useMemo(() => (share && base ? layoutPhoto(share, base) : []), [share, base]);
   const facts = useMemo(() => (current ? photoFacts(current, sharePlace(current, share?.place)) : {}), [current, share]);
   const colour = useMemo(() => (image ? colourOf(image, image.naturalWidth, image.naturalHeight) : null), [image]);
   const marks = useMarks(share ? Object.values(share.finish).map((f) => f.watermark.imageData ?? '').filter(Boolean) : []);
   const focusId = share && focus && share.shapes.some((s) => s.id === focus) ? focus : 'frame';
   const finish: ShareFinish | null = share ? finishOf(share, focusId) : null;
+  // Finishing drafts are only for this canvas. Export, Undo and persistence still read the committed document.
+  const previewTarget = useMemo(() => ({ mode, tab, doc, id: current?.id, focusId, scope }), [mode, tab, doc, current?.id, focusId, scope]);
+  type FinishDraft = { target: typeof previewTarget; change: (finish: ShareFinish) => ShareFinish };
+  const [finishDraft, setFinishDraft] = useState<FinishDraft | null>(null);
+  const pendingDraft = useRef<FinishDraft | null>(null);
+  const draftFrame = useRef<number | null>(null);
+  const cancelDraftFrame = () => {
+    if (draftFrame.current !== null) cancelAnimationFrame(draftFrame.current);
+    draftFrame.current = null;
+    pendingDraft.current = null;
+  };
+  useEffect(() => cancelDraftFrame, [previewTarget]);
+  const previewFinish = (change: FinishDraft['change'] | null) => {
+    if (!change) {
+      cancelDraftFrame();
+      setFinishDraft(null);
+      return;
+    }
+    pendingDraft.current = { target: previewTarget, change };
+    if (draftFrame.current !== null) return;
+    draftFrame.current = requestAnimationFrame(() => {
+      draftFrame.current = null;
+      setFinishDraft(pendingDraft.current);
+      pendingDraft.current = null;
+    });
+  };
+  const previewShare = useMemo(() => {
+    if (!share || !previewTarget.id || finishDraft?.target !== previewTarget) return share;
+    const id = previewTarget.id;
+    const local = { template: share, photos: { [id]: share }, markLocked };
+    // All photos still commits to all photos, but only the photo on screen needs to be drawn while dragging.
+    return photoShare(applyFinish(local, id, focusId, scope === 'all-photos' ? 'all-shapes' : scope, finishDraft.change), id);
+  }, [share, previewTarget, finishDraft, markLocked, focusId, scope]);
+  const layouts = useMemo(() => (previewShare && base ? layoutPhoto(previewShare, base) : []), [previewShare, base]);
+
   // The video's end rows are the overlay rows of "Your frame" (Formats › Overlay), in words; none when there are none.
   const names = useNameRulesVersion();
   const videoRows = useMemo(() => (share ? drawnRows(finishOf(share, 'frame').overlay, facts, nameWordOptions()).map((r) => r.text) : []), [share, facts, names]);
@@ -439,6 +473,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       tab={tab} onTab={setTab} finish={finish} facts={facts} scope={scope} onScope={setScope}
       counts={{ selected: scopeCount(doc, current.id, 'selected', allIds), shapes: share.shapes.length, photos: allIds.length }}
       onChange={(fn) => change((d) => applyFinish(d, current.id, focusId, scope, fn, allIds))}
+      onPreview={previewFinish}
       presets={prefs.presets} onPresets={(presets) => setPrefs({ presets })}
       library={prefs.marks} onLibrary={(marks) => setPrefs({ marks })}
       markLocked={markLocked}
@@ -480,7 +515,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     panel = finishPanel;
     stage = (
       <FormatsCanvas
-        share={share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone} platformSize={prefs.platformSize}
+        share={previewShare ?? share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone} platformSize={prefs.platformSize}
         onFocus={setFocus}
         onOverride={(shapeId, override) => change((d) => setOverride(d, current.id, shapeId, override))}
         onTick={(shapeId, on) => change((d) => setSelected(d, current.id, shapeId, on))}
