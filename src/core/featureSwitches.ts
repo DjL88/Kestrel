@@ -92,26 +92,18 @@ export const SWITCHABLE_FEATURES: readonly SwitchableFeature[] = [
     offEffect: 'Zoom to eye centres on the camera\'s focus area, or the middle of the picture or crop, and says so. The download is hidden and an installed copy is not loaded.', modelIds: ['rtmpose-m-ap10k'] },
   { id: 'markings-reader', name: 'Reading registrations and rings', description: 'The model that reads text such as aircraft registrations.', owner: OWNER, licence: amber('PP-OCRv5 is Apache-2.0; training data not described. Low risk.'), scopes: ['device'],
     offEffect: 'The reader is not loaded; type the text by hand.', modelIds: ['markings-reader'] },
-  { id: 'enhance-loop', name: 'Enhance loop (preview)', description: 'Auto measures, edits, checks and offers three options.', owner: OWNER, licence: green('No model of its own: uses the other features.'), scopes: ['device'],
-    offEffect: 'The enhance loop is hidden. Auto and every slider are unchanged.', previews: ['enhanceLoop'] },
-  { id: 'finish-best', name: 'Finish best (preview)', description: 'One batch that edits the best photos first.', owner: OWNER, licence: green('No model of its own.'), scopes: ['device'],
-    offEffect: 'Finish best is hidden. Photos can still be edited one at a time.', previews: ['finishBest'], features: ['finishBest'] },
-  { id: 'flight-batch', name: 'Flight batch (preview)', description: 'Edits the photos of a new import in the background.', owner: OWNER, licence: green('No model of its own.'), scopes: ['device'],
-    offEffect: 'Background editing of new imports stops. Nothing already edited changes.', previews: ['flightBatch'], features: ['flightBatch'] },
-  { id: 'on-image-advice', name: 'On-image advice (preview)', description: 'Clipping, focus point and colour badge drawn on the photo.', owner: OWNER, licence: green('No model of its own.'), scopes: ['device'],
-    offEffect: 'The drawn advice is hidden. The photo and its edits are unchanged.', previews: ['onImageAdvice'], features: ['onImageAdvice'] },
-  { id: 'verification-chain', name: 'Verification chain (preview)', description: 'A specialist proposes, this device confirms, the cloud is a quiet third opinion.', owner: OWNER, licence: amber('Uses species and CLIP models, so it carries their verdicts.'), scopes: ['device', 'cloud'],
-    offEffect: 'Confirmation steps are skipped and the cloud opinion is not asked for.', previews: ['verificationChain'], features: ['verificationChain'] },
   { id: 'own-ai-second-opinion', name: 'Second opinion from your own AI provider', description: 'Sends a small preview to the AI provider the person chose, only when they ask.', owner: OWNER, licence: green('The person\'s own provider and terms; nothing is shipped.'), scopes: ['device'],
     offEffect: 'The second-opinion button is hidden and no request is made. Nothing already saved changes.', features: ['onlineAi'] },
   { id: 'cloud-processing', name: 'Cloud processing', description: 'Heavy jobs (noise removal, enlarging, masks) run in the cloud for Pro.', owner: OWNER, licence: green('The cloud runner uses no neural model (deterministic resampler).'), scopes: ['device', 'cloud'],
     offEffect: 'New cloud jobs are refused with “not available right now”. Jobs already finished stay downloadable. Local work is unchanged.', features: ['cloudAssist'] },
-  { id: 'cloud-recipe', name: 'Cloud edit settings (preview)', description: 'A small preview goes up and undoable edit settings come back.', owner: OWNER, licence: green('No shipped model.'), scopes: ['device', 'cloud'],
-    offEffect: 'New cloud edit-settings jobs are refused. Nothing is uploaded.', previews: ['cloudRecipe'], features: ['cloudRecipe'] },
+  // Server only: the control plane reads the cloud side (appContext). No V3 screen offers it, so there is no device side.
+  { id: 'cloud-recipe', name: 'Cloud edit settings (server)', description: 'The server accepts jobs where a small preview goes up and undoable edit settings come back. No screen in the app offers this yet.', owner: OWNER, licence: green('No shipped model.'), scopes: ['cloud'],
+    offEffect: 'New cloud edit-settings jobs are refused. Nothing is uploaded.', features: ['cloudRecipe'] },
   { id: 'linked-photos', name: 'Projects remember their photos (desktop app)', description: 'In the desktop app on a computer, photos are linked by where they are, so a project reopens them and Relink finds the ones that moved. Each photo is read whole from its folder.', owner: OWNER, licence: green('No model.'), scopes: ['device'],
     offEffect: 'New photos are added as copies, as in a browser, and Relink is hidden. Originals and every decision already kept are unchanged.', previews: ['v3LinkedProjects'] },
-  { id: 'cloud-storage', name: 'Cloud storage chooser and copies', description: 'Choosing cloud storage and keeping a safe copy or full originals in the cloud.', owner: OWNER, licence: green('No model.'), scopes: ['device', 'cloud'],
-    offEffect: 'New uploads stop and the chooser is hidden. Existing copies stay readable and can always be deleted.', previews: ['cloudOriginals'] },
+  // Server only: the control plane reads the cloud side for safe copy (appContext). No V3 screen offers it, so there is no device side.
+  { id: 'cloud-storage', name: 'Safe copy storage (server)', description: 'The server accepts safe copies and full originals into InFlight\'s cloud storage. No screen in the app offers this yet.', owner: OWNER, licence: green('No model.'), scopes: ['cloud'],
+    offEffect: 'New uploads are refused. Existing copies stay readable and can always be deleted.' },
 ];
 
 const BY_ID = new Map(SWITCHABLE_FEATURES.map((feature) => [feature.id, feature]));
