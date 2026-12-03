@@ -49,7 +49,18 @@ export async function parseFile(path, text) {
 export async function inspectSource(root) {
   const files = sourceFiles(root);
   const failures = [];
-  for (const file of files) failures.push(...await parseFile(file, readFileSync(file, 'utf8')));
+  const modules = new Map();
+  for (const file of files) {
+    // Vite tries extensions in order. A case-insensitive filesystem can resolve a different file than Linux CI.
+    const modulePath = file.slice(0, -extname(file).length).toLowerCase();
+    const earlier = modules.get(modulePath);
+    if (earlier) failures.push({
+      path: file, line: 1, column: 1, code: 'AMBIGUOUS_MODULE_STEM',
+      message: `${relative(root, file)} conflicts with ${relative(root, earlier)} on a case-insensitive system. Rename one module.`,
+    });
+    else modules.set(modulePath, file);
+    failures.push(...await parseFile(file, readFileSync(file, 'utf8')));
+  }
   return { files: files.length, failures };
 }
 
@@ -66,7 +77,7 @@ async function main() {
     console.error(path + ':' + problem.line + ':' + problem.column + ' ' + problem.code + ': ' + problem.message);
   }
   if (result.failures.length) {
-    console.error('Syntax check FAILED: ' + result.failures.length + ' parsing errors in ' + result.files + ' source files.');
+    console.error('Syntax check FAILED: ' + result.failures.length + ' source errors in ' + result.files + ' source files.');
     process.exitCode = 1;
   } else {
     console.log('Syntax check passed: ' + result.files + ' TypeScript/TSX source files parsed.');
