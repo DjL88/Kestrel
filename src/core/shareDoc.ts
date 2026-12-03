@@ -2,7 +2,7 @@
  * InFlight V3 "Places", Share: what the person set up on the Formats canvas, for every photo (owner decisions,
  * wireframe comments 30 Nov 2026). Pure: no DOM. Unit-tested in shareDoc.test.ts.
  *
- * Per photo: the shapes on its canvas, which are ticked (ticked shapes are the "Selected shapes" and are the ones
+ * Per photo: the shapes on its canvas, which are ticked (ticked shapes are the ones
  * saved), each shape's own reframing, and each shape's finish:
  *  - overlay: V2-style rows from the photo's own metadata (overlayRows.ts), each with its own font, size, weight and
  *    colour, an optional box behind the text, snapped as one block to 9 points or dragged freely; OFF until turned on;
@@ -184,13 +184,21 @@ const withPhoto = (doc: ShareDoc, photoId: string, change: (p: PhotoShare) => Ph
 
 export type ApplyScope = 'selected' | 'all-shapes' | 'all-photos';
 
+/** Explicit finishing choices are independent of the export ticks. Ignore stale and duplicate IDs. */
+export function selectedFinishShapes(share: PhotoShare, selected: readonly string[], focus: string | null): string[] {
+  const included = new Set(selected);
+  const fromSelection = share.shapes.filter((shape) => included.has(shape.id)).map((shape) => shape.id);
+  if (fromSelection.length) return fromSelection;
+  return focus && share.shapes.some((shape) => shape.id === focus) ? [focus] : [];
+}
+
 /**
- * Change the finish of the targets: this photo's ticked shapes (or, when none is ticked, the one in focus), all of this
+ * Change the finish of the targets: this photo's selected edits (or, when none are selected, the format in focus), all of this
  * photo's shapes, or every shape of every photo (`allPhotoIds`, and the template for photos not opened yet).
  */
 export function applyFinish(
   doc: ShareDoc, photoId: string, focusShape: string | null, scope: ApplyScope,
-  change: (finish: ShareFinish) => ShareFinish, allPhotoIds: readonly string[] = [],
+  change: (finish: ShareFinish) => ShareFinish, allPhotoIds: readonly string[] = [], selected: readonly string[] = [],
 ): ShareDoc {
   const update = (p: PhotoShare, ids: readonly string[]): PhotoShare => {
     const next = copyPhoto(p);
@@ -208,15 +216,16 @@ export function applyFinish(
   }
   return withPhoto(doc, photoId, (p) => {
     const ids = scope === 'all-shapes' ? p.shapes.map((s) => s.id)
-      : p.selected.length ? p.selected : focusShape ? [focusShape] : [];
+      : selectedFinishShapes(p, selected, focusShape);
     return update(p, ids);
   });
 }
 
 /** How many shapes a change would reach, for the "Selected shapes (3)" words. */
-export function scopeCount(doc: ShareDoc, photoId: string, scope: ApplyScope, allPhotoIds: readonly string[]): number {
+export function scopeCount(doc: ShareDoc, photoId: string, scope: ApplyScope, allPhotoIds: readonly string[],
+  selected: readonly string[] = [], focus: string | null = null): number {
   const p = photoShare(doc, photoId);
-  if (scope === 'selected') return p.selected.length;
+  if (scope === 'selected') return selectedFinishShapes(p, selected, focus).length;
   if (scope === 'all-shapes') return p.shapes.length;
   return allPhotoIds.length;
 }

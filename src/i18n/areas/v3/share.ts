@@ -52,6 +52,7 @@ export const share = {
   presetA3: "Print A3",
   presetCustom: "Custom {ratio}",
   shapeSave: "Save {name}",
+  shapeEditTarget: "Select {name} for editing",
   shapeRemove: "Remove {name}",
   shapeTip: "Arrow keys move it, + and − zoom, R resets.",
   versionLabel: "Version of {name}",

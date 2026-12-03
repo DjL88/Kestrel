@@ -19,7 +19,7 @@ import { drawnRows } from '../../../core/overlayRows';
 import { nameWordOptions, useNameRulesVersion } from '../../../v2/ui/utils/nameRules';
 import { alignPlace, changeShapeFinish, copyOverlay, overtypeRows, pasteOverlay, safeAreaFor, type HAlign, type OverlayClip, type VAlign } from '../../../core/overlayPlace';
 import {
-  addShape, applyFinish, duplicateShape, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setSharePlace, setVersion, withMarkLock,
+  addShape, applyFinish, duplicateShape, finishOf, photoShare, removeShape, scopeCount, selectedFinishShapes, setOverride, setSelected, setSharePlace, setVersion, withMarkLock,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
 import { usePlanState } from '../plans';
@@ -143,6 +143,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const [tab, setTab] = useState<FinishTab>('overlay');
   const [scope, setScope] = useState<ApplyScope>('selected');
   const [focus, setFocus] = useState<string | null>('frame');
+  // Finishing targets are a selection for this editing session, not a Save or Undo preference.
+  const [finishSelection, setFinishSelection] = useState<ReadonlyMap<string, readonly string[]>>(() => new Map());
   /** Copy on a shape: its text and watermark, kept while Share is open, to paste on other shapes and photos. */
   const [clip, setClip] = useState<OverlayClip | null>(null);
   /** The panel's Type on photo: which shape opens its typing box (n changes each press). */
@@ -201,9 +203,17 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const colour = useMemo(() => (image ? colourOf(image, image.naturalWidth, image.naturalHeight) : null), [image]);
   const marks = useMarks(share ? Object.values(share.finish).map((f) => f.watermark.imageData ?? '').filter(Boolean) : []);
   const focusId = share && focus && share.shapes.some((s) => s.id === focus) ? focus : 'frame';
-  const finish: ShareFinish | null = share ? finishOf(share, focusId) : null;
+  const selectedForFinish = useMemo(() => {
+    const selected = current ? finishSelection.get(current.id) : undefined;
+    return selected && share ? selectedFinishShapes(share, selected, null) : [];
+  }, [current?.id, share, finishSelection]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The panel's values come from one of its actual targets even if another preview is being inspected.
+  const finishShapeId = scope === 'selected' && selectedForFinish.length && !selectedForFinish.includes(focusId)
+    ? selectedForFinish[0] : focusId;
+  const finish: ShareFinish | null = share ? finishOf(share, finishShapeId) : null;
   // Finishing drafts are only for this canvas. Export, Undo and persistence still read the committed document.
-  const previewTarget = useMemo(() => ({ mode, tab, doc, id: current?.id, focusId, scope }), [mode, tab, doc, current?.id, focusId, scope]);
+  const previewTarget = useMemo(() => ({ mode, tab, doc, id: current?.id, finishShapeId, scope, selectedForFinish }),
+    [mode, tab, doc, current?.id, finishShapeId, scope, selectedForFinish]);
   type FinishDraft = { target: typeof previewTarget; change: (finish: ShareFinish) => ShareFinish };
   const [finishDraft, setFinishDraft] = useState<FinishDraft | null>(null);
   const pendingDraft = useRef<FinishDraft | null>(null);
@@ -233,8 +243,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     const id = previewTarget.id;
     const local = { template: share, photos: { [id]: share }, markLocked };
     // All photos still commits to all photos, but only the photo on screen needs to be drawn while dragging.
-    return photoShare(applyFinish(local, id, focusId, scope === 'all-photos' ? 'all-shapes' : scope, finishDraft.change), id);
-  }, [share, previewTarget, finishDraft, markLocked, focusId, scope]);
+    return photoShare(applyFinish(local, id, finishShapeId, scope === 'all-photos' ? 'all-shapes' : scope, finishDraft.change, [], selectedForFinish), id);
+  }, [share, previewTarget, finishDraft, markLocked, finishShapeId, scope, selectedForFinish]);
   const layouts = useMemo(() => (previewShare && base ? layoutPhoto(previewShare, base) : []), [previewShare, base]);
 
   // The video's end rows are the overlay rows of "Your frame" (Formats › Overlay), in words; none when there are none.
@@ -348,7 +358,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const openPrint = () => {
     const shape = share.shapes.find((candidate) => candidate.id === focusId);
     if (!shape) return;
-    const overlay = markLocked || (share.version[shape.id] === 'overlay' && overlayDrawn(finish, facts));
+    const overlay = markLocked || (share.version[shape.id] === 'overlay' && overlayDrawn(finishOf(share, shape.id), facts));
     setPrint({ name: current.name, shape: shapeName(shape),
       make: (signal) => sharePrintJpeg(engine, current.id, share, shape, overlay, prefs.quality, signal) });
   };
@@ -439,42 +449,56 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     </section>
   );
 
+  const toggleFinishTarget = (shapeId: string) => {
+    setScope('selected');
+    if (!selectedForFinish.includes(shapeId)) setFocus(shapeId);
+    setFinishSelection((prior) => {
+      const old = prior.get(current.id) ?? [];
+      const live = selectedFinishShapes(share, old, null);
+      const next = live.includes(shapeId) ? live.filter((id) => id !== shapeId) : [...live, shapeId];
+      const map = new Map(prior);
+      if (next.length) map.set(current.id, next); else map.delete(current.id);
+      return map;
+    });
+  };
   const copyFrom = (shapeId: string) => { setClip(copyOverlay(finishOf(share, shapeId))); tell('info', T.overlayCopied); };
-  /** Paste onto one shape (Ctrl/Cmd+V on it) or onto Apply to (the panel's Paste): one Undo step, shown With overlay. */
+  /** The panel and Ctrl/Cmd+V follow the same Apply to rules; the source copied from is always one format. */
   const pasteTo = (shapeId: string | null) => {
     if (!clip) { tell('info', T.pasteNothing); return; }
-    const target = shapeId ?? focusId;
-    change((d) => setVersion(shapeId ? changeShapeFinish(d, current.id, shapeId, (f) => pasteOverlay(f, clip)) : applyFinish(d, current.id, focusId, scope, (f) => pasteOverlay(f, clip), allIds), current.id, target, 'overlay'));
+    const from = shapeId ?? finishShapeId;
+    const target = scope === 'selected' && selectedForFinish.length && !selectedForFinish.includes(from) ? finishShapeId : from;
+    change((d) => setVersion(applyFinish(d, current.id, target, scope, (f) => pasteOverlay(f, clip), allIds, selectedForFinish), current.id, target, 'overlay'));
     setFocus(target);
     tell('info', T.overlayPasted);
   };
   /** Words typed over the text: this photo only (typed words are this photo's), in Apply to's shapes. One Undo step. */
   const overtype = (shapeId: string, typed: string) => {
     const facts1 = facts;
-    change((d) => applyFinish(d, current.id, shapeId, scope === 'all-photos' ? 'all-shapes' : scope, (f) => ({ ...f, overlay: overtypeRows(f.overlay, facts1, typed) }), allIds));
+    change((d) => applyFinish(d, current.id, shapeId, scope === 'all-photos' ? 'all-shapes' : scope, (f) => ({ ...f, overlay: overtypeRows(f.overlay, facts1, typed) }), allIds, selectedForFinish));
   };
   const typeOnPhoto = () => {
-    change((d) => setVersion(changeShapeFinish(d, current.id, focusId, (f) => ({ ...f, overlay: { ...f.overlay, on: true } })), current.id, focusId, 'overlay'));
-    setTyping((t) => ({ shapeId: focusId, n: (t?.n ?? 0) + 1 }));
+    change((d) => setVersion(changeShapeFinish(d, current.id, finishShapeId, (f) => ({ ...f, overlay: { ...f.overlay, on: true } })), current.id, finishShapeId, 'overlay'));
+    setFocus(finishShapeId);
+    setTyping((t) => ({ shapeId: finishShapeId, n: (t?.n ?? 0) + 1 }));
   };
   /** Line up the picked part (or the text) on the focused shape: one axis moves, the other stays. Follows Apply to. */
   const lineUp = (what: 'text' | 'mark', align: HAlign | VAlign) => {
-    const shape = share.shapes.find((s) => s.id === focusId) ?? null;
-    const where = wheres.current.get(focusId)?.[what] ?? null;
+    const shape = share.shapes.find((s) => s.id === finishShapeId) ?? null;
+    const where = wheres.current.get(finishShapeId)?.[what] ?? null;
     const half = where?.half ?? { w: 0.15, h: 0.05 };
     const centre = where?.centre ?? { x: 0.5, y: 0.5 };
-    change((d) => applyFinish(d, current.id, focusId, scope, (f) => {
+    change((d) => applyFinish(d, current.id, finishShapeId, scope, (f) => {
       const now = what === 'text' ? { at: f.overlay.at, free: f.overlay.free ?? null } : { at: f.watermark.at, free: f.watermark.free ?? null };
       const next = alignPlace(now, align, centre, half, safeAreaFor(shape));
       return what === 'text' ? { ...f, overlay: { ...f.overlay, ...next } } : { ...f, watermark: { ...f.watermark, ...next } };
-    }, allIds));
+    }, allIds, selectedForFinish));
   };
 
   const finishPanel = (
     <FinishPanel
       tab={tab} onTab={setTab} finish={finish} facts={facts} scope={scope} onScope={setScope}
-      counts={{ selected: scopeCount(doc, current.id, 'selected', allIds), shapes: share.shapes.length, photos: allIds.length }}
-      onChange={(fn) => change((d) => applyFinish(d, current.id, focusId, scope, fn, allIds))}
+      counts={{ selected: scopeCount(doc, current.id, 'selected', allIds, selectedForFinish, finishShapeId), shapes: share.shapes.length, photos: allIds.length }}
+      onChange={(fn) => change((d) => applyFinish(d, current.id, finishShapeId, scope, fn, allIds, selectedForFinish))}
       onPreview={previewFinish}
       presets={prefs.presets} onPresets={(presets) => setPrefs({ presets })}
       library={prefs.marks} onLibrary={(marks) => setPrefs({ marks })}
@@ -485,7 +509,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         onChange: (text) => change((d) => setSharePlace(d, current.id, text)),
       }}
       snap={prefs.snap} onSnap={(snap) => setPrefs({ snap })}
-      canPaste={!!clip} onCopy={() => copyFrom(focusId)} onPaste={() => pasteTo(null)}
+      canPaste={!!clip} onCopy={() => copyFrom(finishShapeId)} onPaste={() => pasteTo(null)}
       onTypeOnPhoto={typeOnPhoto}
       onLineUp={lineUp}
     />
@@ -520,10 +544,22 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         boardPhotoId={current.id}
         share={previewShare ?? share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone} platformSize={prefs.platformSize}
         onFocus={setFocus}
+        editingTargets={selectedForFinish} onToggleEditingTarget={toggleFinishTarget}
         onOverride={(shapeId, override) => change((d) => setOverride(d, current.id, shapeId, override))}
         onTick={(shapeId, on) => change((d) => setSelected(d, current.id, shapeId, on))}
         onVersion={(shapeId, version) => { setFocus(shapeId); change((d) => setVersion(d, current.id, shapeId, version)); }}
-        onRemove={(shapeId) => { change((d) => removeShape(d, current.id, shapeId)); if (focus === shapeId) setFocus('frame'); }}
+        onRemove={(shapeId) => {
+          change((d) => removeShape(d, current.id, shapeId));
+          if (focus === shapeId) setFocus('frame');
+          setFinishSelection((prior) => {
+            const chosen = prior.get(current.id);
+            if (!chosen?.includes(shapeId)) return prior;
+            const map = new Map(prior);
+            const kept = chosen.filter((id) => id !== shapeId);
+            if (kept.length) map.set(current.id, kept); else map.delete(current.id);
+            return map;
+          });
+        }}
         onAdd={() => setAdding(true)}
         onDuplicate={(shapeId) => {
           const copy = duplicateShape(storedDoc, current.id, shapeId);
@@ -533,7 +569,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         }}
         onPlace={(shapeId, what, place) => { setFocus(shapeId); change((d) => applyFinish(d, current.id, shapeId, scope, (f) => (what === 'text'
           ? { ...f, overlay: { ...f.overlay, at: place.at, free: place.free } }
-          : { ...f, watermark: { ...f.watermark, at: place.at, free: place.free } }), allIds)); }}
+          : { ...f, watermark: { ...f.watermark, at: place.at, free: place.free } }), allIds, selectedForFinish)); }}
         snap={prefs.snap}
         onCopy={copyFrom}
         onPaste={(shapeId) => pasteTo(shapeId)}
