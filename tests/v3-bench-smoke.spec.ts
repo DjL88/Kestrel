@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Download } from '@playwright/test';
 import { addAndTime, batchExportAndTime, editOneAndTime, openV3, type BenchFile } from './bench/v3E2eFlow';
 import { cullAndTime, dragExposureAndTime, memorySample } from './bench/v3Measures';
 
@@ -54,9 +55,15 @@ test('V3 end-to-end benchmark steps run on drawn JPEGs (smoke; numbers reported 
   await addAndTime(second, await drawn(second, 2), 60_000);
   const cull = await cullAndTime(second, 1);
   expect(cull.painted, "the next photo's picture was painted after the arrow key").toBe(1);
+  const batchDownloads: Download[] = [];
+  second.on('download', (download) => batchDownloads.push(download));
   const batch = await batchExportAndTime(second, 2, 180_000);
+  expect(batch.allReadyMs, 'both photos were ready to save').not.toBeNull();
   expect(batch.exportMs, 'the batch save finished').not.toBeNull();
-  expect(batch.exportFiles).toBeGreaterThanOrEqual(2);
+  expect(batch.exportFiles, 'both photos downloaded separately').toBe(2);
+  const bytes = await Promise.all(batchDownloads.map(async (download) => readFile(await download.path())));
+  for (const jpeg of bytes) expect(jpeg.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+  expect(batch.exportBytes, 'the benchmark counted the bytes of both JPEGs').toBe(bytes.reduce((total, jpeg) => total + jpeg.length, 0));
   await second.close();
 
   console.log(`[v3-bench-smoke] import ${JSON.stringify(imported)}\n  one ${JSON.stringify(one)}\n  drag ${JSON.stringify(drag)}\n  memory ${JSON.stringify(memory)}\n  cull ${JSON.stringify(cull)}\n  batch ${JSON.stringify(batch)}`);
