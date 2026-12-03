@@ -1,0 +1,8 @@
+.v3-share-social-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.v3-shell .v3-share-social-picker .v3-share-social-platform.v3-button { justify-content: flex-start; min-width: 0; min-height: 46px; text-align: start; }
+.v3-share-social-platform > span:last-child { overflow-wrap: anywhere; }
+.v3-share-social-sizes { margin-block: 8px 16px; }
