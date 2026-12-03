@@ -89,8 +89,9 @@ impl Look {
 /// 7: colour noise read at every scale the colour smoothing removes (high-ISO blotches), strong edges restored less and
 /// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push); 8: capture sharpening limited smoothly
 /// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px;
-/// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's.
-pub const LOOK_VERSION: u32 = 9;
+/// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's;
+/// 10: roll off partially clipped highlights without lifting all channels to the brightest one.
+pub const LOOK_VERSION: u32 = 10;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
@@ -247,22 +248,20 @@ fn as_shot_from(m: &[f64; 9], neutral: [f64; 3]) -> Option<(f32, f32)> {
     Some((cct as f32, duv as f32))
 }
 
-/// Rebuild channels the sensor clipped. `c` is white-balanced camera RGB where each channel saturates at `clip[i]`.
-/// Fully saturated pixels become neutral at the brightest plausible level; partly clipped ones keep the colour
-/// ratios of their unclipped channels. Blends smoothly so there's no visible edge around a blown area.
-fn reconstruct_highlights(c: [f32; 3], clip: [f32; 3]) -> [f32; 3] {
-    let ratio = [c[0] / clip[0], c[1] / clip[1], c[2] / clip[2]];
-    let hottest = ratio[0].max(ratio[1]).max(ratio[2]);
-    const START: f32 = 0.92;
-    if hottest <= START {
-        return c;
-    }
-    let t = ((hottest - START) / (1.0 - START)).clamp(0.0, 1.0);
+/// Reduce untrustworthy colour as the first channel approaches sensor saturation. Keeping the
+/// darkest channel in the neutral estimate lets it carry gradation when brighter channels have
+/// stopped responding. Pulling every channel up to the brightest one converted partial clipping
+/// into a flat white patch. This is a tone estimate, not recovery of detail when every site clips.
+fn reconstruct_highlights(c: [f32; 3], clip: [f32; 3], headroom: f32) -> [f32; 3] {
+    let start = 0.92 - 0.24 * headroom;
+    let hottest = (c[0] / clip[0]).max(c[1] / clip[1]).max(c[2] / clip[2]);
+    if hottest <= start { return c; }
+    let t = ((hottest - start) / (1.0 - start)).min(1.0);
     let t = t * t * (3.0 - 2.0 * t);
-    // Clipped channels can only be at least as bright as recorded; push them up to the brightest channel.
-    let peak = c[0].max(c[1]).max(c[2]);
-    let rebuilt = c.map(|v| v + (peak - v) * t);
-    rebuilt
+    let lo = c[0].min(c[1]).min(c[2]);
+    let hi = c[0].max(c[1]).max(c[2]);
+    let neutral = if headroom == 0.0 { hi } else { hi - (hi - lo) * (0.70 * headroom) };
+    c.map(|v| v + (neutral - v) * t)
 }
 
 /// Hue-preserving filmic shoulder on scene-linear sRGB. Works on the largest channel so ratios (hue) are kept.
@@ -451,11 +450,13 @@ fn develop_whole_unrefined(raw: &RawImage, look: &Look) -> Result<Option<ImageBu
 }
 
 /// White balance, highlight rebuild, camera matrix, exposure, saturation, tone and the display curve, one pixel at a time.
-struct PixelTransform { wb: [f32; 3], cam2rgb: [[f32; 3]; 3], gain: f32, look: Look, tables: &'static SrgbTables }
+struct PixelTransform { wb: [f32; 3], cam2rgb: [[f32; 3]; 3], gain: f32, look: Look, headroom: f32, tables: &'static SrgbTables }
 
 impl PixelTransform {
     fn new(raw: &RawImage, look: &Look) -> Self {
-        Self { wb: wb_normalised(raw), cam2rgb: camera_to_srgb(raw), gain: 2f32.powf(look.baseline_ev), look: *look, tables: srgb_tables() }
+        let headroom = highlight_headroom(raw);
+        let look = with_highlight_headroom(look, headroom);
+        Self { wb: wb_normalised(raw), cam2rgb: camera_to_srgb(raw), gain: 2f32.powf(look.baseline_ev), look, headroom, tables: srgb_tables() }
     }
 
     fn row(&self, row_in: &[[f32; 3]], row_out: &mut [u16]) {
@@ -464,7 +465,7 @@ impl PixelTransform {
         let clip = wb;
         for (pix, dst) in row_in.iter().zip(row_out.chunks_exact_mut(3)) {
             let balanced = [pix[0] * wb[0], pix[1] * wb[1], pix[2] * wb[2]];
-            let c = reconstruct_highlights(balanced, clip);
+            let c = reconstruct_highlights(balanced, clip, self.headroom);
             let lin = [
                 cam2rgb[0][0] * c[0] + cam2rgb[0][1] * c[1] + cam2rgb[0][2] * c[2],
                 cam2rgb[1][0] * c[0] + cam2rgb[1][1] * c[1] + cam2rgb[1][2] * c[2],
@@ -541,10 +542,59 @@ fn strip_plan(raw: &RawImage) -> Option<StripPlan> {
     Some(StripPlan { active, crop, cfa: config.cfa.clone() })
 }
 
+/// Detect a broad area of sensor clipping surrounded by partially clipped samples, rather than
+/// changing the As shot tone of every photo (or treating isolated specular points as overexposure).
+/// Read one Bayer block per grid cell on the original, never on the region being rendered: a full
+/// frame, a working preview and a detail tile must choose the same roll-off.
+fn highlight_headroom(raw: &RawImage) -> f32 {
+    let Some(plan) = strip_plan(raw) else { return 0.0; };
+    let RawImageData::Integer(samples) = &raw.data else { return 0.0; };
+    let left = plan.active.p.x + plan.crop.p.x;
+    let top = plan.active.p.y + plan.crop.p.y;
+    let (width, height) = (plan.crop.d.w, plan.crop.d.h);
+    let step = ((width.max(height) / 128).max(2)) & !1;
+    let black = raw.blacklevel.as_bayer_array();
+    let white = raw.whitelevel.as_bayer_array();
+    let (mut total, mut full, mut partial) = (0, 0, 0);
+    for y in (top..top + height.saturating_sub(1)).step_by(step) {
+        for x in (left..left + width.saturating_sub(1)).step_by(step) {
+            let mut channel = [0.0f32; 3];
+            let mut sites = [0; 3];
+            for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let c = plan.cfa.color_at(y + dy, x + dx);
+                if c > 2 { return 0.0; }
+                let i = (((y + dy) & 1) << 1) | ((x + dx) & 1);
+                channel[c] += (samples[(y + dy) * raw.width + x + dx] as f32 - black[i]) / (white[i] - black[i]);
+                sites[c] += 1;
+            }
+            let [r, g, b] = channel;
+            if sites != [1, 2, 1] { return 0.0; }
+            let [r, g, b] = [r, g * 0.5, b];
+            let clipped = (r >= 0.99) as u32 + (g >= 0.99) as u32 + (b >= 0.99) as u32;
+            full += (clipped == 3) as u32;
+            partial += (clipped == 2 && r.min(g).min(b) < 0.90) as u32;
+            total += 1;
+        }
+    }
+    headroom_for_coverage(full, partial, total)
+}
+
+fn headroom_for_coverage(full: u32, partial: u32, total: u32) -> f32 {
+    if total == 0 { return 0.0; }
+    let share = full.min(partial) as f32 / total as f32;
+    // Ramp in between 0.5 and 2 percent; don't flip the whole look on a single threshold.
+    let t = ((share - 0.005) / 0.015).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn with_highlight_headroom(look: &Look, headroom: f32) -> Look {
+    Look { shoulder_start: look.shoulder_start - (look.shoulder_start - 0.66).max(0.0) * headroom, ..*look }
+}
+
 // ---- Highlight headroom, for the recovery develop -----------------------------------------------------------------
 
 /// The display value the recovery develop puts the frame's recorded highlights at: just under white, inside the
-/// shoulder of `Look::for_camera_look` (0.9), so their texture is kept rather than rounded to 65535.
+/// shoulder of `Look::for_camera_look`, so their texture is kept rather than rounded to 65535.
 pub const RECOVERY_TARGET: f32 = 0.97;
 /// The furthest a recovery develop lowers the exposure, in EV.
 pub const RECOVERY_MAX_EV: f32 = 3.0;
@@ -572,6 +622,8 @@ pub fn recovery_offset(raw: &RawImage, look: &Look) -> f32 {
     let black = raw.blacklevel.as_bayer_array();
     let white = raw.whitelevel.as_bayer_array();
     let wb = wb_normalised(raw);
+    let headroom = highlight_headroom(raw);
+    let look = with_highlight_headroom(look, headroom);
     let site = |x: usize, y: usize| -> f32 {
         let i = ((y & 1) << 1) | (x & 1);
         let v = samples[y * raw.width + x] as f32 - black[i];
@@ -588,7 +640,7 @@ pub fn recovery_offset(raw: &RawImage, look: &Look) -> f32 {
             for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                 sum[plan.cfa.color_at(y + dy, x + dx)] += site(x + dx, y + dy);
             }
-            let c = reconstruct_highlights([sum[0] * wb[0], sum[1] * 0.5 * wb[1], sum[2] * wb[2]], wb);
+            let c = reconstruct_highlights([sum[0] * wb[0], sum[1] * 0.5 * wb[1], sum[2] * wb[2]], wb, headroom);
             let peak = c[0].max(c[1]).max(c[2]);
             if peak > 0.0 {
                 let bin = ((peak.log2() + 8.0) * 64.0).floor();
@@ -2118,10 +2170,36 @@ mod tests {
         // Green clipped at 1.0 while red and blue (with WB gains 2.0 and 1.5) read higher: classic magenta highlight.
         let clip = [2.0, 1.0, 1.5];
         let blown = [2.0, 1.0, 1.5];
-        let rebuilt = reconstruct_highlights(blown, clip);
+        let rebuilt = reconstruct_highlights(blown, clip, 1.0);
         assert!((rebuilt[0] - rebuilt[1]).abs() < 1e-5 && (rebuilt[1] - rebuilt[2]).abs() < 1e-5, "neutral, not magenta");
         let safe = [0.5, 0.4, 0.3];
-        assert_eq!(reconstruct_highlights(safe, clip), safe, "unclipped pixels are untouched");
+        assert_eq!(reconstruct_highlights(safe, clip, 1.0), safe, "unclipped pixels are untouched");
+    }
+
+    #[test]
+    fn partial_sensor_clipping_does_not_flatten_a_highlight_ramp() {
+        let clip = [1.55, 1.0, 1.54];
+        let look = with_highlight_headroom(&Look::for_camera_look(), 1.0);
+        let gain = 2f32.powf(look.baseline_ev);
+        let display = |blue| {
+            let c = reconstruct_highlights([clip[0], clip[1], blue], clip, 1.0);
+            let linear = tone(c.map(|v| v * gain), &look, srgb_tables());
+            (encode_srgb(&srgb_tables().encode, linear[0]) * 65535.0).round() as u16
+        };
+        // Two channels are already saturated. The third still sees increasing light.
+        let ramp: Vec<_> = (0..=32).map(|i| display(0.52 + i as f32 * 0.01)).collect();
+        assert!(ramp.windows(2).all(|pair| pair[0] < pair[1]), "{ramp:?}");
+        assert!(ramp[32] - ramp[0] > 500, "the roll-off leaves usable room for the gradient: {ramp:?}");
+    }
+
+    #[test]
+    fn extra_headroom_needs_both_a_clipped_core_and_partial_clipping() {
+        assert_eq!(headroom_for_coverage(0, 800, 10_000), 0.0);
+        assert_eq!(headroom_for_coverage(800, 0, 10_000), 0.0);
+        assert_eq!(headroom_for_coverage(50, 400, 10_000), 0.0);
+        let transition = headroom_for_coverage(125, 400, 10_000);
+        assert!(transition > 0.0 && transition < 1.0);
+        assert_eq!(headroom_for_coverage(400, 400, 10_000), 1.0);
     }
 
     fn noisy_patch(w: usize, h: usize, edge: bool) -> Vec<u16> {
@@ -2989,7 +3067,7 @@ mod micro_bench {
         let ns = |s: f64| s * 1e9 / px;
         // Per-pixel colour.
         let look = Look::for_camera_look();
-        let transform = PixelTransform { wb: [2.0, 1.0, 1.5], cam2rgb: [[1.6, -0.5, -0.1], [-0.2, 1.4, -0.2], [0.0, -0.4, 1.4]], gain: 2f32.powf(look.baseline_ev), look, tables: srgb_tables() };
+        let transform = PixelTransform { wb: [2.0, 1.0, 1.5], cam2rgb: [[1.6, -0.5, -0.1], [-0.2, 1.4, -0.2], [0.0, -0.4, 1.4]], gain: 2f32.powf(look.baseline_ev), look, headroom: 0.0, tables: srgb_tables() };
         let input: Vec<[f32; 3]> = noise_plane(w * rows * 3, 1).chunks_exact(3).map(|c| [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12]).collect();
         let mut out = vec![0u16; w * rows * 3];
         let t = fastest(5, || for (i, o) in input.chunks_exact(w).zip(out.chunks_exact_mut(w * 3)) { transform.row(i, o) });
