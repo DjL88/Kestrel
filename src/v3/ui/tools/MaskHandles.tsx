@@ -10,6 +10,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import { effectiveAlpha, lumaFromRgba8 } from '../../../core/masks';
+import type { OvalGeometry } from '../../../core/ovalPlacement';
 import type { Mask } from '../../../core/maskTypes';
 import type { Rgba } from '../checksInput';
 import { OVERLAY_HEX, type OverlayColour, type OverlayStyle } from '../settings';
@@ -40,7 +41,7 @@ function overlayPixels(alpha: Float32Array, width: number, height: number, style
 
 const hex = (value: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)) as [number, number, number];
 
-export function MaskHandles({ masks, selected, show, style, colour, picture, aspect, stroke, taps = [], tapPoint = null, tapPointLabel = '' }: {
+export function MaskHandles({ masks, selected, show, style, colour, picture, aspect, stroke, ovalDraft = null, taps = [], tapPoint = null, tapPointLabel = '' }: {
   masks: readonly Mask[];
   selected: Mask | null;
   show: boolean;
@@ -52,6 +53,8 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
   aspect: number;
   /** The stroke being painted, in picture fractions, with its radius in widths of the photo. */
   stroke: { points: { x: number; y: number }[]; radius: number; erase: boolean } | null;
+  /** Live bounding-box geometry while redrawing an oval. */
+  ovalDraft?: OvalGeometry | null;
   /** Tap an area: the taps so far, in picture fractions. */
   taps?: readonly { x: number; y: number; add: boolean }[];
   /** Tap an area: the keyboard tap point, or null when it is not shown. */
@@ -83,9 +86,11 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
 
   const W = 1000, H = 1000 * aspect;
   const contour = useMemo(() => alpha && style !== 'grey' ? maskContourPath(alpha, size.width, size.height, W, H) : '', [alpha, size, style, W, H]);
-  const outline = selected && selected.kind === 'radial' ? (
-    <ellipse cx={selected.cx * W} cy={selected.cy * H} rx={selected.rx * W} ry={selected.ry * W}
-      transform={`rotate(${selected.angle ?? 0} ${selected.cx * W} ${selected.cy * H})`} className="v3-mask-line is-dashed" />
+  const oval = ovalDraft ?? (selected?.kind === 'radial' ? selected : null);
+  const outline = oval ? (
+    <ellipse cx={oval.cx * W} cy={oval.cy * H} rx={oval.rx * W} ry={oval.ry * W}
+      transform={`rotate(${oval.angle ?? 0} ${oval.cx * W} ${oval.cy * H})`} className="v3-mask-line is-dashed"
+      data-testid={ovalDraft ? 'v3-oval-draft' : undefined} />
   ) : selected && selected.kind === 'linear' ? (() => {
     const x1 = selected.x1 * W, y1 = selected.y1 * H, x2 = selected.x2 * W, y2 = selected.y2 * H;
     const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;

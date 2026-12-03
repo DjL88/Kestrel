@@ -14,6 +14,7 @@
 import { gradeHueFamily } from '../../../core/colourGrade';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COLOUR_POP_CHOICES, COLOUR_POP_WIDTH, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
+import { defaultOval, ovalFromDrag, visibleCentre } from '../../../core/ovalPlacement';
 import { DEFAULT_FRAMING } from '../../../core/photoFraming';
 import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/similarArea';
 import {
@@ -33,6 +34,7 @@ import { samplePicture } from '../live/sample';
 import { useV3Settings, OVERLAY_STYLES, type OverlayStyle } from '../settings';
 import { useSay } from '../shellContext';
 import { T, known, say, signedValue, percent, type TextKey } from '../text';
+import { CANVAS_CONTENT } from './CanvasLayer';
 import { ColourPopPicker } from './ColourPopPicker';
 import { NumberField } from './CropTool';
 import { useMaskPen, type PenResult, type PlaceMode } from './BrushLayer';
@@ -221,7 +223,17 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
       case 'subject': return subjectLayer(maskId, subjectFor, fk);
       case 'background': return backgroundLayer(maskId, subjectFor, fk);
       case 'gradient': return gradientLayer(maskId);
-      case 'oval': return ovalLayer(maskId);
+      case 'oval': {
+        // Keep the V2 eye-sized default in the part of the photo the photographer can see.
+        // Read after zoom/pan, at the point of creation; apply only to hand-placed ovals.
+        const content = document.querySelector(`${CANVAS_CONTENT}[role="img"]`);
+        const frame = content?.closest('[data-testid="v3-edit-canvas"]');
+        const photoRect = content?.getBoundingClientRect();
+        const viewRect = frame?.getBoundingClientRect();
+        const centre = photoRect && viewRect ? visibleCentre(viewRect, photoRect) : null;
+        const photoAspect = photoRect?.width ? photoRect.height / photoRect.width : aspect;
+        return ovalLayer(maskId, defaultOval(photoAspect, centre));
+      }
       case 'brush': return brushLayer(maskId);
       case 'whole': {
         const brush = brushLayer(maskId);
@@ -315,8 +327,9 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     if (result.mode === 'gradient' && Math.hypot(last.x - first.x, last.y - first.y) > 0.01) {
       change(updateLayer(masks, selected.id, (m) => (m.kind === 'linear' ? { ...m, x1: first.x, y1: first.y, x2: last.x, y2: last.y } : m)), T.maskKindGradient);
     } else if (result.mode === 'oval') {
-      const rx = Math.max(0.01, Math.abs(last.x - first.x)), ry = Math.max(0.01, Math.abs(last.y - first.y) * aspect);
-      change(updateLayer(masks, selected.id, (m) => (m.kind === 'radial' ? { ...m, cx: first.x, cy: first.y, rx, ry } : m)), T.maskKindOval);
+      const drawn = ovalFromDrag(first, last, aspect);
+      change(updateLayer(masks, selected.id, (m) => (m.kind === 'radial'
+        ? { ...m, ...(drawn ?? { cx: first.x, cy: first.y }) } : m)), T.maskKindOval);
     } else if (result.mode === 'brush') {
       const strokes = strokesFromPoints(result.points, brushSize / 200, result.erase, Boolean(selected.invert), result.isPen);
       if (strokes.length) change(addStrokes(masks, selected.id, strokes), T.histMaskPainted);
@@ -365,11 +378,14 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const gradient = selected ? gradientFields(selected) : null;
   const hint = mode === 'tap' ? (reading ? T.maskTapReading : byPack ? T.maskTapHintPack : T.maskTapHintMore) : mode === 'gradient' ? T.maskDragGradient : mode === 'oval' ? T.maskDragOval : mode === 'brush' ? T.maskBrushHint : null;
 
+  const ovalDraft = mode === 'oval' && stroke && stroke.points.length > 1
+    ? ovalFromDrag(stroke.points[0], stroke.points[stroke.points.length - 1], aspect) : null;
+
   return (
     <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
       {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{photo.edit.status === "queued" ? T.statusQueued : say("summaryWorking", { done: 0, total: 1 })}</p>}
       <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show && !sampling} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
-        stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null}
+        stroke={stroke && mode !== 'oval' ? { ...stroke, radius: brushSize / 200 } : null} ovalDraft={ovalDraft}
         taps={mode === 'tap' ? (tapping.current?.taps ?? []) : []} tapPoint={mode === 'tap' ? tapPoint : null}
         tapPointLabel={say('maskTapPoint', { x: Math.round(tapPoint.x * 100), y: Math.round(tapPoint.y * 100) })} />
 
