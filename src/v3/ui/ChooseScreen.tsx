@@ -212,11 +212,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
   const [clientOnly, setClientOnly] = useState(false);
   const shown = useMemo(() => {
-    const searched = search ? snapshot.photos.filter((photo) => search.ids.has(photo.id)) : snapshot.photos;
-    // The selected photo stays its folded burst's visible tile, so a settling ranking never folds it away (filters.ts).
-    const visible = visiblePhotos(searched, filter, stackBursts, openBurst, selectedId);
-    const kinded = kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
-    return clientOnly && clientPicks ? kinded.filter((photo) => clientPicks.ids.has(photo.id)) : kinded;
+    // Every active filter runs before folding bursts: a matching non-cover frame must remain visible.
+    // Keep the selected cover only while it still matches, even when the ranking changes in the background.
+    return visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId, (photo) =>
+      (!search || search.ids.has(photo.id))
+      && (!kindShown || subjectOf(photo).kind === kindShown)
+      && (!clientOnly || !clientPicks || clientPicks.ids.has(photo.id)));
   }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);

@@ -76,7 +76,8 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
 /**
  * The photos to show. With `stackBursts`, a burst shows only its best frame (rank 0) unless it is the burst the person
  * opened (`openGroup`). A burst whose best frame is filtered out still shows its best remaining frame, so a filter
- * never hides a matching photo just because of grouping.
+ * never hides a matching photo just because of grouping. `accept` applies any additional active filters (search,
+ * subject, client picks) before that representative is chosen, including for an open burst.
  *
  * `keep` is the selected photo: when it is a frame of a folded burst, it stays that stack's visible tile, whatever the
  * ranking says. Otherwise the stack's cover could change under it (the ranking settles after "All measured") and fold
@@ -85,8 +86,9 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
  */
 export function visiblePhotos<P extends FilterPhoto>(
   photos: readonly P[], filter: ChooseFilter, stackBursts: boolean, openGroup: string | null, keep: string | null = null,
+  accept: (photo: P) => boolean = () => true,
 ): P[] {
-  const matching = photos.filter((photo) => matchesFilter(photo, filter));
+  const matching = photos.filter((photo) => matchesFilter(photo, filter) && accept(photo));
   if (!stackBursts) return matching;
   const shown = new Map<string, P>();
   for (const photo of matching) {
