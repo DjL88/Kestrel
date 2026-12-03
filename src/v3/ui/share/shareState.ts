@@ -13,6 +13,7 @@ import { OVERLAY_FONTS, readRowsBlock, type OverlayFontId, type OverlayPreset } 
 import { commit, newShareDoc, redo, seedPhotos, startHistory, undo, type PhotoShare, type ShareDoc, type ShareHistory } from '../../../core/shareDoc';
 import type { V3ExportFormat, V3Photo } from '../../contract';
 import { indexedDbBackend } from '../../engine/persistence';
+import { restoredPhotoKey } from '../../engine/projectBackup';
 import { SHARE_DB, SHARE_STORE, openShareKeep, shareKey, type ShareKeep } from '../shareKeep';
 
 let history: ShareHistory = startHistory(newShareDoc());
@@ -59,7 +60,7 @@ const looked = new Set<string>();
  * window), and every change is kept shortly after it is made. A photo already changed in this window keeps its change.
  */
 export function useKeptShares(photos: readonly V3Photo[], doc: ShareDoc) {
-  const keys = useMemo(() => new Map(photos.map((p) => [p.id, shareKey(p)])), [photos]);
+  const keys = useMemo(() => new Map(photos.map((p) => [p.id, p.backupProjectId ? restoredPhotoKey(p.backupProjectId, shareKey(p)) : shareKey(p)])), [photos]);
   useEffect(() => {
     const ask = [...keys].filter(([id]) => !looked.has(id));
     if (!ask.length) return;

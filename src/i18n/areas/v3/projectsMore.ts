@@ -1,9 +1,11 @@
+import { projectBackup } from "./projectBackup";
 /**
  * InFlight V3 Projects home and Add, the V2 parts brought back: sort the list, Recently deleted (30 days, Restore or
  * Delete now), and XMP sidecars (read when added with the photos, saved from the open shoot). British English source;
  * drafts for every full language are in `projectsMoreDrafts.ts`.
  */
 export const projectsMore = {
+  ...projectBackup,
   projectsSort: "Sort",
   projectsSortEdited: "Last edited",
   projectsSortName: "Name",

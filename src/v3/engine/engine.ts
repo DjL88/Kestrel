@@ -20,6 +20,7 @@ import type {
 } from '../contract';
 import type { V3Place } from '../contract';
 import { EDITING_ALL_JOB } from '../contract';
+import { BACKUP_PHOTO_LIMIT, fingerprint, loadBackupSeed, makeBackup, matchBackup, restoredMatchKey, restoredPhotoKey, restoredProjectId, type BackupPhoto } from './projectBackup';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -151,6 +152,7 @@ interface Rec {
   id: string;
   file: Source;
   key: string;
+  storageKey?: string;
   order: number;
   kind: V3Kind;
   photo: V3Photo;
@@ -705,8 +707,7 @@ export function createV3Engine(): V3Engine {
   const currentOff = (rec: Rec): V3AutoPart[] | undefined => (rec.history ? rec.history.present.off : rec.restoredOff);
   const currentFraming = (rec: Rec): PhotoFraming | null => (rec.history ? rec.history.present.framing ?? null : rec.restoredFraming);
 
-  const persist = (rec: Rec) => {
-    if (disposed) return;
+  const savedPhoto = (rec: Rec): PersistedPhoto => {
     const value: PersistedPhoto = {
       decision: rec.photo.decision, rating: rec.photo.rating, picked: rec.photo.picked,
       recipe: currentRecipe(rec), strength: rec.strength,
@@ -726,7 +727,42 @@ export function createV3Engine(): V3Engine {
       for (const pending of rec.pendingCopies) if (!copies.includes(pending.n)) copies.push(pending.n);
       if (copies.length) value.copies = copies.sort((x, y) => x - y);
     }
-    store.write(rec.key, value);
+    return value;
+  };
+  const persist = (rec: Rec) => {
+    if (!disposed) store.write(rec.storageKey ?? rec.key, savedPhoto(rec));
+  };
+  let backupScope: string | null = null;
+  let backupSeed: ReturnType<typeof loadBackupSeed> | null = null;
+  // Re-adding a large shoot must not issue hundreds of simultaneous full-file reads.
+  let verifyingBackup: Promise<unknown> = Promise.resolve();
+  const setBackupProject = (id: string | null) => {
+    const scope = restoredProjectId(id);
+    if (backupScope !== scope) {
+      backupScope = scope;
+      backupSeed = scope ? loadBackupSeed(scope).catch(() => null) : null;
+    }
+  };
+  const backupProject = async (title: string): Promise<Blob> => {
+    const roots = recs.filter((rec) => !rec.copyOf);
+    if (!roots.length || roots.length > BACKUP_PHOTO_LIMIT || admitHead < admitQueue.length ||
+      recs.some((rec) => rec.photo.stage !== 'measured' || !rec.photo.restored || rec.pendingCopies.length)) {
+      throw new Error('Project not ready for backup');
+    }
+    // Take one consistent collection of the recipes before reading any original.
+    const planned = roots.map((rec) => ({
+      rec, name: rec.file.name, size: rec.file.size, edit: structuredClone(savedPhoto(rec)),
+      copies: copiesOf(rec).map((copy) => ({ number: copy.copyNumber, edit: structuredClone(savedPhoto(copy)) })),
+    }));
+    const photos: BackupPhoto[] = [];
+    for (const { rec, ...photo } of planned) {
+      if (!live(rec)) throw new Error('Project closed during backup');
+      const bytes = await bytesOf(rec);
+      if (bytes.size !== photo.size) throw new Error('Original changed');
+      photos.push({ ...photo, sha256: await fingerprint(bytes, rec.importStop?.signal) });
+    }
+    if (planned.some(({ rec }) => !live(rec))) throw new Error('Project closed during backup');
+    return makeBackup(title, photos);
   };
 
   // ---------------------------------------------------------------- second versions (copies)
@@ -753,7 +789,7 @@ export function createV3Engine(): V3Engine {
       edit: { ...emptyEdit(), recipe, strength, framing, ...(byHand !== null ? { byHand } : {}), ...(saved ? preparedEdit(saved) : {}) },
     };
     const rec: Rec = {
-      id, file: root.file, key: `${root.key}#copy${n}`, order: root.order, kind: root.kind, photo, history: null, strength,
+      id, file: root.file, key: `${root.key}#copy${n}`, storageKey: root.storageKey ? `${root.storageKey}#copy${n}` : undefined, order: root.order, kind: root.kind, photo, history: null, strength,
       restoredRecipe: recipe, restoredManual: saved ? saved.manual : currentManual(source), restoredOff: saved ? saved.off : currentOff(source),
       restoredFraming: framing, editRestored: false, sensorMeasureTried: true, fullPixels: root.fullPixels,
       touched: { decision: !saved, rating: !saved, picked: !saved, edit: false }, renderTimer: null, renderSeq: 0,
@@ -880,10 +916,28 @@ export function createV3Engine(): V3Engine {
     // `restored` turns true only once the kept choices are back (or there are none, or the store could not be read), so
     // anything that fills in choices from elsewhere (XMP sidecars) waits for it and never overrides the person's own.
     let saved: Awaited<ReturnType<typeof store.read>> = null;
-    try { saved = await store.read(rec.key); } catch { saved = null; }
+    let seeded: BackupPhoto | null = null;
+    const scope = backupScope, seed = backupSeed;
+    if (scope) {
+      rec.storageKey = restoredPhotoKey(scope, rec.key);
+      try {
+        const backup = await seed;
+        if (backup && live(rec)) {
+          const check = verifyingBackup.then(() => live(rec) && !rec.importStop?.signal.aborted
+            ? matchBackup(backup, rec.file, () => bytesOf(rec), rec.importStop?.signal) : null).catch(() => null);
+          verifyingBackup = check;
+          seeded = await check;
+        }
+      } catch { /* no proven match: never apply the backed-up edits */ }
+      if (!live(rec)) return;
+      if (seeded) rec.storageKey = restoredMatchKey(scope, seeded);
+    }
+    try { saved = await store.read(rec.storageKey ?? rec.key); } catch { saved = null; }
+    saved ??= seeded?.edit ?? null;
     if (!live(rec)) return;
-    if (!saved) { setPhoto(rec, { restored: true }); return; }
-    const patch: Partial<V3Photo> = { restored: true };
+    const restored = { restored: true, ...(scope ? { backupMatched: Boolean(seeded) } : {}) };
+    if (!saved) { setPhoto(rec, restored); return; }
+    const patch: Partial<V3Photo> = restored;
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
@@ -913,7 +967,7 @@ export function createV3Engine(): V3Engine {
       // Reserve the saved numbers before reading them: a copy made meanwhile (Ctrl+') must not take "Copy 2" and
       // overwrite the stored one.
       rec.pendingCopies = saved.copies.map((n) => ({ n, saved: null, loading: true }));
-      const found = await Promise.all(saved.copies.map(async (n) => ({ n, saved: await store.read(`${rec.key}#copy${n}`) })));
+      const found = await Promise.all(saved.copies.map(async (n) => ({ n, saved: await store.read(`${rec.storageKey ?? rec.key}#copy${n}`) ?? seeded?.copies.find((copy) => copy.number === n)?.edit ?? null })));
       if (!live(rec)) return;
       for (const read of found) {
         const pending = rec.pendingCopies.find((p) => p.n === read.n);
@@ -1312,6 +1366,7 @@ export function createV3Engine(): V3Engine {
     const id = `p${(nextId += 1)}`;
     const photo: V3Photo = {
       id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
+      ...(backupScope ? { backupProjectId: backupScope } : {}),
       thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
       decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null, restored: false,
     };
@@ -3748,6 +3803,8 @@ export function createV3Engine(): V3Engine {
       return () => { listeners.delete(listener); };
     },
     retryPhotoSave: store.flush,
+    setBackupProject,
+    backupProject,
     addFiles,
     clear,
     setDecision,

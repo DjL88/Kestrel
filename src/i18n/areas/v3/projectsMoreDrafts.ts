@@ -1,3 +1,4 @@
+import { projectBackupDrafts } from "./projectBackup";
 import type { FragmentDrafts } from './source';
 import type { projectsMore } from './projectsMore';
 
@@ -7,6 +8,7 @@ import type { projectsMore } from './projectsMore';
  */
 export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
   cy: {
+    ...projectBackupDrafts.cy,
     projectsSort: "Trefnu", projectsSortEdited: "Golygwyd ddiwethaf", projectsSortName: "Enw", projectsSortCreated: "Mwyaf newydd",
     projectRemoveToDeleted: "Tynnu {name} o’r rhestr? Bydd yn aros yn Wedi’u dileu’n ddiweddar am 30 diwrnod. Mae eich lluniau a’ch dewisiadau’n aros.",
     projectsDeletedHeading: "Wedi’u dileu’n ddiweddar ({count})", projectsDeletedLead: "Yn cael eu cadw am 30 diwrnod, yna wedi mynd. Nid yw eich lluniau a’r rhai gwreiddiol byth yn cael eu cyffwrdd.",
@@ -21,6 +23,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Ffeiliau XMP heb eu defnyddio: {count}. Does dim un llun unigol gyda’r enw hwnnw.",
   },
   gd: {
+    ...projectBackupDrafts.gd,
     projectsSort: "Seòrsaich", projectsSortEdited: "Deasaichte mu dheireadh", projectsSortName: "Ainm", projectsSortCreated: "As ùire",
     projectRemoveToDeleted: "A bheil thu airson {name} a thoirt far an liosta? Fanaidh e ann an Sguabte o chionn goirid fad 30 latha. Fanaidh na dealbhan is na roghainnean agad.",
     projectsDeletedHeading: "Sguabte o chionn goirid ({count})", projectsDeletedLead: "Air an cumail fad 30 latha, an uairsin falbhaidh iad. Cha bheanar ris na dealbhan no na tùsan agad idir.",
@@ -35,6 +38,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Faidhlichean XMP gun chleachdadh: {count}. Chan eil aon dealbh leis an ainm sin.",
   },
   ga: {
+    ...projectBackupDrafts.ga,
     projectsSort: "Sórtáil", projectsSortEdited: "Curtha in eagar is déanaí", projectsSortName: "Ainm", projectsSortCreated: "Is nuaí",
     projectRemoveToDeleted: "{name} a bhaint den liosta? Fanfaidh sé in Scriosta le déanaí ar feadh 30 lá. Fanann do ghrianghraif agus do roghanna.",
     projectsDeletedHeading: "Scriosta le déanaí ({count})", projectsDeletedLead: "Coinnithe ar feadh 30 lá, ansin imithe. Ní bhaintear riamh le do ghrianghraif ná leis na bunchóipeanna.",
@@ -49,6 +53,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Comhaid XMP nár úsáideadh: {count}. Níl aon ghrianghraf aonair leis an ainm sin.",
   },
   fr: {
+    ...projectBackupDrafts.fr,
     projectsSort: "Trier", projectsSortEdited: "Dernière modification", projectsSortName: "Nom", projectsSortCreated: "Plus récents",
     projectRemoveToDeleted: "Retirer {name} de la liste ? Il reste 30 jours dans Supprimés récemment. Vos photos et vos choix restent.",
     projectsDeletedHeading: "Supprimés récemment ({count})", projectsDeletedLead: "Gardés 30 jours, puis effacés. Vos photos et vos originaux ne sont jamais touchés.",
@@ -63,6 +68,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Fichiers XMP non utilisés : {count}. Aucune photo unique ne porte ce nom.",
   },
   de: {
+    ...projectBackupDrafts.de,
     projectsSort: "Sortieren", projectsSortEdited: "Zuletzt bearbeitet", projectsSortName: "Name", projectsSortCreated: "Neueste",
     projectRemoveToDeleted: "{name} aus der Liste entfernen? Es bleibt 30 Tage in Zuletzt gelöscht. Ihre Fotos und Entscheidungen bleiben.",
     projectsDeletedHeading: "Zuletzt gelöscht ({count})", projectsDeletedLead: "30 Tage aufbewahrt, dann weg. Ihre Fotos und Originale werden nie angefasst.",
@@ -77,6 +83,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "XMP-Dateien nicht verwendet: {count}. Kein einzelnes Foto hat diesen Namen.",
   },
   es: {
+    ...projectBackupDrafts.es,
     projectsSort: "Ordenar", projectsSortEdited: "Última edición", projectsSortName: "Nombre", projectsSortCreated: "Más recientes",
     projectRemoveToDeleted: "¿Quitar {name} de la lista? Se queda 30 días en Eliminados recientemente. Tus fotos y decisiones se quedan.",
     projectsDeletedHeading: "Eliminados recientemente ({count})", projectsDeletedLead: "Se guardan 30 días y luego desaparecen. Tus fotos y originales nunca se tocan.",
@@ -91,6 +98,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Archivos XMP sin usar: {count}. Ninguna foto única tiene ese nombre.",
   },
   nl: {
+    ...projectBackupDrafts.nl,
     projectsSort: "Sorteren", projectsSortEdited: "Laatst bewerkt", projectsSortName: "Naam", projectsSortCreated: "Nieuwste",
     projectRemoveToDeleted: "{name} uit de lijst halen? Het blijft 30 dagen in Recent verwijderd. Je foto's en keuzes blijven.",
     projectsDeletedHeading: "Recent verwijderd ({count})", projectsDeletedLead: "30 dagen bewaard, daarna weg. Je foto's en originelen worden nooit aangeraakt.",
@@ -105,6 +113,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "XMP-bestanden niet gebruikt: {count}. Geen enkele foto heeft die naam.",
   },
   it: {
+    ...projectBackupDrafts.it,
     projectsSort: "Ordina", projectsSortEdited: "Ultima modifica", projectsSortName: "Nome", projectsSortCreated: "Più recenti",
     projectRemoveToDeleted: "Togliere {name} dall'elenco? Resta 30 giorni in Eliminati di recente. Le tue foto e le tue scelte restano.",
     projectsDeletedHeading: "Eliminati di recente ({count})", projectsDeletedLead: "Conservati 30 giorni, poi spariscono. Le tue foto e gli originali non vengono mai toccati.",
@@ -119,6 +128,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "File XMP non usati: {count}. Nessuna singola foto ha quel nome.",
   },
   pt: {
+    ...projectBackupDrafts.pt,
     projectsSort: "Ordenar", projectsSortEdited: "Última edição", projectsSortName: "Nome", projectsSortCreated: "Mais recentes",
     projectRemoveToDeleted: "Retirar {name} da lista? Fica 30 dias em Eliminados recentemente. As suas fotos e escolhas ficam.",
     projectsDeletedHeading: "Eliminados recentemente ({count})", projectsDeletedLead: "Guardados 30 dias, depois desaparecem. As suas fotos e originais nunca são tocados.",
@@ -133,6 +143,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Ficheiros XMP não usados: {count}. Nenhuma foto única tem esse nome.",
   },
   da: {
+    ...projectBackupDrafts.da,
     projectsSort: "Sortér", projectsSortEdited: "Senest redigeret", projectsSortName: "Navn", projectsSortCreated: "Nyeste",
     projectRemoveToDeleted: "Fjern {name} fra listen? Den bliver i Senest slettet i 30 dage. Dine fotos og valg bliver.",
     projectsDeletedHeading: "Senest slettet ({count})", projectsDeletedLead: "Gemt i 30 dage, derefter væk. Dine fotos og originaler røres aldrig.",
@@ -147,6 +158,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "XMP-filer ikke brugt: {count}. Intet enkelt foto har det navn.",
   },
   sv: {
+    ...projectBackupDrafts.sv,
     projectsSort: "Sortera", projectsSortEdited: "Senast redigerad", projectsSortName: "Namn", projectsSortCreated: "Nyaste",
     projectRemoveToDeleted: "Ta bort {name} från listan? Den ligger kvar i Nyligen raderade i 30 dagar. Dina foton och val finns kvar.",
     projectsDeletedHeading: "Nyligen raderade ({count})", projectsDeletedLead: "Sparas i 30 dagar, sedan borta. Dina foton och original rörs aldrig.",
@@ -161,6 +173,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "XMP-filer som inte användes: {count}. Inget enskilt foto har det namnet.",
   },
   nb: {
+    ...projectBackupDrafts.nb,
     projectsSort: "Sorter", projectsSortEdited: "Sist redigert", projectsSortName: "Navn", projectsSortCreated: "Nyeste",
     projectRemoveToDeleted: "Fjerne {name} fra listen? Den blir liggende i Nylig slettet i 30 dager. Bildene og valgene dine blir.",
     projectsDeletedHeading: "Nylig slettet ({count})", projectsDeletedLead: "Beholdes i 30 dager, så borte. Bildene og originalene dine røres aldri.",
@@ -175,6 +188,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "XMP-filer ikke brukt: {count}. Ingen enkeltbilder har det navnet.",
   },
   fi: {
+    ...projectBackupDrafts.fi,
     projectsSort: "Järjestä", projectsSortEdited: "Viimeksi muokattu", projectsSortName: "Nimi", projectsSortCreated: "Uusimmat",
     projectRemoveToDeleted: "Poistetaanko {name} luettelosta? Se pysyy Äskettäin poistetuissa 30 päivää. Kuvasi ja valintasi säilyvät.",
     projectsDeletedHeading: "Äskettäin poistetut ({count})", projectsDeletedLead: "Säilytetään 30 päivää, sitten poissa. Kuviisi ja alkuperäisiin ei koskaan kosketa.",
@@ -189,6 +203,7 @@ export const projectsMoreDrafts: FragmentDrafts<typeof projectsMore> = {
     msgXmpUnused: "Käyttämättömät XMP-tiedostot: {count}. Millään yksittäisellä kuvalla ei ole sitä nimeä.",
   },
   is: {
+    ...projectBackupDrafts.is,
     projectsSort: "Raða", projectsSortEdited: "Síðast breytt", projectsSortName: "Nafn", projectsSortCreated: "Nýjast",
     projectRemoveToDeleted: "Fjarlægja {name} af listanum? Það verður áfram í Nýlega eytt í 30 daga. Myndirnar þínar og val haldast.",
     projectsDeletedHeading: "Nýlega eytt ({count})", projectsDeletedLead: "Geymt í 30 daga, síðan horfið. Aldrei er hreyft við myndunum þínum eða frumritum.",
