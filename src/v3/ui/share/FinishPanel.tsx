@@ -131,16 +131,42 @@ function TextField({ value, label, onCommit }: { value: string; label: string; o
   );
 }
 
-function Slider({ label, value, min, max, step, show, onCommit }: { label: string; value: number; min: number; max: number; step: number; show: (v: number) => string; onCommit: (v: number) => void }) {
+type FinishChange = (finish: ShareFinish) => ShareFinish;
+type FinishPreviewCommit = (change: FinishChange) => void;
+type FinishPreview = (change: FinishChange | null) => void;
+
+function Slider({ label, value, min, max, step, show, onCommit, onDraft }: {
+  label: string; value: number; min: number; max: number; step: number; show: (v: number) => string;
+  onCommit: (v: number) => void; onDraft?: (v: number | null) => void;
+}) {
   const id = useId();
   const [draft, setDraft] = useState<number | null>(null);
+  const latest = useRef<number | null>(null);
   const shown = draft ?? value;
-  const done = () => { if (draft !== null && draft !== value) onCommit(draft); setDraft(null); };
+  const clear = () => { latest.current = null; setDraft(null); onDraft?.(null); };
+  const done = () => {
+    const next = latest.current;
+    if (next === null) return;
+    clear();
+    if (next !== value) onCommit(next);
+  };
   return (
     <div className="v3-share-slider">
       <label htmlFor={id}>{label}</label>
       <input id={id} type="range" min={min} max={max} step={step} value={shown} aria-valuetext={show(shown)}
-        onChange={(event) => setDraft(Number(event.currentTarget.value))} onPointerUp={done} onKeyUp={done} onBlur={done} />
+        onChange={(event) => {
+          const next = Number(event.currentTarget.value);
+          latest.current = next;
+          setDraft(next);
+          onDraft?.(next);
+        }}
+        onPointerUp={done} onPointerCancel={clear} onKeyUp={done} onBlur={done}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || latest.current === null) return;
+          event.preventDefault();
+          event.stopPropagation();
+          clear();
+        }} />
       <output htmlFor={id}>{show(shown)}</output>
     </div>
   );
@@ -171,7 +197,7 @@ function PlaceField({ place }: { place: SharePlaceField }) {
   );
 }
 
-export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, markLocked = false, footer, place, snap = true, onSnap, canPaste = false, onCopy, onPaste, onTypeOnPhoto, onLineUp }: {
+export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, onPreview, presets, onPresets, library, onLibrary, markLocked = false, footer, place, snap = true, onSnap, canPaste = false, onCopy, onPaste, onTypeOnPhoto, onLineUp }: {
   tab: FinishTab;
   onTab: (tab: FinishTab) => void;
   finish: ShareFinish;
@@ -179,7 +205,8 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   scope: ApplyScope;
   onScope: (scope: ApplyScope) => void;
   counts: { selected: number; shapes: number; photos: number };
-  onChange: (change: (finish: ShareFinish) => ShareFinish) => void;
+  onChange: FinishPreviewCommit;
+  onPreview?: FinishPreview;
   presets: OverlayPreset[];
   onPresets: (presets: OverlayPreset[]) => void;
   library: LibraryMark[];
@@ -219,26 +246,26 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
         <button type="button" className="v3-button v3-small" onClick={onPaste} disabled={!canPaste} title={canPaste ? T.pasteTip : T.pasteNothing} aria-label={T.pasteTip} data-testid="v3-share-paste">{T.pasteOverlay}</button>
       </div>
       <div id="v3-share-tabpanel" role="tabpanel" aria-labelledby={`v3-share-tab-${tab}`} className="v3-share-tabpanel">
-        {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets}
+        {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} onPreview={onPreview} presets={presets} onPresets={onPresets}
           place={place} positionTools={<>
             {onLineUp && <LineUp testId="v3-share-lineup-text" onLineUp={(a) => onLineUp('text', a)} />}
             {onSnap && <SnapSwitch snap={snap} onSnap={onSnap} />}
           </>}
           onTypeOnPhoto={onTypeOnPhoto} />}
-        {tab === 'watermark' && <WatermarkTab locked={markLocked} finish={finish} onChange={onChange} library={library} onLibrary={onLibrary}
+        {tab === 'watermark' && <WatermarkTab locked={markLocked} finish={finish} onChange={onChange} onPreview={onPreview} library={library} onLibrary={onLibrary}
           place={<>
             {onLineUp && <LineUp testId="v3-share-lineup-mark" onLineUp={(a) => onLineUp('mark', a)} />}
             {onSnap && <SnapSwitch snap={snap} onSnap={onSnap} />}
           </>} />}
-        {tab === 'border' && <BorderTab finish={finish} onChange={onChange} />}
+        {tab === 'border' && <BorderTab finish={finish} onChange={onChange} onPreview={onPreview} />}
       </div>
       {footer}
     </div>
   );
 }
 
-function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positionTools, onTypeOnPhoto }: {
-  finish: ShareFinish; facts: OverlayFacts; onChange: (change: (f: ShareFinish) => ShareFinish) => void; presets: OverlayPreset[]; onPresets: (p: OverlayPreset[]) => void;
+function OverlayTab({ finish, facts, onChange, onPreview, presets, onPresets, place, positionTools, onTypeOnPhoto }: {
+  finish: ShareFinish; facts: OverlayFacts; onChange: FinishPreviewCommit; onPreview?: FinishPreview; presets: OverlayPreset[]; onPresets: (p: OverlayPreset[]) => void;
   place?: SharePlaceField; positionTools?: ReactNode; onTypeOnPhoto?: () => void;
 }) {
   const block = finish.overlay;
@@ -249,7 +276,8 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positi
   const [open, setOpen] = useState<string | null>(null);
   const on = block.on !== false;
   const box = cleanBox(block.box);
-  const setBox = (patch: Partial<typeof box>) => setBlock((b) => ({ ...b, box: { ...cleanBox(b.box), ...patch } }));
+  const boxChange = (patch: Partial<typeof box>): FinishChange => (f) => ({ ...f, overlay: { ...f.overlay, box: { ...cleanBox(f.overlay.box), ...patch } } });
+  const setBox = (patch: Partial<typeof box>) => onChange(boxChange(patch));
   return (
     <div className="v3-share-rows">
       <label className="v3-check v3-share-switch">
@@ -288,7 +316,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positi
                 <button type="button" className="v3-icon-button" aria-label={say('rowDown', { n })} title={say('rowDown', { n })} disabled={i === block.rows.length - 1} onClick={() => setBlock((b) => moveRow(b, i, i + 1))}>↓</button>
                 <button type="button" className="v3-icon-button" aria-label={say('rowRemove', { n })} title={say('rowRemove', { n })} onClick={() => setBlock((b) => removeRow(b, row.id))}>✕</button>
               </span>
-              {open === row.id && <RowLook row={row} n={n} onPatch={(patch) => setBlock((b) => updateRow(b, row.id, patch))} />}
+              {open === row.id && <RowLook row={row} n={n} onPatch={(patch) => setBlock((b) => updateRow(b, row.id, patch))} onSizeDraft={(size) => onPreview?.(size === null ? null : (f) => ({ ...f, overlay: updateRow(f.overlay, row.id, { size }) }))} />}
             </li>
           );
         })}
@@ -317,9 +345,9 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positi
       {box.on && (
         <div className="v3-share-box-controls">
           <ColourField label={T.boxColour} value={box.colour} onCommit={(colour) => setBox({ colour })} testId="v3-share-box-colour" />
-          <Slider label={T.boxOpacity} value={Math.round(box.opacity * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ opacity: v / 100 })} />
-          <Slider label={T.boxPadding} value={Math.round(box.padding * 100)} min={0} max={200} step={10} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ padding: v / 100 })} />
-          <Slider label={T.boxRadius} value={Math.round(box.radius * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ radius: v / 100 })} />
+          <Slider label={T.boxOpacity} value={Math.round(box.opacity * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onDraft={(v) => onPreview?.(v === null ? null : boxChange({ opacity: v / 100 }))} onCommit={(v) => setBox({ opacity: v / 100 })} />
+          <Slider label={T.boxPadding} value={Math.round(box.padding * 100)} min={0} max={200} step={10} show={(v) => say('percent', { value: v })} onDraft={(v) => onPreview?.(v === null ? null : boxChange({ padding: v / 100 }))} onCommit={(v) => setBox({ padding: v / 100 })} />
+          <Slider label={T.boxRadius} value={Math.round(box.radius * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onDraft={(v) => onPreview?.(v === null ? null : boxChange({ radius: v / 100 }))} onCommit={(v) => setBox({ radius: v / 100 })} />
         </div>
       )}
       <h3 className="v3-small-heading">{T.placeOn}</h3>
@@ -348,7 +376,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positi
 }
 
 /** One row's look (V2's row settings): style preset, font, size, weight, colour, capitals. */
-function RowLook({ row, n, onPatch }: { row: OverlayRow; n: number; onPatch: (patch: Partial<Omit<OverlayRow, 'id'>>) => void }) {
+function RowLook({ row, n, onPatch, onSizeDraft }: { row: OverlayRow; n: number; onSizeDraft?: (size: number | null) => void; onPatch: (patch: Partial<Omit<OverlayRow, 'id'>>) => void }) {
   const look = rowLook(row);
   return (
     <div className="v3-share-look" role="group" aria-label={say('rowLook', { n })}>
@@ -357,7 +385,7 @@ function RowLook({ row, n, onPatch }: { row: OverlayRow; n: number; onPatch: (pa
         options={(['title', 'normal', 'small'] as const).map((st) => ({ value: st, text: T[STYLE_WORDS[st]] }))} />
       <FontSelect label={say('rowLook', { n })} value={look.font} onPick={(font) => onPatch({ font })} testId="v3-share-row-font" />
       <Slider label={T.rowSize} value={Math.round(look.size * 1000) / 10} min={1.2} max={12} step={0.2} show={(v) => say('percent', { value: v })}
-        onCommit={(v) => onPatch({ size: v / 100 })} />
+        onDraft={(v) => onSizeDraft?.(v === null ? null : v / 100)} onCommit={(v) => onPatch({ size: v / 100 })} />
       <Segmented label={T.weightLabel} value={String(look.weight) as `${OverlayWeight}`}
         onPick={(w) => onPatch({ weight: Number(w) as OverlayWeight })}
         options={([400, 500, 600, 700] as const).map((w) => ({ value: String(w) as `${OverlayWeight}`, text: T[WEIGHT_WORDS[w]] }))} />
@@ -422,13 +450,14 @@ async function withoutGround(dataUrl: string): Promise<string | null> {
   return canvas.toDataURL('image/png');
 }
 
-function WatermarkTab({ finish, onChange, library, onLibrary, place, locked = false }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void; place?: ReactNode; locked?: boolean }) {
+function WatermarkTab({ finish, onChange, onPreview, library, onLibrary, place, locked = false }: { finish: ShareFinish; onChange: FinishPreviewCommit; onPreview?: FinishPreview; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void; place?: ReactNode; locked?: boolean }) {
   const mark = finish.watermark;
   const file = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<TextKey | null>(null);
   const [groundNote, setGroundNote] = useState<TextKey | null>(null);
   const [signing, setSigning] = useState<{ text: string; font: OverlayFontId } | null>(null);
-  const set = (patch: Partial<ShareWatermark>) => onChange((f) => ({ ...f, watermark: { ...f.watermark, ...patch } }));
+  const markChange = (patch: Partial<ShareWatermark>): FinishChange => (f) => ({ ...f, watermark: { ...f.watermark, ...patch } });
+  const set = (patch: Partial<ShareWatermark>) => onChange(markChange(patch));
   const use = (m: LibraryMark) => set(m.kind === 'image'
     ? { kind: 'image', imageData: m.imageData, libraryId: m.id }
     : { kind: 'signature', text: m.text ?? '', font: m.font ?? 'playfair', libraryId: m.id });
@@ -526,8 +555,8 @@ function WatermarkTab({ finish, onChange, library, onLibrary, place, locked = fa
       )}
       {mark.kind !== 'none' && (
         <>
-          <Slider label={T.markSize} value={Math.round(mark.size * 100)} min={2} max={30} step={1} show={(v) => say('percent', { value: v })} onCommit={(v) => set({ size: v / 100 })} />
-          <Slider label={T.markOpacity} value={Math.round(mark.opacity * 100)} min={10} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => set({ opacity: v / 100 })} />
+          <Slider label={T.markSize} value={Math.round(mark.size * 100)} min={2} max={30} step={1} show={(v) => say('percent', { value: v })} onDraft={(v) => onPreview?.(v === null ? null : markChange({ size: v / 100 }))} onCommit={(v) => set({ size: v / 100 })} />
+          <Slider label={T.markOpacity} value={Math.round(mark.opacity * 100)} min={10} max={100} step={5} show={(v) => say('percent', { value: v })} onDraft={(v) => onPreview?.(v === null ? null : markChange({ opacity: v / 100 }))} onCommit={(v) => set({ opacity: v / 100 })} />
           {mark.kind !== 'image' && (
             <>
               <h3 className="v3-small-heading">{T.markInk}</h3>
@@ -552,9 +581,10 @@ function WatermarkTab({ finish, onChange, library, onLibrary, place, locked = fa
   );
 }
 
-function BorderTab({ finish, onChange }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void }) {
+function BorderTab({ finish, onChange, onPreview }: { finish: ShareFinish; onChange: FinishPreviewCommit; onPreview?: FinishPreview }) {
   const border = finish.border;
-  const set = (patch: Partial<typeof border>) => onChange((f) => ({ ...f, border: { ...f.border, ...patch } }));
+  const borderChange = (patch: Partial<typeof border>): FinishChange => (f) => ({ ...f, border: { ...f.border, ...patch } });
+  const set = (patch: Partial<typeof border>) => onChange(borderChange(patch));
   return (
     <div className="v3-share-border">
       <Segmented label={T.tabBorder} value={border.kind} testId="v3-share-border-kind"
@@ -563,7 +593,7 @@ function BorderTab({ finish, onChange }: { finish: ShareFinish; onChange: (chang
       {border.kind !== 'none' && (
         <>
           {border.kind === 'custom' && <ColourField label={T.borderPick} value={border.colour ?? '#2f4f4f'} onCommit={(colour) => set({ colour })} testId="v3-share-border-colour" />}
-          <Slider label={T.borderWidth} value={border.width} min={1} max={MAX_BORDER_PERCENT} step={1} show={(v) => say('percent', { value: v })} onCommit={(width) => set({ width })} />
+          <Slider label={T.borderWidth} value={border.width} min={1} max={MAX_BORDER_PERCENT} step={1} show={(v) => say('percent', { value: v })} onDraft={(width) => onPreview?.(width === null ? null : borderChange({ width }))} onCommit={(width) => set({ width })} />
           <label className="v3-check">
             <input type="checkbox" checked={!!border.deeperBottom} onChange={(event) => set({ deeperBottom: event.currentTarget.checked })} />
             <span>{T.borderDeeper}</span>
