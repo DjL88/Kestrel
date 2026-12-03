@@ -269,3 +269,40 @@ test('photos being edited always belong to an engine job with an id, so Jobs can
     engine.dispose();
   });
 });
+
+test('stopping the batch keeps the photo on screen and a separate Edit now request', async (t) => {
+  const { EDITING_ALL_JOB } = await import('../contract');
+  for (const stopAll of [false, true]) {
+    await t.test(stopAll ? 'Stop all background editing' : 'Stop this Editing your best job', async () => {
+      rows.clear();
+      sent.length = 0;
+      const { engine, id, photo } = await openShoot();
+      try {
+        holdBackground = true;
+        for (const name of NAMES) engine.setPicked(id(name), true);
+        engine.editPicks({ auto: true });
+        await settle(() => analysesOf(id('a.jpg')).length === 1);
+        const batch = editJobs(engine).find((job) => job.status === 'running')!;
+        engine.setFocus(id('b.jpg'));
+        engine.editNow(id('c.jpg'));
+        assert.equal(photo('b.jpg').edit.status, 'queued', 'the on-screen request is waiting for the single slot');
+        assert.equal(photo('c.jpg').edit.status, 'queued', 'Edit now is waiting for the single slot');
+
+        engine.stopJob(stopAll ? EDITING_ALL_JOB : batch.id);
+
+        assert.equal(editJobs(engine).find((job) => job.id === batch.id)?.status, 'stopped');
+        assert.equal(photo('d.jpg').edit.status, 'none', 'an ordinary batch pick stops');
+        assert.equal(photo('b.jpg').edit.status, 'queued', 'Stop must not discard the photo on screen');
+        assert.equal(photo('c.jpg').edit.status, 'queued', 'Stop must not discard a separate Edit now request');
+        releaseBackground();
+        await settle(() => ['b.jpg', 'c.jpg'].every((name) => photo(name).edit.status === 'ready'));
+        for (const name of ['b.jpg', 'c.jpg']) assert.deepEqual(analysesOf(id(name)).map((s) => s.lane), ['foreground']);
+        assert.deepEqual(analysesOf(id('d.jpg')), []);
+        assert.equal(photo('d.jpg').picked, true, 'Stop keeps the pick');
+      } finally {
+        releaseBackground();
+        engine.dispose();
+      }
+    });
+  }
+});
