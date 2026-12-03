@@ -1,3 +1,4 @@
+import { openMaskAdd } from './v3-edit-helpers';
 import { expect, test, type Page } from '@playwright/test';
 
 // The subject outline pack's outline arrives after Edit opened (as the real SAM 2.1 encoder's 10–13 s in a browser,
@@ -73,6 +74,7 @@ test('a subject outline that lands after Edit opened becomes the subject, never 
     test.info().annotations.push({ type: 'path', description: 'used directly (the picture does not use the subject)' });
   }
   // The one-click Subject now says the outline pack drew it.
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-subject').click();
   await expect(page.getByTestId('v3-mask-drawn-by')).toHaveAttribute('data-drawn-by', 'outline-pack');
   expect(errors).toEqual([]);

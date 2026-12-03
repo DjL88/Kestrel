@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 // InFlight V3 "Places", Edit's Adjust, Frame, Masks and History (package P6a), on the desktop and phone projects, with
 // drawn photos (v3-edit-helpers.ts: 1200 × 800, synthetic). Screenshots go to V3_SHOTS when it is set.
@@ -169,6 +169,7 @@ test('Masks: an oval placed with number fields only; add, invert and remove each
   if (await subject.isDisabled()) await expect(subject).toHaveAttribute('title', /subject/i);
 
   // Add an oval (one step) and place it with the keyboard only.
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
   await expect(page.getByTestId('v3-mask-row')).toHaveCount(1);
   await expect(page.getByTestId('v3-mask-row')).toContainText('Area 1: Oval');
@@ -207,6 +208,7 @@ test('Masks: an oval placed with number fields only; add, invert and remove each
   await expect(centreX).toHaveValue('30');
 
   // A gradient limited to the brights: a sky with no model. Two areas listed, the helper is not.
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-gradient').click();
   await expect(page.getByTestId('v3-mask-row')).toHaveCount(2);
   await page.waitForTimeout(APART);
@@ -229,6 +231,7 @@ test('Masks: the brush paints with the mouse on a computer, erase is a switch, e
   test.skip(testInfo.project.name === 'phone', 'a finger moves the photo; painting is by pen or mouse');
   const errors = await open(page);
   await tab(page, 'Masks');
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-brush').click();
   await expect(page.getByTestId('v3-mask-row')).toContainText('Area 1: Brush');
   await expect(page.getByTestId('v3-mask-hint')).toContainText('Paint on the photo');
@@ -317,6 +320,7 @@ test('Masks: Colour Pop on the whole photo is a named, reversible adjustment', a
   };
   expect(await chroma()).toBeGreaterThan(6);
   await tab(page, 'Masks');
+  await openMaskAdd(page);
   await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
   await expect(page.getByTestId('v3-mask-row')).toContainText('Whole photo');
   const pick = page.getByRole('combobox', { name: /^Colour Pop/ });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 // V2's Edit controls back in V3, simpler (owner, 1 Dec 2026): More › Colour grading, More › Effects (dehaze, vignette,
 // grain) and every V2 mask slider (13 in all, Grain noise too) on each mask. Desktop and phone projects, drawn photos (v3-edit-helpers.ts, synthetic).
@@ -116,6 +116,7 @@ test('Masks: each area has 13 sliders (all of V2\'s, Grain noise too), in Light,
   test.setTimeout(240_000);
   const errors = await open(page);
   await tab(page, 'Masks');
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
   await expect(page.getByTestId('v3-mask-row')).toHaveCount(1);
   for (const [group, count] of [['light', 6], ['colour', 2], ['detail', 5]] as const) {

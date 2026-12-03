@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 test('Masks: Motion blur changes visible pixels after a keyboard commit and Undo restores them', async ({ page }, info) => {
   await openEdit(page, 2);
@@ -26,6 +26,7 @@ test('Masks: Motion blur changes visible pixels after a keyboard commit and Undo
   }
   const baseline = await snapshot();
   await page.getByRole('tab', { name: /^Masks/ }).click();
+  await openMaskAdd(page);
   await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
   await page.getByTestId('v3-mask-motion-blur').locator('summary').click();
   const amount = page.getByRole('slider', { name: /^Motion blur/ });

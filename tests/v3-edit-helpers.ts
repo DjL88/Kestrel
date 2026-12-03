@@ -50,3 +50,10 @@ export async function openEdit(page: Page, count = 3, { rest = false }: { rest?:
     await expect(sheet).toHaveAttribute('data-sheet', 'half');
   }
 }
+
+/** Open the Add Mask options as needed without dismissing an already open list. */
+export async function openMaskAdd(page: Page) {
+  const add = page.getByTestId('v3-mask-add-menu');
+  if (await add.getAttribute('aria-expanded') !== 'true') await add.click();
+  await expect(add).toHaveAttribute('aria-expanded', 'true');
+}
