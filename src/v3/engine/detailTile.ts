@@ -82,22 +82,30 @@ export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRe
   return cropRgb16(piece, { x: rect.x - outer.x, y: rect.y - outer.y, width: rect.width, height: rect.height });
 }
 
-/**
- * One tile at detail step `step` (> 1): the stage around it shrunk by `step` (area mean, as the working copy is shrunk)
- * and finished at that size with the whole shrunk picture's long edge, so its sharpening, texture and clarity reach the
- * same share of the picture as on the review picture and the export. `rect` is in original pixels, on the step's grid.
- */
-export function finishTileAt(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect, step: number): Rgb16Image {
-  if (step <= 1) return finishTile(stage, recipe, rect);
-  const edge = Math.max(Math.ceil(stage.width / step), Math.ceil(stage.height / step));
+/** The full-frame pixels a stepped tile reads, including finish context and the frame's sample-grid alignment. */
+export function stepTileBox(width: number, height: number, recipe: PhotoEdit, asked: V3PixelRect, step: number): V3PixelRect | null {
+  const rect = clipRect(width, height, asked);
+  if (!rect) return null;
+  const x = Math.floor(rect.x / step) * step, y = Math.floor(rect.y / step) * step;
+  const edge = Math.max(Math.ceil(width / step), Math.ceil(height / step));
   const margin = finishTileMargin(recipe, edge) * step;
-  const outer = clipRect(stage.width, stage.height, { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin })!;
-  // The outer box starts on the step's grid, so the shrunk piece's pixels are the shrunk picture's own.
+  const outer = clipRect(width, height, { x: x - margin, y: y - margin, width: rect.x + rect.width - x + 2 * margin, height: rect.y + rect.height - y + 2 * margin })!;
   const ox = Math.floor(outer.x / step) * step, oy = Math.floor(outer.y / step) * step;
-  const aligned = { x: ox, y: oy, width: outer.x + outer.width - ox, height: outer.y + outer.height - oy };
-  const piece = shrinkRegion(stage, aligned, step);
+  return { x: ox, y: oy, width: outer.x + outer.width - ox, height: outer.y + outer.height - oy };
+}
+
+/**
+ * One tile at detail step (>1), shrunk and finished at its true size. Any viewport stage is placed in full-frame
+ * coordinates so the origin, phase of the sample grid and the final partial image-edge block never change.
+ */
+export function finishTileAt(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect, step: number, region?: DetailRegion): Rgb16Image {
+  if (step <= 1) return finishTile(stage, recipe, rect);
+  const width = region?.fullWidth ?? stage.width, height = region?.fullHeight ?? stage.height;
+  const edge = Math.max(Math.ceil(width / step), Math.ceil(height / step));
+  const box = stepTileBox(width, height, recipe, rect, step)!;
+  const piece = shrinkRegion(stage, { ...box, x: box.x - (region?.x ?? 0), y: box.y - (region?.y ?? 0) }, step);
   finishStageRgb16(piece, recipe, edge);
-  const inner = { x: (rect.x - ox) / step, y: (rect.y - oy) / step, width: Math.ceil(rect.width / step), height: Math.ceil(rect.height / step) };
+  const inner = { x: (rect.x - box.x) / step, y: (rect.y - box.y) / step, width: Math.ceil(rect.width / step), height: Math.ceil(rect.height / step) };
   return cropRgb16(piece, { x: inner.x, y: inner.y, width: Math.min(inner.width, piece.width - inner.x), height: Math.min(inner.height, piece.height - inner.y) });
 }
 
@@ -135,9 +143,9 @@ export class DetailSession {
 
   /**
    * `region`: the stage is that region of the full-size develop (regionDetail.ts); tiles are asked for and returned in the
-   * full picture's pixels, and only tile-safe recipes are finished (the region path is used for no others).
+   * full picture's pixels, and only tile-safe recipes are finished. Only a native area staged from the full develop can serve step tiles.
    */
-  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string, readonly region: DetailRegion | null = null) {}
+  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string, readonly region: DetailRegion | null = null, private readonly nativeArea = false) {}
 
   get width(): number { return this.region?.fullWidth ?? this.stage.width; }
   get height(): number { return this.region?.fullHeight ?? this.stage.height; }
@@ -149,14 +157,22 @@ export class DetailSession {
    * Tiles for `rects` (original pixels), or null when the stage no longer matches the recipe (develop again), or 'outside'
    * when a region session doesn't hold one of them (develop the region around them, or the whole picture).
    * `step` > 1 (canvasView.ts detailStep) makes each at 1/step of the original's pixels per side, for a view between Fit
-   * and 100%; 1 is full size. A region session (the 100% view's region develop) serves full-size tiles only.
+   * and 100%; 1 is full size. A browser region session only serves full-size tiles.
    */
   tiles(
     recipe: PhotoEdit, rects: readonly V3PixelRect[], step = 1, covers: (rects: readonly V3PixelRect[]) => boolean = () => true,
   ): { rect: V3PixelRect; picture: Rgb16Image }[] | null | 'outside' {
     if (editStageKey(recipe) !== this.stageKey) return null;
     const at = Number.isInteger(step) && step > 1 ? step : 1;
-    if (this.region && (at > 1 || !finishTileSafe(recipe) || !covers(rects))) return 'outside';
+    if (this.region && (!finishTileSafe(recipe) || !covers(rects) || (at > 1 && (!this.nativeArea || at > 4)))) return 'outside';
+    if (this.region && at > 1) {
+      const held = this.holds;
+      if (rects.some((r) => {
+        const box = stepTileBox(this.width, this.height, recipe, r, at);
+        return box && (box.x < held.x || box.y < held.y || box.x + box.width > held.x + held.width
+          || box.y + box.height > held.y + held.height);
+      })) return 'outside';
+    }
     const key = recipeKey(recipe);
     const ox = this.region?.x ?? 0, oy = this.region?.y ?? 0;
     const out: { rect: V3PixelRect; picture: Rgb16Image }[] = [];
@@ -171,7 +187,8 @@ export class DetailSession {
       if (picture) {
         this.cache.delete(cacheKey);
       } else if (this.region) {
-        picture = finishTile(this.stage, recipe, { ...rect, x: rect.x - ox, y: rect.y - oy }, Math.max(this.width, this.height));
+        picture = at > 1 ? finishTileAt(this.stage, recipe, rect, at, this.region)
+          : finishTile(this.stage, recipe, { ...rect, x: rect.x - ox, y: rect.y - oy }, Math.max(this.width, this.height));
         this.finishes += 1;
       } else if (finishTileSafe(recipe)) {
         picture = finishTileAt(this.stage, recipe, rect, at);

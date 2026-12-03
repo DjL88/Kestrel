@@ -3138,7 +3138,7 @@ export function createV3Engine(): V3Engine {
   const failedKey = (key: string | null) => (key === 'msgDevelopTimedOut' || key === 'msgEditTimedOut' ? 'msgDetailTimedOut' : 'msgDetailFailed');
 
   const openDetail = (
-    rec: Rec, recipe: PhotoEdit, restage = false, regionRects?: readonly V3PixelRect[], areaRects?: readonly V3PixelRect[],
+    rec: Rec, recipe: PhotoEdit, restage = false, regionRects?: readonly V3PixelRect[], areaRects?: readonly V3PixelRect[], step = 1,
   ): DetailState => {
     // Another photo's full detail goes first (one full-size picture at a time). A restage keeps the worker's kept develop,
     // and the slot the person's look already holds: let go, the next background pick would take it in between.
@@ -3152,7 +3152,7 @@ export function createV3Engine(): V3Engine {
       id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
     };
     // The region on screen and the subject, for the worker to stage around (regionDetail.ts regionFor).
-    const area = areaRects ? { rects: areaRects.map((r) => ({ ...r })), subject: refinedSubject(rec.photo)?.box ?? null } : undefined;
+    const area = areaRects ? { rects: areaRects.map((r) => ({ ...r })), subject: refinedSubject(rec.photo)?.box ?? null, step } : undefined;
     detail = session;
     changed();
     const set = (patch: Partial<V3DetailProgress>) => { session.progress = { ...session.progress, ...patch }; if (detail === session) changed(); };
@@ -3236,12 +3236,14 @@ export function createV3Engine(): V3Engine {
     const regional = step <= 1 && rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
     // The desktop app develops the whole picture (natively, a few seconds) but stages only the region around the tiles on
     // screen: the own denoise of a whole 45 MP frame is minutes (regionDetail.ts areaSafe).
-    const area = step <= 1 && develop.route() === 'native' && areaSafe(recipe);
+    // Area stages preserve the whole-frame sample grid for step 2/4 as well; avoid whole-frame denoise just to
+    // replace the viewport after a slider change. Other recipes and very coarse steps keep the full-stage path.
+    const area = (step <= 1 || step === 2 || step === 4) && develop.route() === 'native' && areaSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
-      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined);
+      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined, step);
       const ok = await d.ready;
       if (!ok || seq !== detailSeq) return [];
       const started = now();
