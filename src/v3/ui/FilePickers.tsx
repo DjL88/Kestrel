@@ -22,18 +22,23 @@ export interface FilePickersHandle {
   openFolder(): void;
 }
 
-export function FilePickers({ ref, onFiles, onFailed }: {
+export function FilePickers({ ref, onFiles, onFailed, onUnreadable }: {
   ref: Ref<FilePickersHandle>;
   onFiles: (files: (File | V3LinkedFile)[]) => void;
   /** The desktop dialog's photos could not be listed (an unreadable or very large folder). */
   onFailed: () => void;
+  onUnreadable: (names: readonly string[]) => void;
 }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => {
     const input = (kind: 'files' | 'folder') => (kind === 'files' ? files : folder).current?.click();
     const native = (kind: 'files' | 'folder') => {
-      void pickLinkedFiles(kind).then((chosen) => { if (chosen !== 'cancelled') onFiles(chosen); }, onFailed);
+      void pickLinkedFiles(kind).then((chosen) => {
+        if (chosen === 'cancelled') return;
+        if (chosen.files.length || !chosen.unreadable.length) onFiles(chosen.files);
+        if (chosen.unreadable.length) onUnreadable(chosen.unreadable);
+      }, onFailed);
     };
     // The browser's picker; where it will not open (no recent press, or blocked), the plain input instead, as before.
     const web = (kind: 'files' | 'folder') => {
@@ -44,7 +49,7 @@ export function FilePickers({ ref, onFiles, onFailed }: {
     };
     const via = canLinkFiles() ? native : canRememberWebFiles() ? web : input;
     return { openFiles: () => via('files'), openFolder: () => via('folder') };
-  }, [onFiles, onFailed]);
+  }, [onFiles, onFailed, onUnreadable]);
   const take = (input: HTMLInputElement) => {
     const chosen = Array.from(input.files ?? []);
     input.value = ''; // the same files can be added again later

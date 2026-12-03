@@ -114,10 +114,11 @@ const fromPicked = (photo: PickedPhoto): V3LinkedFile | null =>
   photo.path ? linkedFile({ path: photo.path, name: nameOfPath(photo.path), size: photo.size, lastModified: photo.lastModified }) : null;
 
 /** The system dialog for photos, or for a folder (looked through, nested folders too). Linked, never copied. */
-export async function pickLinkedFiles(kind: 'files' | 'folder'): Promise<V3LinkedFile[] | 'cancelled'> {
-  const picked = kind === 'files' ? await pickPhotosNatively() : await pickFolderNatively();
+export async function pickLinkedFiles(kind: 'files' | 'folder'): Promise<{ files: V3LinkedFile[]; unreadable: string[] } | 'cancelled'> {
+  const unreadable: string[] = [];
+  const picked = kind === 'files' ? await pickPhotosNatively((name) => unreadable.push(name)) : await pickFolderNatively();
   if (picked === 'cancelled') return picked;
-  return picked.map(fromPicked).filter((file): file is V3LinkedFile => file !== null);
+  return { files: picked.map(fromPicked).filter((file): file is V3LinkedFile => file !== null), unreadable };
 }
 
 /** What is at each path now (size and time), or null where nothing readable is. */

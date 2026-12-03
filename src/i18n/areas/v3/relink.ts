@@ -23,6 +23,7 @@ export const relink = {
   msgReopenMissing: "{name}: {count} not found where they were. Find them on Add, or carry on without them.",
   msgReopenDropped: "{count} photos dropped in earlier could not be remembered. Add them again to see them.",
   msgAddFailed: "Those photos could not be added. Try again, or choose a smaller folder.",
+  msgAddUnreadable: "Could not read these files. Check they are available, then try again: {names}",
   accessHeading: "Allow reading these photos again",
   accessLead: "Your browser asks once before InFlight reads this project's photos again. They stay where they are. Nothing is uploaded.",
   accessAllow: "Allow",

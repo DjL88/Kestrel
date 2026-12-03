@@ -323,6 +323,11 @@ export default function App({ engine }: { engine: V3Engine }) {
   projectTitle.current = (id) => projects.state.projects.find((p) => p.id === id)?.title ?? '';
   liveProject.current = () => projectTitle.current(projects.state.activeId);
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
+  const addUnreadable = useCallback((names: readonly string[]) => {
+    const shown = names.slice(0, 5).join(', ');
+    const extra = names.length - 5;
+    tell('error', say('msgAddUnreadable', { names: extra > 0 ? `${shown} (+${num(extra)})` : shown }));
+  }, [tell]);
 
   useDropAnywhere(addFiles, setDragging, canLink);
 
@@ -693,7 +698,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         </Sheet>
         {removedProject && <RemovedPhotos name={removedProject.title} rows={removedProject.removedPhotos ?? []}
           onClose={() => setRemovedProjectId(null)} onRestore={restoreRemoved} />}
-        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
+        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} onUnreadable={addUnreadable} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
       </div>
