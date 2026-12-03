@@ -21,6 +21,86 @@ const light = (photo: string, stage: PipelineTask['stage'] = 'labels', modelKey:
 const develop = (photo: string): PipelineTask => ({ photo, stage: 'develop', resource: 'develop', memoryMB: DEVELOP_MB });
 const plan = (patch: Partial<PoolPlan> = {}): PoolPlan => ({ workers: 4, developSlots: 2, memoryBudgetMB: 8000, ...patch });
 
+for (const lane of ['device', 'cloud'] as const) for (const action of ['replan', 'pause', 'cancel', 'close', 'prioritise'] as const) {
+  test(`a ${lane} runner's synchronous ${action} is respected before another task starts`, async () => {
+    const s = stubs();
+    const pool = plan();
+    const q = new PipelineScheduler(pool, (task, signal) => {
+      const result = s.run(task, signal);
+      if (task.photo === 'a') {
+        if (action === 'replan') q.replan(pool);
+        if (action === 'pause') q.pause(true);
+        if (action === 'cancel') q.cancel('b');
+        if (action === 'close') q.cancelAll(true);
+        if (action === 'prioritise') q.setUrgency('c', 'screen');
+      }
+      return result;
+    });
+    q.pause(true);
+    const results = ['a', 'b', 'c'].map((id) => q.enqueue({ ...light(id), lane }).catch((error) => error.name));
+    q.pause(false);
+    try {
+      const expected = action === 'pause' || action === 'close' ? ['a:labels']
+        : action === 'cancel' ? ['a:labels', 'c:labels']
+        : action === 'prioritise' ? ['a:labels', 'c:labels', 'b:labels'] : ['a:labels', 'b:labels', 'c:labels'];
+      assert.deepEqual(s.started, expected, 'never start an entry from an obsolete queue snapshot');
+      assert.equal(q.running().length, expected.length, 'running count represents actual, unique calls');
+      assert.equal(q.usedMemoryMB(), lane === 'device' ? expected.length * 100 : 0);
+      if (action === 'pause') {
+        q.pause(false);
+        assert.deepEqual(s.started, ['a:labels', 'b:labels', 'c:labels'], 'resume admits the untouched waiting tasks');
+      }
+    } finally {
+      q.cancelAll(true);
+      await Promise.all(results);
+      await tick();
+    }
+    assert.equal(q.pending(), 0);
+    assert.equal(q.usedMemoryMB(), 0);
+  });
+}
+
+test('a runner can enqueue the screen photo without a recursive admission or losing its priority', async () => {
+  const s = stubs();
+  const results: Promise<string>[] = [];
+  const q = new PipelineScheduler(plan({ workers: 2 }), (task, signal) => {
+    const result = s.run(task, signal);
+    if (task.photo === 'a') {
+      q.setUrgency('screen', 'screen');
+      results.push(q.enqueue(light('screen')));
+    }
+    return result;
+  });
+  q.pause(true);
+  results.push(q.enqueue(light('a')), q.enqueue(light('b')));
+  q.pause(false);
+  assert.deepEqual(s.started, ['a:labels', 'screen:labels']);
+  await s.finish('screen:labels');
+  assert.deepEqual(s.started, ['a:labels', 'screen:labels', 'b:labels']);
+  await s.finish('a:labels');
+  await s.finish('b:labels');
+  assert.equal((await Promise.all(results)).length, 3);
+  assert.equal(q.pending(), 0);
+});
+
+test('closing refuses new work enqueued by a running task\'s abort listener', async () => {
+  const started: string[] = [];
+  let replacement: Promise<unknown> | undefined;
+  const q = new PipelineScheduler(plan(), (task, signal) => new Promise<string>((_resolve, reject) => {
+    started.push(task.photo);
+    signal.addEventListener('abort', () => {
+      if (task.photo === 'a') replacement = q.enqueue(light('replacement')).catch((error) => error.name);
+      reject(signal.reason);
+    }, { once: true });
+  }));
+  const first = q.enqueue(light('a')).catch((error) => error.name);
+  q.cancelAll(true);
+  assert.equal(await first, 'AbortError');
+  assert.equal(await replacement, 'AbortError');
+  assert.deepEqual(started, ['a']);
+  assert.equal(q.pending(), 0);
+});
+
 test('the pool follows the cores and the free memory, leaving a core and memory for the interface', () => {
   assert.deepEqual(planPool({ cores: 8, freeMemoryMB: 8192 }), { workers: 7, developSlots: 3, memoryBudgetMB: 8192 - INTERFACE_RESERVE_MB });
   // Little memory: one develop at a time however many cores.
