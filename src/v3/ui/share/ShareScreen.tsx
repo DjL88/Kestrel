@@ -32,6 +32,7 @@ import { Icon } from '../Icons';
 import { shareSaveProgressWords } from '../jobs';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
+import { ShellIcon } from '../ShellIcons';
 import { PrintPhoto } from './PrintPhoto';
 import { isMobileShell } from '../../../providers/desktopShell';
 import { collagePage } from '../../../core/collage';
@@ -154,6 +155,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const [video, setVideo] = useState<VideoSettings>(DEFAULT_VIDEO);
   const [support, setSupport] = useState<VideoSupport>({ state: 'checking' });
   const reducedMotion = useReducedMotion();
+  const [saveSettings, setSaveSettings] = useState(false);
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [running, setRunning] = useState(false);
   /** The Jobs item of the last Formats or Carousel save: one progress bar for every photo and file in it. */
@@ -315,42 +317,49 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       make: (signal) => sharePrintJpeg(engine, current.id, share, shape, overlay, prefs.quality, signal) });
   };
 
+  const saveDelivery = (
+    <div className="v3-share-seg" role="radiogroup" aria-label={T.saveAsHeading} title={T.saveAsTip}>
+      <button type="button" role="radio" aria-checked={prefs.into === 'files'} onClick={() => setPrefs({ into: 'files' })} data-testid="v3-share-into-files">{T.saveAsFiles}</button>
+      <button type="button" role="radio" aria-checked={prefs.into === 'zip'} onClick={() => setPrefs({ into: 'zip' })} data-testid="v3-share-into-zip">{T.saveAsZip}</button>
+    </div>
+  );
+  const saveQuality = (
+    <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
+  );
+  const formatSaveControls = (
+    <div className="v3-share-save">
+      <div className="v3-share-seg" role="radiogroup" aria-label={T.saveWhich}>
+        <button type="button" role="radio" aria-checked={which === 'this'} onClick={() => setWhich('this')}>{T.saveThisPhoto}</button>
+        <button type="button" role="radio" aria-checked={which === 'all'} onClick={() => setWhich('all')}>{ready.length ? say('saveAllReady', { count: ready.length }) : T.saveNoPhotosReady}</button>
+      </div>
+      <div className="v3-share-seg" role="radiogroup" aria-label={T.fileTypeHeading}>
+        <button type="button" role="radio" aria-checked={prefs.file === 'jpeg'} onClick={() => setPrefs({ file: 'jpeg' })}>{T.fileJpeg}</button>
+        <button type="button" role="radio" aria-checked={prefs.file === 'tiff16'} onClick={() => setPrefs({ file: 'tiff16' })}>{T.fileTiff}</button>
+      </div>
+      {prefs.file === 'tiff16' && <p className="v3-muted v3-small">{T.saveTiffNote}</p>}
+      <label className="v3-check">
+        <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
+        <span>{T.alsoOverlayCopy}</span>
+      </label>
+      <label className="v3-check" title={T.platformSizeTip}>
+        <input type="checkbox" checked={prefs.platformSize} onChange={(event) => setPrefs({ platformSize: event.currentTarget.checked })} data-testid="v3-share-platform-size" />
+        <span>{T.platformSize}</span>
+      </label>
+      <label className="v3-check">
+        <input type="checkbox" checked={cameraDetailsFor(prefs, projectId)} onChange={(event) => setPrefs(cameraDetailsPatch(prefs, projectId, event.currentTarget.checked))} data-testid="v3-share-camera-details" aria-describedby="v3-share-camera-details-note" />
+        <span>{T.shareCameraDetails}</span>
+      </label>
+      <p className="v3-muted v3-small" id="v3-share-camera-details-note">{T.shareCameraDetailsNote}</p>
+      {saveDelivery}
+      {saveQuality}
+    </div>
+  );
+
   const footer = (
     <section className="v3-share-save" aria-label={T.saveHeading}>
-      <h3 className="v3-small-heading">{T.saveHeading}</h3>
-      {mode === 'formats' && (
-        <>
-          <div className="v3-share-seg" role="radiogroup" aria-label={T.saveWhich}>
-            <button type="button" role="radio" aria-checked={which === 'this'} onClick={() => setWhich('this')}>{T.saveThisPhoto}</button>
-            <button type="button" role="radio" aria-checked={which === 'all'} onClick={() => setWhich('all')}>{ready.length ? say('saveAllReady', { count: ready.length }) : T.saveNoPhotosReady}</button>
-          </div>
-          <div className="v3-share-seg" role="radiogroup" aria-label={T.fileTypeHeading}>
-            <button type="button" role="radio" aria-checked={prefs.file === 'jpeg'} onClick={() => setPrefs({ file: 'jpeg' })}>{T.fileJpeg}</button>
-            <button type="button" role="radio" aria-checked={prefs.file === 'tiff16'} onClick={() => setPrefs({ file: 'tiff16' })}>{T.fileTiff}</button>
-          </div>
-          {prefs.file === 'tiff16' && <p className="v3-muted v3-small">{T.saveTiffNote}</p>}
-          <label className="v3-check">
-            <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
-            <span>{T.alsoOverlayCopy}</span>
-          </label>
-          <label className="v3-check" title={T.platformSizeTip}>
-            <input type="checkbox" checked={prefs.platformSize} onChange={(event) => setPrefs({ platformSize: event.currentTarget.checked })} data-testid="v3-share-platform-size" />
-            <span>{T.platformSize}</span>
-          </label>
-          <label className="v3-check">
-            <input type="checkbox" checked={cameraDetailsFor(prefs, projectId)} onChange={(event) => setPrefs(cameraDetailsPatch(prefs, projectId, event.currentTarget.checked))} data-testid="v3-share-camera-details" aria-describedby="v3-share-camera-details-note" />
-            <span>{T.shareCameraDetails}</span>
-          </label>
-          <p className="v3-muted v3-small" id="v3-share-camera-details-note">{T.shareCameraDetailsNote}</p>
-        </>
-      )}
-      {(mode === 'formats' || mode === 'carousel') && (
-        <div className="v3-share-seg" role="radiogroup" aria-label={T.saveAsHeading} title={T.saveAsTip}>
-          <button type="button" role="radio" aria-checked={prefs.into === 'files'} onClick={() => setPrefs({ into: 'files' })} data-testid="v3-share-into-files">{T.saveAsFiles}</button>
-          <button type="button" role="radio" aria-checked={prefs.into === 'zip'} onClick={() => setPrefs({ into: 'zip' })} data-testid="v3-share-into-zip">{T.saveAsZip}</button>
-        </div>
-      )}
-      <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
+      {mode !== 'formats' && <h3 className="v3-small-heading">{T.saveHeading}</h3>}
+      {mode === 'carousel' && saveDelivery}
+      {mode !== 'formats' && saveQuality}
       {mode === 'formats' && savePhotos.length > 0 && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
       {mode === 'formats' && againIds.length > 0 && !jobRunning && !running && (
         <button type="button" className="v3-button" onClick={() => saveFormats(againIds)} data-testid="v3-share-save-again"
@@ -508,6 +517,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <div className="v3-share" data-mode={mode}>
       <PlaceTitle><span className="v3-share-title">{current.name} · {say('sharePhotoOf', { index: index + 1, total: picks.length })}</span></PlaceTitle>
       <PlacePrimary>
+        {mode === 'formats' && (
+          <button type="button" className={phone ? 'v3-shell-icon-button' : 'v3-shell-button'} aria-label={T.saveSettings}
+            title={T.saveSettings} aria-haspopup="dialog" onClick={() => setSaveSettings(true)} data-testid="v3-share-save-settings" data-ready-count={ready.length}>
+            <ShellIcon name="settings" size={18} />{!phone && <span>{T.saveSettings}</span>}
+          </button>
+        )}
         <button type="button" className="v3-primary" disabled={!canSave} aria-busy={running || jobRunning || undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
           <Icon name="export" /><span>{primaryLabel}</span>
         </button>
@@ -516,6 +531,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       <DockLayout panelId={`share-${mode}`} title={title} panel={panel} className="v3-share-dock">
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
+      <Sheet open={mode === 'formats' && saveSettings} title={T.saveSettings} onClose={() => setSaveSettings(false)} testId="v3-share-save-settings-sheet">
+        {formatSaveControls}
+      </Sheet>
       {cloudSave.sheet}
       {print && <PrintPhoto {...print} onClose={() => setPrint(null)} />}
       <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {

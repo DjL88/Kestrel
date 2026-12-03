@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { addEditPhotos } from './v3-edit-helpers';
 import { openV3SettingsTab } from './v3-menu-helpers';
 
@@ -153,8 +154,10 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   page.on('download', (download) => downloads.push(download));
   await placeButton(page, 'Export').click();
   await expect.poll(() => place(page)).toBe('share');
-  await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, /^[1-9]\d*$/, 180_000);
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click();
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBeGreaterThan(0);
   await expect(page.getByTestId('v3-share-progress').first()).toContainText(/^Saved/, { timeout: 60_000 });

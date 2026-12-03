@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,7 +54,7 @@ async function toShare(page: Page, count: number) {
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   // Every pick finished editing (the save panel counts the ready ones).
-  await expect(page.getByRole('radio', { name: `All ${count} ready` })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, count, 180_000);
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });
   return errors;
 }
@@ -140,7 +141,9 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
 
   // Save this photo only, as ONE Jobs item: Your frame clean through the engine's export, 4:5 and 1:1 drawn at full
   // size, and each format's With overlay copy (the kite went on every format of every photo).
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click();
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(6);
   const names = downloads.map((d) => d.suggestedFilename()).sort();

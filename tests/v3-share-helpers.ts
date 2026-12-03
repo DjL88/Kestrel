@@ -34,7 +34,7 @@ export async function toShare(page: Page, count: number, size = { width: 1500, h
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
-  await expect(page.getByRole('radio', { name: `All ${count} ready` })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, count, 180_000);
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });
   return errors;
 }
@@ -47,4 +47,21 @@ export async function expectThumbReach(page: Page) {
   expect(box.y).toBeGreaterThan(page.viewportSize()!.height * 0.66);
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways).toBeLessThanOrEqual(0);
+}
+
+export async function openSaveSettings(page: Page) {
+  await page.getByTestId('v3-share-save-settings').click();
+  const sheet = page.getByTestId('v3-share-save-settings-sheet');
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+export async function closeSaveSettings(page: Page) {
+  const sheet = page.getByTestId('v3-share-save-settings-sheet');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(sheet).toBeHidden();
+}
+
+export async function expectExportReady(page: Page, count: number | RegExp, timeout: number) {
+  await expect(page.getByTestId('v3-share-save-settings')).toHaveAttribute('data-ready-count', typeof count === 'number' ? String(count) : count, { timeout });
 }

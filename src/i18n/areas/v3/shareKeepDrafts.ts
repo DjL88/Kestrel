@@ -6,6 +6,7 @@ import type { shareKeep } from './shareKeep';
  */
 export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
   fr: {
+    saveSettings: "Réglages d’enregistrement",
     saveAsHeading: "Enregistrer en", saveAsTip: "Chaque fichier à part, ou tous dans un seul ZIP", saveAsFiles: "Fichiers", saveAsZip: "ZIP",
     platformSize: "À la taille de chaque plateforme", platformSizeTip: "Formats sociaux enregistrés à la taille affichée par leur plateforme : fichiers plus légers à publier. Désactivé : pleine taille.",
     platformSizesNote: "La taille habituelle de chaque plateforme est indiquée. Les plateformes la changent de temps en temps.",
@@ -14,6 +15,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Enregistrer à nouveau les mêmes {count} photos, avec les retouches et réglages actuels",
   },
   de: {
+    saveSettings: "Speichereinstellungen",
     saveAsHeading: "Speichern als", saveAsTip: "Jede Datei einzeln oder alle in einem ZIP", saveAsFiles: "Dateien", saveAsZip: "ZIP",
     platformSize: "In der Größe jeder Plattform", platformSizeTip: "Social-Formate in der Größe, die ihre Plattform zeigt: kleinere Dateien zum Posten. Aus: volle Größe.",
     platformSizesNote: "Die übliche Größe jeder Plattform wird gezeigt. Plattformen ändern sie hin und wieder.",
@@ -22,6 +24,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Dieselben {count} Fotos erneut speichern, mit den heutigen Bearbeitungen und Einstellungen",
   },
   es: {
+    saveSettings: "Ajustes de guardado",
     saveAsHeading: "Guardar como", saveAsTip: "Cada archivo por separado, o todos en un ZIP", saveAsFiles: "Archivos", saveAsZip: "ZIP",
     platformSize: "Al tamaño de cada plataforma", platformSizeTip: "Formatos sociales guardados al tamaño que muestra su plataforma: archivos más ligeros para publicar. Desactivado: tamaño completo.",
     platformSizesNote: "Se muestra el tamaño habitual de cada plataforma. Las plataformas lo cambian de vez en cuando.",
@@ -30,6 +33,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Guardar de nuevo las mismas {count} fotos, con las ediciones y ajustes de hoy",
   },
   nl: {
+    saveSettings: "Opslaginstellingen",
     saveAsHeading: "Opslaan als", saveAsTip: "Elk bestand apart, of allemaal in één ZIP", saveAsFiles: "Bestanden", saveAsZip: "ZIP",
     platformSize: "Op het formaat van elk platform", platformSizeTip: "Sociale formaten opgeslagen op het formaat dat hun platform toont: kleinere bestanden om te posten. Uit: volledig formaat.",
     platformSizesNote: "Het gebruikelijke formaat van elk platform staat erbij. Platforms passen het af en toe aan.",
@@ -38,6 +42,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Dezelfde {count} foto's opnieuw opslaan, met de bewerkingen en instellingen van nu",
   },
   it: {
+    saveSettings: "Impostazioni di salvataggio",
     saveAsHeading: "Salva come", saveAsTip: "Ogni file a parte, o tutti in un unico ZIP", saveAsFiles: "File", saveAsZip: "ZIP",
     platformSize: "Alla dimensione di ogni piattaforma", platformSizeTip: "Formati social salvati alla dimensione mostrata dalla piattaforma: file più leggeri da pubblicare. Spento: dimensione piena.",
     platformSizesNote: "È indicata la dimensione abituale di ogni piattaforma. Le piattaforme la cambiano ogni tanto.",
@@ -46,6 +51,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Salva di nuovo le stesse {count} foto, con le modifiche e le impostazioni di oggi",
   },
   pt: {
+    saveSettings: "Definições de gravação",
     saveAsHeading: "Guardar como", saveAsTip: "Cada ficheiro à parte, ou todos num ZIP", saveAsFiles: "Ficheiros", saveAsZip: "ZIP",
     platformSize: "Ao tamanho de cada plataforma", platformSizeTip: "Formatos sociais guardados ao tamanho que a plataforma mostra: ficheiros mais leves para publicar. Desligado: tamanho total.",
     platformSizesNote: "É indicado o tamanho habitual de cada plataforma. As plataformas mudam-no de vez em quando.",
@@ -54,6 +60,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Guardar de novo as mesmas {count} fotos, com as edições e definições de hoje",
   },
   da: {
+    saveSettings: "Indstillinger for lagring",
     saveAsHeading: "Gem som", saveAsTip: "Hver fil for sig, eller alle i én ZIP", saveAsFiles: "Filer", saveAsZip: "ZIP",
     platformSize: "I hver platforms størrelse", platformSizeTip: "Sociale formater gemt i den størrelse, platformen viser: mindre filer til opslag. Fra: fuld størrelse.",
     platformSizesNote: "Hver platforms sædvanlige størrelse vises. Platformene ændrer den af og til.",
@@ -62,6 +69,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Gem de samme {count} fotos igen, med dagens redigeringer og indstillinger",
   },
   sv: {
+    saveSettings: "Inställningar för att spara",
     saveAsHeading: "Spara som", saveAsTip: "Varje fil för sig, eller alla i en ZIP", saveAsFiles: "Filer", saveAsZip: "ZIP",
     platformSize: "I varje plattforms storlek", platformSizeTip: "Sociala format sparade i den storlek plattformen visar: mindre filer att publicera. Av: full storlek.",
     platformSizesNote: "Varje plattforms vanliga storlek visas. Plattformarna ändrar den då och då.",
@@ -70,6 +78,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Spara samma {count} foton igen, med dagens redigeringar och inställningar",
   },
   nb: {
+    saveSettings: "Lagringsinnstillinger",
     saveAsHeading: "Lagre som", saveAsTip: "Hver fil for seg, eller alle i én ZIP", saveAsFiles: "Filer", saveAsZip: "ZIP",
     platformSize: "I hver plattforms størrelse", platformSizeTip: "Sosiale formater lagret i størrelsen plattformen viser: mindre filer for publisering. Av: full størrelse.",
     platformSizesNote: "Hver plattforms vanlige størrelse vises. Plattformene endrer den av og til.",
@@ -78,6 +87,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Lagre de samme {count} bildene igjen, med dagens redigeringer og innstillinger",
   },
   fi: {
+    saveSettings: "Tallennusasetukset",
     saveAsHeading: "Tallenna", saveAsTip: "Jokainen tiedosto erikseen tai kaikki yhteen ZIP-tiedostoon", saveAsFiles: "Tiedostoina", saveAsZip: "ZIP",
     platformSize: "Kunkin palvelun koossa", platformSizeTip: "Somemuodot tallennetaan koossa, jossa palvelu näyttää ne: pienempiä tiedostoja julkaisuun. Pois: täysi koko.",
     platformSizesNote: "Kunkin palvelun tavallinen koko näytetään. Palvelut muuttavat sitä aika ajoin.",
@@ -86,6 +96,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Tallenna samat {count} kuvaa uudelleen tämän päivän muokkauksin ja asetuksin",
   },
   is: {
+    saveSettings: "Vistunarstillingar",
     saveAsHeading: "Vista sem", saveAsTip: "Hver skrá fyrir sig, eða allar í einni ZIP", saveAsFiles: "Skrár", saveAsZip: "ZIP",
     platformSize: "Í stærð hvers miðils", platformSizeTip: "Samfélagssnið vistuð í þeirri stærð sem miðillinn sýnir: minni skrár til birtingar. Af: full stærð.",
     platformSizesNote: "Venjuleg stærð hvers miðils er sýnd. Miðlarnir breyta henni öðru hverju.",
@@ -94,6 +105,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Vista sömu {count} myndir aftur, með breytingum og stillingum dagsins",
   },
   cy: {
+    saveSettings: "Gosodiadau cadw",
     saveAsHeading: "Cadw fel", saveAsTip: "Pob ffeil ar wahân, neu'r cyfan mewn un ZIP", saveAsFiles: "Ffeiliau", saveAsZip: "ZIP",
     platformSize: "Ym maint pob platfform", platformSizeTip: "Fformatau cymdeithasol wedi'u cadw yn y maint mae eu platfform yn ei ddangos: ffeiliau llai i'w postio. I ffwrdd: maint llawn.",
     platformSizesNote: "Dangosir maint arferol pob platfform. Mae platfformau'n eu newid o bryd i'w gilydd.",
@@ -102,6 +114,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Cadw'r un {count} llun eto, gyda golygiadau a gosodiadau heddiw",
   },
   ga: {
+    saveSettings: "Socruithe sábhála",
     saveAsHeading: "Sábháil mar", saveAsTip: "Gach comhad ar leith, nó iad uile in aon ZIP amháin", saveAsFiles: "Comhaid", saveAsZip: "ZIP",
     platformSize: "I méid gach ardáin", platformSizeTip: "Formáidí sóisialta sábháilte sa mhéid a thaispeánann a n-ardán: comhaid níos lú le postáil. As: lánmhéid.",
     platformSizesNote: "Taispeántar gnáthmhéid gach ardáin. Athraíonn na hardáin é ó am go chéile.",
@@ -110,6 +123,7 @@ export const shareKeepDrafts: FragmentDrafts<typeof shareKeep> = {
     saveAgainTip: "Sábháil na {count} grianghraf céanna arís, le heagarthóireacht agus socruithe an lae inniu",
   },
   gd: {
+    saveSettings: "Roghainnean sàbhalaidh",
     saveAsHeading: "Sàbhail mar", saveAsTip: "Gach faidhle leis fhèin, no iad uile ann an aon ZIP", saveAsFiles: "Faidhlichean", saveAsZip: "ZIP",
     platformSize: "Aig meud gach ùrlair", platformSizeTip: "Fòrmatan sòisealta air an sàbhaladh aig a' mheud a sheallas an ùrlar: faidhlichean nas lugha airson postadh. Dheth: làn-mheud.",
     platformSizesNote: "Tha meud àbhaisteach gach ùrlair ri fhaicinn. Bidh na h-ùrlaran ga atharrachadh bho àm gu àm.",

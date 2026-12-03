@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectExportReady } from './v3-share-helpers';
 import { openV3Settings } from './v3-menu-helpers';
 
 /**
@@ -154,7 +155,7 @@ test.describe('V3 in the phone and tablet app shells', () => {
     await toEdit(page);
     await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
     await expect.poll(() => place(page)).toBe('share');
-    await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 300_000 });
+    await expectExportReady(page, 1, 300_000);
     await page.getByTestId('v3-share-save').click();
     const card = await receipt(page);
     await expect(card).toContainText('Saved where you chose');
@@ -173,7 +174,7 @@ test.describe('V3 in the phone and tablet app shells', () => {
     await toEdit(page);
     await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
     await expect.poll(() => place(page)).toBe('share');
-    await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 300_000 });
+    await expectExportReady(page, 1, 300_000);
     await page.getByTestId('v3-share-save').click();
     const card = await receipt(page);
     await expect(card).not.toContainText('Saved where you chose');

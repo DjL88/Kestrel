@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 import { openEdit } from './v3-edit-helpers';
 
@@ -59,8 +60,10 @@ test('Soft light and Haze are editable masks with visible pixels, history and JP
   // Browser full-size JPEG at the public entry point, not just the mask form. Mobile UI is covered above.
   if (info.project.name === 'desktop') {
     await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
+    await openSaveSettings(page);
     await page.getByRole('radio', { name: 'This photo' }).click();
     await page.getByRole('radio', { name: 'JPEG', exact: true }).click();
+    await closeSaveSettings(page);
     const download = page.waitForEvent('download');
     await page.getByTestId('v3-share-save').click();
     const path = await (await download).path();

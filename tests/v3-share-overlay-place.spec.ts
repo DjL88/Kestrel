@@ -1,6 +1,6 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { toShare } from './v3-share-helpers';
+import { closeSaveSettings, openSaveSettings, toShare } from './v3-share-helpers';
 
 // InFlight V3 Share (owner, 1 Dec 2026): "Copy and paste overlays on the canvas. Custom over-type on the actual image.
 // Drag and snap to position align left etc." Snap guides while dragging (drawn only during the drag, said in words),
@@ -152,7 +152,9 @@ test('Watermark: repeat across the photo and a two-line mark, saved at full size
   await expect(page.getByTestId('v3-share-lineup-mark')).toHaveCount(0);
 
   // Save both: clean and with the mark for each, every file at the photo's full size (never downsampled).
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'All 2 ready' }).click();
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(4);
   for (const download of downloads) {
