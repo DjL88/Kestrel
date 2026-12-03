@@ -18,7 +18,6 @@ import { T, num, say, type TextKey } from '../text';
 import { PlatformLogo } from './PlatformLogo';
 import { FormatBoardGrip, ZERO_BOARD_OFFSET, type BoardOffset } from './FormatBoardGrip';
 import { drawShape, fontsReady, type Box, type DrawnParts, type DrawSource } from './shareDraw';
-import './formatActions.css';
 
 const PRESET_WORDS: Record<string, TextKey> = { frame: 'presetFrame', wide169: 'presetWide169', r32: 'presetR32' };
 
