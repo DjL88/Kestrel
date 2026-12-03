@@ -409,12 +409,14 @@ export default function App({ engine }: { engine: V3Engine }) {
     setV3MenuState(v3MenuEnabled((id) => now.has(id) || commandById(id).owner === 'shell'));
   }, [commands, registeredVersion, place]);
 
+  // The place on screen now, not when this was made: Android's Back reaches this through setPlaceBack, which is told of
+  // a new `back` only once the page has drawn the new place, so a Back pressed in between must not act for the old one.
   const back = useCallback(() => {
     const handler = commands.handler('nav.back');
     if (handler) { handler('press'); return; }
-    const to = backPlace(place);
+    const to = backPlace(placeNow.current);
     if (to) go(to);
-  }, [commands, place, go]);
+  }, [commands, go]);
   // The phone and tablet apps' system Back (Android) does what the top bar's Back does, once no sheet is open; on Add,
   // with nowhere to go back to, it leaves the app (providers/overlayBack.ts). Nothing happens in a browser or on a computer.
   const canGoBack = backPlace(place) !== null || commands.registered().has('nav.back');
