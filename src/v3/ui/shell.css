@@ -647,6 +647,39 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 .v3-topbar .v3-project-name { min-height: 24px; padding: 0 4px; line-height: 24px; font-weight: 500; }
 .v3-topbar .v3-project-name-edit { flex-wrap: nowrap; }
 .v3-topbar .v3-project-name-edit .v3-input, .v3-topbar .v3-project-name-edit .v3-button { min-height: 28px; padding-block: 2px; }
+/* A sideways phone also uses the tablet shell. Keep its short header unchanged (see the 500 px rule above). */
+@media (min-height: 501px) {
+  /* On tablets reserve room for the heading and a touch-sized project button before the centre takes its share.
+     Only while renaming, let the form use a full row so its buttons cannot disappear behind the navigation. */
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-project-name) {
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  }
+  .v3-shell[data-layout="tablet"] .v3-topbar .v3-project-name {
+    min-width: var(--v3-target); min-height: var(--v3-target);
+  }
+  .v3-shell[data-layout="tablet"] .v3-topbar-title:has(.v3-project-name-edit) {
+    grid-column: 1 / -1; align-items: center;
+  }
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-project-name-edit) > .v3-topbar-slot { grid-column: 2; }
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-project-name-edit) > .v3-topbar-end { grid-column: 3; }
+  .v3-shell[data-layout="tablet"] .v3-topbar .v3-project-name-edit :is(.v3-input, .v3-button) {
+    min-width: var(--v3-target); min-height: var(--v3-target);
+  }
+}
+
+/* On compact tablets the Edit/Export actions (including save feedback) and photo navigation can together
+   take the whole bar. Let actions sit below the title and navigation instead of clipping these controls. */
+@media (max-width: 1100px) and (min-height: 501px) {
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-topbar-slot:not(:empty)) {
+    grid-template-columns: minmax(10rem, 1fr) minmax(0, auto); gap: 4px 16px;
+  }
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-topbar-slot:not(:empty)) > .v3-topbar-end {
+    grid-column: 1 / -1;
+  }
+  .v3-shell[data-layout="tablet"] .v3-topbar:has(.v3-topbar-slot:not(:empty)) > .v3-topbar-slot {
+    grid-column: 2;
+  }
+}
 /* Edit with the panel docked: the messages lie over the panel's foot, so the panel keeps that much room at its end and
    a control reached by Tab scrolls clear of them (WCAG 2.4.11 focus not obscured). --v3-messages-h is set by Messages. */
 .v3-shell[data-place="edit"] .v3-dock:is([data-dock="right"], [data-dock="left"]) .v3-dock-body {

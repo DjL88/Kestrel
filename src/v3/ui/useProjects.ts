@@ -82,9 +82,22 @@ export function useProjects(snapshot: V3Snapshot) {
     return update((s) => createProject(s, newProjectId(now), title, now)).activeId;
   }, [update]);
 
+  const addRestored = useCallback((id: string, name: string, counts: { photoCount: number; picks: number; edited: number }) => {
+    const previous = latest.current;
+    const next = createProject(previous, id, name, Date.now());
+    // Do not make room by silently removing someone else's project or switch the open shoot under them.
+    if (next.projects.length !== previous.projects.length + 1) return false;
+    const candidate = { ...next, activeId: previous.activeId, projects: next.projects.map((r) => r.id === id ? { ...r, ...counts } : r) };
+    if (!writeProjects(candidate)) return false;
+    latest.current = candidate;
+    setState(candidate);
+    return true;
+  }, []);
+
   return {
     state,
     create,
+    addRestored,
     /** The open shoot's id, starting one now when none is open (photos linked on the desktop are kept in it). */
     ensureActive: useCallback(() => latest.current.activeId ?? create(), [create]),
     activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),

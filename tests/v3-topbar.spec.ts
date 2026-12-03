@@ -7,14 +7,15 @@ import { addEditPhotos } from './v3-edit-helpers';
 
 test.skip(({ isMobile }) => isMobile, 'the three-part bar is the computer and tablet layout');
 
-async function openEditAt(page: Page, width: number) {
-  await page.setViewportSize({ width, height: 800 });
+async function openEditAt(page: Page, width: number, height = 800) {
+  await page.setViewportSize({ width, height });
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 2);
   await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
-  await expect(page.getByTestId('v3-edit-position')).toBeVisible();
+  // On narrow touch layouts the regression below measures the navigation separately.
+  if (height === 800) await expect(page.getByTestId('v3-edit-position')).toBeVisible();
   // Measure after real photo save feedback appears; it must not steal space from desktop header actions.
   if (width >= 1100) {
     const notice = page.getByTestId('v3-jobs-bar').getByTestId('v3-photo-save-state');
@@ -80,4 +81,60 @@ test('top bar at 1280: the ⋯ menu drops whole from the middle part, and its it
     };
   });
   expect(whole).toEqual({ onPage: true, corners: true });
+});
+
+test.describe('tablet project name', () => {
+  test.use({ hasTouch: true });
+
+  for (const [width, height, place] of [[820, 1180, 'edit'], [1024, 768, 'edit'], [820, 1180, 'export']] as const) {
+    test(`at ${width} × ${height} in ${place}, the name and rename form can be pressed`, async ({ page }) => {
+      await openEditAt(page, width, height);
+      if (place === 'export') {
+        await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).tap();
+      }
+      await expect(page.locator('.v3-shell')).toHaveAttribute('data-layout', 'tablet');
+      await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', place === 'export' ? 'share' : 'edit');
+      const rename = page.getByTestId('v3-header-project');
+      await expect(rename).toBeVisible();
+      const bounds = (await rename.boundingBox())!;
+      expect(bounds.width, 'enough width to see and press the name').toBeGreaterThanOrEqual(48);
+      expect(bounds.height, 'tablet touch target').toBeGreaterThanOrEqual(48);
+      await rename.tap();
+
+      const form = page.getByTestId('v3-header-project-edit');
+      const field = form.getByRole('textbox');
+      const save = form.getByRole('button', { name: 'Save', exact: true });
+      const cancel = form.getByRole('button', { name: 'Cancel', exact: true });
+      for (const control of [field, save, cancel]) {
+        const hit = await control.evaluate((element) => {
+          const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+          return { width, height, covered: [left + 8, right - 8].flatMap((x) => [top + 8, bottom - 8].map((y) => document.elementFromPoint(x, y)))
+            .filter((target) => !element.contains(target)).map((target) => target?.outerHTML.slice(0, 80)) };
+        });
+        expect(hit.width, JSON.stringify(hit)).toBeGreaterThanOrEqual(48);
+        expect(hit.height, JSON.stringify(hit)).toBeGreaterThanOrEqual(48);
+        expect(hit.covered, JSON.stringify(hit)).toEqual([]);
+      }
+      const original = await field.inputValue();
+      await field.fill('Name to cancel');
+      await cancel.tap();
+      await expect(rename).toHaveText(original);
+      await expect(rename).toBeFocused();
+      await rename.press('Enter');
+      await field.fill('Robins by the river at first light');
+      await save.tap();
+      await expect(rename).toHaveAccessibleName(/Robins by the river at first light/);
+      await expect(rename).toBeFocused();
+      const m = await parts(page);
+      expect(m.titleToSlot).toBeGreaterThanOrEqual(0);
+      expect(m.endPastBar).toBeLessThanOrEqual(0);
+      if (place === 'edit') {
+        await expect(page.getByTestId('v3-edit-position')).toBeVisible();
+        await page.getByTestId('v3-edit-next').tap();
+        await expect(page.getByTestId('v3-edit-position')).toContainText('2 of 2');
+      }
+      expect(m.offPage).toBe(0);
+      expect(m.sideways).toBe(0);
+    });
+  }
 });

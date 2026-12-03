@@ -117,6 +117,9 @@ export interface V3Measures {
 }
 
 export interface V3Photo {
+  /** Restored projects never reuse another project's stored recipe or export settings. */
+  backupProjectId?: string;
+  backupMatched?: boolean;
   id: string;
   name: string;
   size: number;
@@ -714,6 +717,11 @@ export interface V3Engine {
   subscribe(listener: () => void): () => void;
   /** Retry the pending local photo changes without reapplying or rerendering them. */
   retryPhotoSave?(): Promise<void>;
+
+  /** Isolate restored-project edits from the existing catalogue. Set before opening any originals in that project. */
+  setBackupProject?(id: string | null): void;
+  /** Metadata-only snapshot of the open shoot, checking the original bytes for later recovery. */
+  backupProject?(title: string): Promise<Blob>;
 
   /** Add files (from a picker or a drop). Starts measuring at once; previews appear as they are ready. */
   addFiles(files: readonly (File | V3LinkedFile)[], options?: {

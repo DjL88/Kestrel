@@ -6,7 +6,7 @@
  * device input (input/useShellInput.ts), docking panels (dock/), drop-anywhere and the file pickers. Each place is its
  * own component and talks to the shell through `shellContext.tsx`. Every word comes from the `v3` i18n area.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import type { AccountMenuActions } from './AccountMenu';
@@ -65,6 +65,9 @@ import { isEditing, isSettled } from './filters';
 import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
+import { BACKUP_EXT, BACKUP_LIMIT, deleteBackupSeed, parseBackup, restoredProjectId, saveBackupSeed } from '../engine/projectBackup';
+import { saveOneFile } from '../../providers/v3Save';
+import { safeExportName } from '../../core/exportPlace';
 import { useProjects } from './useProjects';
 import { useRelink, type ReopenResult } from './useRelink';
 import { namesInPhotos } from '../../core/nameLibrary';
@@ -139,9 +142,44 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
+  useLayoutEffect(() => { engine.setBackupProject?.(projects.state.activeId); }, [engine, projects.state.activeId]);
+  const backupBusy = useRef(false);
+  const restoreInput = useRef<HTMLInputElement>(null);
+  const restoreBackup = async (file: File) => {
+    if (backupBusy.current) return;
+    backupBusy.current = true;
+    let id: string | undefined;
+    try {
+      if (file.size > BACKUP_LIMIT) throw new Error('Backup too large');
+      const backup = parseBackup(await file.text());
+      id = `restore-${crypto.randomUUID()}`;
+      await saveBackupSeed(id, backup);
+      const edits = backup.photos.flatMap((photo) => [photo.edit, ...photo.copies.map((c) => c.edit)]);
+      if (!projects.addRestored(id, say('projectRestoredName', { name: backup.title }), {
+        photoCount: edits.length, picks: edits.filter((e) => e.picked).length, edited: edits.filter((e) => e.recipe).length,
+      })) throw new Error('Could not save restored project');
+      tell('done', T.projectBackupRestored);
+    } catch {
+      if (id) await deleteBackupSeed(id).catch(() => undefined);
+      tell('error', T.projectBackupRestoreFailed);
+    } finally { backupBusy.current = false; }
+  };
   // Where each project's photos are (desktop paths, or a browser's kept file handles), reopening from there, and Find
   // moved photos. Not used where neither is offered (Firefox, Safari, phones).
   const relink = useRelink({ engine, tell });
+  const backUpProject = async (id: string) => {
+    if (backupBusy.current || projects.state.activeId !== id || !engine.backupProject) return;
+    const name = projects.state.projects.find((p) => p.id === id)?.title;
+    if (!name || relink.view?.missing.length) return;
+    backupBusy.current = true;
+    try {
+      tell('info', T.projectBackupWorking);
+      const blob = await engine.backupProject(name);
+      if ((await saveOneFile(blob, safeExportName(name + BACKUP_EXT))).saved) tell('done', T.projectBackupSaved);
+    } catch {
+      tell('error', T.projectBackupFailed);
+    } finally { backupBusy.current = false; }
+  };
   const { available: canLink, remember } = relink;
   const { ensureActive } = projects;
   // XMP sidecars added with the photos bring in their stars and picks; Save XMP writes them for other apps (from V2).
@@ -165,7 +203,14 @@ export default function App({ engine }: { engine: V3Engine }) {
     return () => window.clearTimeout(timer);
   }, [engine, namesKey]);
   // Drives and projects on other devices (Pro): only while signed in and switched on in Settings › Account.
-  const sync = useAccountSync({ signedIn: account.profile !== null, online, projects });
+  // The portable restore is on this device only; do not advertise a project whose seed is never uploaded.
+  const syncProjects = useMemo(() => ({
+    ...projects.state,
+    activeId: restoredProjectId(projects.state.activeId) ? null : projects.state.activeId,
+    projects: projects.state.projects.filter((p) => !restoredProjectId(p.id)),
+    deleted: projects.state.deleted?.filter((p) => !restoredProjectId(p.id)),
+  }), [projects.state]);
+  const sync = useAccountSync({ signedIn: account.profile !== null, online, projects: { ...projects, state: syncProjects } });
   const driveStates = useDriveStates();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
@@ -281,11 +326,12 @@ export default function App({ engine }: { engine: V3Engine }) {
     const now = engine.snapshot();
     if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
     if (now.photos.length > 0) engine.clear();
+    engine.setBackupProject?.(id);
     projects.activate(id);
     const record = projects.state.projects.find((p) => p.id === id);
     const name = record?.title ?? '';
     setPlace('add');
-    const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
+    const readd = () => { tell('info', restoredProjectId(id) ? T.projectBackupOriginals : say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
     if (!relink.available) { readd(); return; }
     // The photos are read again from where they were (this press may let the browser ask to allow that once); any not
     // there are listed on Add with Find moved photos.
@@ -331,6 +377,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       setPlace('add');
       return;
     }
+    engine.setBackupProject?.(null);
     projects.create(name);
     setPlace('add');
   }, [engine, projects, tell, relink]);
@@ -375,6 +422,14 @@ export default function App({ engine }: { engine: V3Engine }) {
     wasReading.current = reading;
   }, [snapshot, tell]);
 
+  const warnedBackupFiles = useRef(new Set<string>());
+  useEffect(() => {
+    const missed = snapshot.photos.filter((p) => p.backupMatched === false && !warnedBackupFiles.current.has(p.id));
+    if (!missed.length) return;
+    for (const p of missed) warnedBackupFiles.current.add(p.id);
+    tell('error', T.projectBackupUnmatched);
+  }, [snapshot.photos, tell]);
+
   const runShell = useCallback((id: V3CommandId) => {
     const target = placeForCommand(id);
     if (target) { go(target); return; }
@@ -409,12 +464,14 @@ export default function App({ engine }: { engine: V3Engine }) {
     setV3MenuState(v3MenuEnabled((id) => now.has(id) || commandById(id).owner === 'shell'));
   }, [commands, registeredVersion, place]);
 
+  // The place on screen now, not when this was made: Android's Back reaches this through setPlaceBack, which is told of
+  // a new `back` only once the page has drawn the new place, so a Back pressed in between must not act for the old one.
   const back = useCallback(() => {
     const handler = commands.handler('nav.back');
     if (handler) { handler('press'); return; }
-    const to = backPlace(place);
+    const to = backPlace(placeNow.current);
     if (to) go(to);
-  }, [commands, place, go]);
+  }, [commands, go]);
   // The phone and tablet apps' system Back (Android) does what the top bar's Back does, once no sheet is open; on Add,
   // with nowhere to go back to, it leaves the app (providers/overlayBack.ts). Nothing happens in a browser or on a computer.
   const canGoBack = backPlace(place) !== null || commands.registered().has('nav.back');
@@ -508,6 +565,12 @@ export default function App({ engine }: { engine: V3Engine }) {
                     <RelinkCard view={relink.view} canFind={relink.canFind} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
                     </>
                   )}
+                  <input hidden type="file" ref={restoreInput} accept=".json,application/json" data-testid="v3-restore-backup-file"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void restoreBackup(file);
+                    }} />
                   {place === 'add' && (
                     <AddScreen
                       snapshot={snapshot}
@@ -524,7 +587,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                           onSeeSubjects={() => { saveGroupBy('subjects'); go('choose'); }}
                           onSeePlaces={() => { saveGroupBy('place'); go('choose'); }} />
                       ) : undefined}
-                      onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); engine.setBackupProject?.(null); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
                       onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
                       project={openProjectName}
@@ -539,6 +602,8 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
+                      onBackUp={engine.backupProject && !snapshot.importing && !relink.view?.missing.length ? (id) => { void backUpProject(id); } : undefined}
+                      onRestoreBackup={() => restoreInput.current?.click()}
                       onRemove={(id) => {
                         const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
                         projects.remove(id);

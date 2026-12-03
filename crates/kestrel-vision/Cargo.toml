@@ -9,10 +9,25 @@ description = "Runs a pinned, licensed local vision-language model (SmolVLM2) on
 sha2 = "0.10"
 anyhow = "1.0.104"
 image = "0.25.10"
-# The ONNX Runtime 1.23 API (ort's own default asks for 1.31): 1.23.2 is the last release Microsoft ships for Intel Macs,
-# which the universal Mac app links (scripts/macos/fetch-onnxruntime.sh). Windows and Linux keep the downloaded
-# prebuilt runtime (a newer runtime serves the older API). Same defaults otherwise.
-ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-23"] }
 serde_json = "1.0.154"
 tokenizers = { version = "0.23.2", default-features = false, features = ["onig"] }
 memory-stats = "1"
+
+# ONNX Runtime through ort, asking for the 1.23 API (ort's own default asks for 1.31): 1.23.2 is the last release
+# Microsoft ships for Intel Macs, and a newer runtime serves the older API.
+# Windows and Linux link the downloaded prebuilt runtime, as before.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-native", "copy-dylibs", "api-23"] }
+
+# macOS loads the runtime from the app (Contents/Frameworks/libonnxruntime.dylib) at first use instead of linking it.
+# ONNX Runtime's Mac builds need macOS 13.4 (Intel, 1.23.2) or 14.0 (Apple silicon, 1.31.1) and import C++ library
+# functions older macOS lacks, so a linked runtime stopped InFlight starting at all there (2 Dec 2026). Loaded at first
+# use, an older Mac starts, the runtime simply does not load, and models take the WebAssembly path or, for Pro, the cloud
+# runner (lib.rs `shared_environment`).
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-23"] }
+
+[features]
+# Load ONNX Runtime from a file at first use on any platform, as macOS always does: for checking that path on Linux
+# (`ORT_DYLIB_PATH=… cargo run --features load-dynamic --example ort_smoke`). Never set for a Windows or Linux build.
+load-dynamic = ["ort/load-dynamic"]

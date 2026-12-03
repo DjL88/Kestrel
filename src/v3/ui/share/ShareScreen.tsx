@@ -226,8 +226,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     );
   }
 
-  const saveIds = which === 'this' ? [current.id] : ready.length ? ready.map((p) => p.id) : [current.id];
-  const fileCount = countFiles(doc, picks.filter((p) => saveIds.includes(p.id)), prefs.overlayCopy);
+  // Only This photo opts into preparing a photo as part of its save. The batch covers settled picks only.
+  const savePhotos = which === 'this' ? [current] : ready;
+  const fileCount = countFiles(doc, savePhotos, prefs.overlayCopy);
   const carouselList = carouselPanels(carousel, current, picks, shareMark);
 
   const run = async (work: (signal: AbortSignal) => Promise<SaveProgress>) => {
@@ -272,7 +273,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
 
   const save = () => {
     if (mode === 'formats') {
-      saveFormats(saveIds);
+      if (fileCount > 0) saveFormats(savePhotos.map((p) => p.id));
     } else if (mode === 'carousel') {
       setProgress(null);
       setJobId(startCarouselSave(engine, carouselList, prefs.quality, prefs.into === 'zip'));
@@ -290,7 +291,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
 
   const videoPlan = videoPreview.plan && videoPreview.plan.ok ? videoPreview.plan : null;
   const primaryLabel = mode === 'formats'
-    ? (fileCount === 1 ? T.saveOneFile : say('saveFiles', { count: fileCount }))
+    ? (fileCount === 0 ? T.saveHeading : fileCount === 1 ? T.saveOneFile : say('saveFiles', { count: fileCount }))
     : mode === 'carousel' ? say('carouselSave', { count: carouselList.length })
       : mode === 'video' ? (phone || !videoPlan || !videoPreview.exact ? T.videoSaveShort : say('videoSave', { width: videoPlan.output.width, height: videoPlan.output.height }))
         : collage?.output === 'pdf' ? say('collageSavePdf', { size: collage.pdfSize === 'a3' ? T.pdfA3 : T.pdfA4 })
@@ -310,7 +311,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <>
           <div className="v3-share-seg" role="radiogroup" aria-label={T.saveWhich}>
             <button type="button" role="radio" aria-checked={which === 'this'} onClick={() => setWhich('this')}>{T.saveThisPhoto}</button>
-            <button type="button" role="radio" aria-checked={which === 'all'} onClick={() => setWhich('all')}>{say('saveAllReady', { count: Math.max(1, ready.length) })}</button>
+            <button type="button" role="radio" aria-checked={which === 'all'} onClick={() => setWhich('all')}>{ready.length ? say('saveAllReady', { count: ready.length }) : T.saveNoPhotosReady}</button>
           </div>
           <div className="v3-share-seg" role="radiogroup" aria-label={T.fileTypeHeading}>
             <button type="button" role="radio" aria-checked={prefs.file === 'jpeg'} onClick={() => setPrefs({ file: 'jpeg' })}>{T.fileJpeg}</button>
@@ -339,7 +340,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         </div>
       )}
       <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
-      {mode === 'formats' && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
+      {mode === 'formats' && savePhotos.length > 0 && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
       {mode === 'formats' && againIds.length > 0 && !jobRunning && !running && (
         <button type="button" className="v3-button" onClick={() => saveFormats(againIds)} data-testid="v3-share-save-again"
           title={againIds.length === 1 ? T.saveAgainTipOne : say('saveAgainTip', { count: againIds.length })}>

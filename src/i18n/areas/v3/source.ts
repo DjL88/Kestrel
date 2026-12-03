@@ -11,6 +11,7 @@ import { motionBlurWords } from './motionBlurWords';
 import { brightDetail } from './brightDetail';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
+import { startup } from './startup';
 import { homeWords } from './homeWords';
 import { syncWords } from './syncWords';
 import { plans } from './plans';
@@ -493,6 +494,8 @@ export const source = {
   ...plans,
   ...drives,
   ...byoAi,
+  // Before InFlight starts: this device's web engine is too old to read photos (src/v3/main.tsx).
+  ...startup,
   // The home screen's Carry on card, Your subjects and Places (owner's board, 1 Dec 2026).
   ...homeWords,
   ...syncWords,

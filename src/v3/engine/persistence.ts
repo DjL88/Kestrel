@@ -223,7 +223,12 @@ export interface LocationStore {
   remove(projectId: string): Promise<void>;
 }
 
-export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend(FILES_DB, FILES_STORE, true)): LocationStore {
+interface ConfirmableLocationStore extends LocationStore {
+  /** Store this record now and report whether it actually committed. A failed write stays queued for a later flush. */
+  writeConfirmed(projectId: string, entry: V3ProjectFiles): Promise<boolean>;
+}
+
+export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend(FILES_DB, FILES_STORE, true)): ConfirmableLocationStore {
   const pending = new Map<string, V3ProjectFiles>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   // Serialize all writes and removals, including batches already taken out of pending.
@@ -233,21 +238,29 @@ export function openLocationStore(backend: KeyValueBackend | null = indexedDbBac
     operations = operations.then(operation, operation);
     return operations;
   };
+  const savePending = async (id: string, entry: V3ProjectFiles): Promise<boolean> => {
+    if (!backend || pending.get(id) !== entry) return false;
+    try {
+      await backend.put(id, entry);
+      if (pending.get(id) === entry) pending.delete(id);
+      return true;
+    } catch {
+      // Keep the newest location list in this session and retry on a later flush.
+      return false;
+    }
+  };
+  const keepPending = (id: string, entry: V3ProjectFiles) => {
+    const kept = { files: [...entry.files], dropped: [...entry.dropped] };
+    pending.set(id, kept);
+    return kept;
+  };
   const flush = (): Promise<void> => {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = [...pending.entries()];
     if (!backend) { pending.clear(); return operations; }
     if (!batch.length) return operations;
     return enqueue(async () => {
-      for (const [id, entry] of batch) {
-        if (pending.get(id) !== entry) continue;
-        try {
-          await backend.put(id, entry);
-          if (pending.get(id) === entry) pending.delete(id);
-        } catch {
-          // Keep the newest location list in this session and retry on a later flush.
-        }
-      }
+      for (const [id, entry] of batch) await savePending(id, entry);
     });
   };
   return {
@@ -269,8 +282,15 @@ export function openLocationStore(backend: KeyValueBackend | null = indexedDbBac
       }
     },
     write(projectId, entry) {
-      pending.set(projectId, { files: [...entry.files], dropped: [...entry.dropped] });
+      keepPending(projectId, entry);
       if (!timer) timer = setTimeout(() => { void flush(); }, WRITE_DELAY_MS);
+    },
+    async writeConfirmed(projectId, entry) {
+      if (!backend) return false;
+      const kept = keepPending(projectId, entry);
+      let committed = false;
+      await enqueue(async () => { committed = await savePending(projectId, kept); });
+      return committed;
     },
     flush,
     remove(projectId) {

@@ -1,4 +1,5 @@
-//! Smoke check for the ONNX Runtime this build links: load one small model and run it once on the CPU.
+//! Smoke check for the ONNX Runtime this build uses (linked on Windows and Linux, loaded at first use on macOS): load one
+//! small model and run it once on the CPU.
 //! Used by CI on both Mac architectures (Apple silicon, and Intel under Rosetta), so the universal app's native models
 //! are proven to load and run, not only to link. No network, nothing written.
 //!
@@ -20,9 +21,9 @@ fn main() -> Result<()> {
         None => vec![1, 3, 320, 320],
     };
     if shape.is_empty() || shape.iter().any(|&d| d == 0) { return Err(anyhow!("--shape needs positive sizes")); }
-    let environment = ort::init().with_telemetry(false)
-        .with_execution_providers([ort::ep::CPU::default().build()])
-        .build().map_err(|e| anyhow!("{e}"))?;
+    // The app's own way in: on macOS this loads the runtime from ORT_DYLIB_PATH or beside the executable, as the app
+    // loads its Contents/Frameworks copy (kestrel_vision::runtime_library); a runtime that will not load is an error.
+    let environment = kestrel_vision::shared_environment()?;
     let mut session = Session::builder(&environment).map_err(|e| anyhow!("{e}"))?
         .with_execution_providers([ort::ep::CPU::default().build()]).map_err(|e| anyhow!("{e}"))?
         .with_intra_threads(1).map_err(|e| anyhow!("{e}"))?
