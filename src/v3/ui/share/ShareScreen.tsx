@@ -576,6 +576,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       {print && <PrintPhoto {...print} onClose={() => setPrint(null)} />}
       <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onVideo={() => {
         setAdding(false);
+        setVideo((settings) => ({ ...settings, onFormats: true }));
         setMode('video');
         // This choice leaves Formats, so the button that opened the sheet is no longer on screen.
         requestAnimationFrame(() => videoModeButton.current?.focus());
