@@ -34,8 +34,12 @@ The script:
 KESTREL_NOTARY_PROFILE=inflight-notary bash scripts/macos/Build-Kestrel.sh
 ```
 
-It builds for this Mac's own chip. `--universal` adds Intel, but fails today: onnxruntime (`ort-sys`) has no
-x86_64-apple-darwin prebuilt.
+It builds for this Mac's own chip; `--universal` adds Intel. The app does not link ONNX Runtime: it carries Microsoft's
+build in `Contents/Frameworks` (1.31.1 for Apple silicon, 1.23.2 for Intel; `scripts/macos/fetch-onnxruntime.sh`, pinned by
+SHA-512) and loads it the first time a model runs. So the app starts on any Mac from **macOS 11** (`bundle.macOS.
+minimumSystemVersion`); the native models need macOS 14 on Apple silicon and 13.4 on Intel, and on an older Mac they run
+in WebAssembly instead (or on the cloud runner for Pro). A Mac whose Safari is older than 16.4 is told to update Safari
+before InFlight starts (`src/core/webEngine.ts`): V3 reads photos with `OffscreenCanvas`, which Safari has from 16.4.
 
 This first installer is **unsigned/unnotarised**. It is for installation on your own Mac,
 not a claim of public distribution readiness. Settings → Build information shows the Git

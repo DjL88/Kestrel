@@ -28,10 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Two Mac apps (owner approved, 1 Dec 2026): Apple silicon links ONNX Runtime 1.31 through ort (static, as
-          # Windows and Linux do), so V3's int8 subject models (SigLIP 2, the SAM 2.1 encoder) run natively there. Intel
-          # Macs keep Microsoft's 1.23.2, their last runtime, which has no int8 ConvInteger kernel: those two models use
-          # the WebAssembly path there (src/providers/nativeSession.ts falls back by itself).
+          # Two Mac apps (owner approved, 1 Dec 2026), each carrying its ONNX Runtime and loading it at first use (3 Dec):
+          # Apple silicon carries Microsoft's 1.31.1, so V3's int8 subject models (SigLIP 2, the SAM 2.1 encoder) run
+          # natively there on macOS 14+. Intel Macs carry 1.23.2, their last runtime, which has no int8 ConvInteger kernel:
+          # those two models use the WebAssembly path there (src/providers/nativeSession.ts falls back by itself), as every
+          # model does on a Mac older than its runtime.
           - os: macos-latest
             mac: arm64
             args: --target aarch64-apple-darwin
@@ -163,41 +164,39 @@ jobs:
         run: |
           node --test scripts/release-signing.test.mjs
           node scripts/release-signing.mjs
-      # Intel Macs: pyke ships no Intel Mac runtime for ort any more, so both halves of the universal app link Microsoft's
-      # ONNX Runtime 1.23.2 (its last Intel Mac release), from its signed NuGet package pinned by size and SHA-512, joined into
-      # one universal library (scripts/macos/fetch-onnxruntime.sh). Kept outside the checkout, so the tree stays clean.
-      - name: ONNX Runtime for the Intel Mac app (Microsoft 1.23.2, pinned)
+      # Each Mac app carries its own ONNX Runtime in Contents/Frameworks and loads it at first use (crates/kestrel-vision),
+      # so a Mac older than the runtime still starts and its models fall back (WebAssembly, or the cloud runner for Pro).
+      # Microsoft's pinned NuGet builds (scripts/macos/fetch-onnxruntime.sh): 1.31.1 for Apple silicon (macOS 14+, with the
+      # int8 ConvInteger kernel V3's SigLIP 2 and SAM 2.1 encoder need), 1.23.2 for Intel (macOS 13.4+, its last Intel
+      # release). Kept outside the checkout, so the tree stays clean.
+      - name: ONNX Runtime for the Mac app (Microsoft, pinned)
         id: ort
-        if: matrix.os == 'macos-latest' && matrix.mac == 'intel'
+        if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          bash scripts/macos/fetch-onnxruntime.sh "$RUNNER_TEMP/onnxruntime"
+          bash scripts/macos/fetch-onnxruntime.sh "$RUNNER_TEMP/onnxruntime" "${{ matrix.mac == 'intel' && 'x86_64' || 'arm64' }}"
           printf '{"bundle":{"macOS":{"frameworks":["%s"]}}}\n' "$RUNNER_TEMP/onnxruntime/libonnxruntime.dylib" > "$RUNNER_TEMP/onnxruntime-frameworks.json"
           echo "args=--config $RUNNER_TEMP/onnxruntime-frameworks.json" >> "$GITHUB_OUTPUT"
-          # The app build links it instead of downloading one (set for the macOS job only).
-          echo "ORT_LIB_LOCATION=$RUNNER_TEMP/onnxruntime" >> "$GITHUB_ENV"
-          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
-      # Proof that the native models run on both kinds of Mac, not only that they link: one small model (the bundled YOLOX-tiny detector, in git),
-      # one inference, built for each architecture and run natively and, for Intel, under Rosetta.
+      # Proof that the native models run, through the app's own way in (the runtime loaded from a file): the bundled YOLOX-tiny
+      # detector (in git) once, natively on Apple silicon and under Rosetta for Intel; on Apple silicon also an int8 x int8
+      # ConvInteger graph (made here, no weights).
       - name: Native models run on Intel (Rosetta) with the 1.23.2 runtime
         if: matrix.os == 'macos-latest' && matrix.mac == 'intel'
         shell: bash
         env:
-          ORT_LIB_LOCATION: ${{ runner.temp }}/onnxruntime
-          ORT_PREFER_DYNAMIC_LINK: '1'
+          ORT_DYLIB_PATH: ${{ runner.temp }}/onnxruntime/libonnxruntime.dylib
           CARGO_TARGET_DIR: ${{ runner.temp }}/ort-smoke
         run: |
           target=x86_64-apple-darwin
           cargo build --release --example ort_smoke --manifest-path crates/kestrel-vision/Cargo.toml --target "$target"
           bin="$CARGO_TARGET_DIR/$target/release/examples/ort_smoke"
           lipo -info "$bin"
-          DYLD_LIBRARY_PATH="$ORT_LIB_LOCATION" arch -x86_64 "$bin" src/assets/models/yolox_tiny.onnx --input images --shape 1,3,416,416
-      # Apple silicon: the runtime ort links (1.31) loads and runs the bundled detector and an int8 x int8 ConvInteger graph
-      # (made here, no weights), the operator the int8 SigLIP 2 and SAM 2.1 encoder graphs need and 1.23.2 lacks.
-      - name: Native models (including int8 ConvInteger) run on Apple silicon with ONNX Runtime 1.31
+          arch -x86_64 "$bin" src/assets/models/yolox_tiny.onnx --input images --shape 1,3,416,416
+      - name: Native models (including int8 ConvInteger) run on Apple silicon with ONNX Runtime 1.31.1
         if: matrix.os == 'macos-latest' && matrix.mac == 'arm64'
         shell: bash
         env:
+          ORT_DYLIB_PATH: ${{ runner.temp }}/onnxruntime/libonnxruntime.dylib
           CARGO_TARGET_DIR: ${{ runner.temp }}/ort-smoke
         run: |
           python3 -m venv "$RUNNER_TEMP/probe-venv"
@@ -288,29 +287,24 @@ jobs:
           VITE_GOOGLE_CLOUD_PROJECT_NUMBER: ${{ vars.VITE_GOOGLE_CLOUD_PROJECT_NUMBER }}
           VITE_MICROSOFT_SIGN_IN: ${{ vars.VITE_MICROSOFT_SIGN_IN }}
           VITE_MICROSOFT_DESKTOP_SIGNIN: ${{ vars.VITE_MICROSOFT_DESKTOP_SIGNIN }}
-      # The app itself carries the library in Contents/Frameworks, finds it there, and that copy runs on both kinds of Mac.
-      - name: The Intel Mac app carries ONNX Runtime and finds it
-        if: matrix.os == 'macos-latest' && matrix.mac == 'intel'
+      # Each Mac app carries its runtime in Contents/Frameworks and does not link it (so it starts on a Mac older than the
+      # runtime), and that very copy runs: on Intel under Rosetta, on Apple silicon with the int8 ConvInteger graph too.
+      - name: The Mac app carries ONNX Runtime, does not link it, and that copy runs
+        if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          app="$(ls -d src-tauri/target/x86_64-apple-darwin/release/bundle/macos/*.app | head -1)"
+          if [ "${{ matrix.mac }}" = intel ]; then target=x86_64-apple-darwin; arch=x86_64; else target=aarch64-apple-darwin; arch=arm64; fi
+          app="$(ls -d src-tauri/target/$target/release/bundle/macos/*.app | head -1)"
           exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           lib="$app/Contents/Frameworks/libonnxruntime.dylib"
           test -f "$lib"
-          lipo -info "$lib" | grep -q x86_64
-          lipo -info "$exe" | grep -q x86_64
-          otool -L "$exe" | grep '@rpath/libonnxruntime.dylib'
-          otool -l "$exe" | grep -A2 LC_RPATH | grep '@executable_path/../Frameworks'
-          DYLD_LIBRARY_PATH="$app/Contents/Frameworks" arch -x86_64 "$RUNNER_TEMP/ort-smoke/x86_64-apple-darwin/release/examples/ort_smoke" src/assets/models/yolox_tiny.onnx --input images --shape 1,3,416,416
-      # The Apple-silicon app links ONNX Runtime into itself (ort's static build): no separate library to carry.
-      - name: The Apple-silicon Mac app is arm64 and needs no separate ONNX Runtime
-        if: matrix.os == 'macos-latest' && matrix.mac == 'arm64'
-        shell: bash
-        run: |
-          app="$(ls -d src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app | head -1)"
-          exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-          lipo -info "$exe" | grep -q arm64
-          if otool -L "$exe" | grep -q libonnxruntime; then echo "::error::The Apple-silicon app should link ONNX Runtime statically."; exit 1; fi
+          lipo -info "$lib" | grep -q "$arch"
+          lipo -info "$exe" | grep -q "$arch"
+          if otool -L "$exe" | grep -q libonnxruntime; then echo "::error::The Mac app links ONNX Runtime: it would not start on a Mac older than the runtime."; exit 1; fi
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist"
+          bin="$RUNNER_TEMP/ort-smoke/$target/release/examples/ort_smoke"
+          ORT_DYLIB_PATH="$lib" arch "-$arch" "$bin" src/assets/models/yolox_tiny.onnx --input images --shape 1,3,416,416
+          if [ "$arch" = arm64 ]; then ORT_DYLIB_PATH="$lib" "$bin" "$RUNNER_TEMP/convinteger-probe.onnx" --input x --shape 1,1,4,4; fi
 
   # The two Mac jobs (and Windows, Linux) each add their own entry to the SAME draft release's latest.json at about the
   # same time, so whichever finishes last could leave the other Mac out, and that Mac would never be offered an update.

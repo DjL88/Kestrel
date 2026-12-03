@@ -46,14 +46,51 @@ static ENVIRONMENT: std::sync::Mutex<Option<Environment>> = std::sync::Mutex::ne
 
 /// The one ONNX Runtime environment of this process (ONNX Runtime allows only one), shared by every model here: the
 /// vision-language model and V3's native pack sessions (session.rs). Telemetry off, CPU only. Made on first use.
+///
+/// On macOS the runtime itself is loaded here, at first use, from the app's own copy (`runtime_library`). Where it will
+/// not load (a Mac older than the runtime needs, or a copy missing from a development build), this returns the reason
+/// and nothing else changes: the app has already started, and the page runs the model in WebAssembly instead
+/// (src/providers/nativeSession.ts), or Pro users send the work to the cloud runner. It is tried again on the next use.
 pub fn shared_environment() -> Result<Environment> {
     let mut held = ENVIRONMENT.lock().map_err(|_| anyhow!("the model runtime is unavailable"))?;
     if let Some(environment) = held.as_ref() { return Ok(environment.clone()) }
-    let environment = ort::init().with_telemetry(false)
+    let environment = runtime()?.with_telemetry(false)
         .with_execution_providers([ort::ep::CPU::default().build()])
         .build().map_err(ort_err)?;
     *held = Some(environment.clone());
     Ok(environment)
+}
+
+/// ONNX Runtime, ready to make the environment: loaded from its library file where it is not linked (macOS).
+#[cfg(any(target_os = "macos", feature = "load-dynamic"))]
+fn runtime() -> Result<ort::environment::EnvironmentBuilder> {
+    let path = runtime_library();
+    ort::init_from(&path).map_err(|e| anyhow!("ONNX Runtime did not load from {}: {e}", path.display()))
+}
+
+#[cfg(not(any(target_os = "macos", feature = "load-dynamic")))]
+fn runtime() -> Result<ort::environment::EnvironmentBuilder> { Ok(ort::init()) }
+
+/// The library file of this app's ONNX Runtime, where it is loaded at first use rather than linked (macOS).
+#[cfg(any(target_os = "macos", feature = "load-dynamic"))]
+pub fn runtime_library() -> std::path::PathBuf {
+    let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    pick_runtime_library(std::env::var_os("ORT_DYLIB_PATH"), exe_dir.as_deref(), |path| path.is_file())
+}
+
+/// Where to load ONNX Runtime from, in order: `ORT_DYLIB_PATH` when it is set (CI smoke checks, development); the app's
+/// own copy in `Contents/Frameworks` beside `Contents/MacOS/<app>` (the bundle); a copy beside the executable (a cargo
+/// example); else the bare file name, left to the system's own search (`DYLD_LIBRARY_PATH` in a development build).
+#[cfg_attr(not(any(target_os = "macos", feature = "load-dynamic")), allow(dead_code))]
+fn pick_runtime_library(from_env: Option<std::ffi::OsString>, exe_dir: Option<&Path>, exists: impl Fn(&Path) -> bool) -> std::path::PathBuf {
+    if let Some(path) = from_env.filter(|path| !path.is_empty()) { return path.into() }
+    let name = format!("{}onnxruntime{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    if let Some(dir) = exe_dir {
+        for candidate in [dir.join("..").join("Frameworks").join(&name), dir.join(&name)] {
+            if exists(&candidate) { return candidate }
+        }
+    }
+    name.into()
 }
 
 fn tensor_f32(shape: Vec<usize>, data: Vec<f32>) -> Result<DynValue> {
@@ -190,6 +227,39 @@ impl VisionModel {
         }
         let text = self.tokenizer.decode(&reply, true).map_err(|e| anyhow!("{e}"))?.trim().to_string();
         Ok(Description { text, prompt_tokens: ids.len(), new_tokens: reply.len(), vision_ms, generate_ms: generate_started.elapsed().as_millis() })
+    }
+}
+
+#[cfg(test)]
+mod runtime_library_tests {
+    use super::pick_runtime_library;
+    use std::path::{Path, PathBuf};
+
+    const NAME: &str = if cfg!(target_os = "macos") { "libonnxruntime.dylib" } else if cfg!(windows) { "onnxruntime.dll" } else { "libonnxruntime.so" };
+
+    #[test]
+    fn the_app_bundle_copy_in_frameworks_is_used() {
+        let exe_dir = Path::new("/Applications/InFlight.app/Contents/MacOS");
+        let frameworks = exe_dir.join("..").join("Frameworks").join(NAME);
+        let wanted = frameworks.clone();
+        assert_eq!(pick_runtime_library(None, Some(exe_dir), |p| p == wanted), frameworks);
+    }
+
+    #[test]
+    fn ort_dylib_path_wins_and_an_empty_one_is_ignored() {
+        let exe_dir = Path::new("/Applications/InFlight.app/Contents/MacOS");
+        assert_eq!(pick_runtime_library(Some("/ci/onnxruntime/lib.dylib".into()), Some(exe_dir), |_| true), PathBuf::from("/ci/onnxruntime/lib.dylib"));
+        assert_eq!(pick_runtime_library(Some("".into()), Some(exe_dir), |_| false), PathBuf::from(NAME));
+    }
+
+    #[test]
+    fn a_copy_beside_the_executable_then_the_system_search() {
+        let exe_dir = Path::new("/work/target/release/examples");
+        let beside = exe_dir.join(NAME);
+        let wanted = beside.clone();
+        assert_eq!(pick_runtime_library(None, Some(exe_dir), |p| p == wanted), beside);
+        assert_eq!(pick_runtime_library(None, Some(exe_dir), |_| false), PathBuf::from(NAME), "left to DYLD_LIBRARY_PATH");
+        assert_eq!(pick_runtime_library(None, None, |_| true), PathBuf::from(NAME));
     }
 }
 
