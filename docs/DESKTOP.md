@@ -141,3 +141,19 @@ Use the actual intended tag in the last command. Normal CI checks consistency on
 The native app is not called Beta. These are prototype distribution artefacts, with testing
 and verification remaining before public release. Signing, notarisation, Store/Play
 submission and paid feature purchases are not enabled merely by having compiled bundles.
+
+### Test sign-in and Cloud Runner in a local Windows installer
+
+The manual GitHub **Desktop app** build is useful for offline Windows testing. It does not configure sign-in or Cloud Runner. Use a local build for connected testing rather than uploading a staging installer to the public repository.
+
+In an isolated checkout, put the **approved staging** public Firebase configuration (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`), control-plane address and public grant keys (`VITE_KESTREL_CONTROL_PLANE_URL`, `VITE_KESTREL_GRANT_KEYS`), and Cloud Runner address (`VITE_INFLIGHT_PROCESSING_URL`) in its untracked `.env.local`. Use HTTPS addresses without credentials. Do not add provider secrets, test-account passwords, or tokens to variables starting with `VITE_`: those variables are shipped with the installer.
+
+From PowerShell in the checkout:
+
+```powershell
+$env:KESTREL_RELEASE = '0'
+$env:KESTREL_BETA_SERVICES = '1'
+npm run desktop:build
+```
+
+Run `npm ci` first if dependencies have not been installed. This produces an optimised local **test build**, not a public release or an update. The preflight checks that the configuration is present, not that the services are reachable. On Windows, sign in with an approved staging test account, confirm the account survives reopening, and sign out again. Separately allow one Cloud Runner stage on a synthetic photo, check where Jobs says it ran, then repeat offline and check it finishes on this device without uploading. Cloud is still optional. Test Google/Apple and drive-provider sign-in separately before promising those routes to testers.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, RELEASE_ONLINE_SETTINGS, RELEASE_MODEL_SOURCE, releaseModelSource, DESKTOP_PACK_UPSTREAM, desktopPackUpstream } from './build-desktop-guard.mjs';
+import { assertReleaseBuildArgs, assertChildSucceeded, assertLocalBetaServices, assertReleaseOnlineSettings, assertSiteOriginAllowed, RELEASE_ONLINE_SETTINGS, RELEASE_MODEL_SOURCE, releaseModelSource, DESKTOP_PACK_UPSTREAM, desktopPackUpstream } from './build-desktop-guard.mjs';
 
 test('normal release arguments are accepted', () => {
   assert.doesNotThrow(() => assertReleaseBuildArgs([]));
@@ -64,4 +64,43 @@ test('desktopPackUpstream keeps a configured address and fills the rest', () => 
   const out = desktopPackUpstream({ VITE_SIGLIP2_MODEL_URL: 'https://example.test/x.onnx', VITE_SAM21_DECODER_URL: ' ' });
   assert.equal(out.VITE_SIGLIP2_MODEL_URL, 'https://example.test/x.onnx');
   assert.equal(out.VITE_SAM21_DECODER_URL, DESKTOP_PACK_UPSTREAM.VITE_SAM21_DECODER_URL.url);
+});
+
+const beta = {
+  KESTREL_BETA_SERVICES: '1',
+  VITE_FIREBASE_API_KEY: 'public-test-key',
+  VITE_FIREBASE_AUTH_DOMAIN: 'auth.example.test',
+  VITE_FIREBASE_PROJECT_ID: 'local-staging-test',
+  VITE_FIREBASE_APP_ID: 'public-app-id',
+  VITE_KESTREL_CONTROL_PLANE_URL: 'https://control.example.test',
+  VITE_KESTREL_GRANT_KEYS: 'public-verification-key',
+  VITE_INFLIGHT_PROCESSING_URL: 'https://processing.example.test/v1',
+};
+
+test('connected beta preflight is opt-in and works independently of release provenance', () => {
+  assert.doesNotThrow(() => assertLocalBetaServices({}));
+  assert.doesNotThrow(() => assertLocalBetaServices({ ...beta, KESTREL_RELEASE: '0' }));
+});
+
+test('connected beta build refuses missing Firebase app details and a missing processing address', () => {
+  assert.throws(() => assertLocalBetaServices({ ...beta, VITE_FIREBASE_APP_ID: '', VITE_INFLIGHT_PROCESSING_URL: ' ' }),
+    /Missing public settings: VITE_FIREBASE_APP_ID, VITE_INFLIGHT_PROCESSING_URL/);
+});
+
+test('connected beta build refuses unsafe service addresses and never prints their values', () => {
+  for (const address of ['http://processing.example.test', 'https://alice:secret@example.test', 'https://processing.example.test/?ticket=secret', 'https://processing.example.test/#secret', 'not a URL']) {
+    assert.throws(() => assertLocalBetaServices({ ...beta, VITE_INFLIGHT_PROCESSING_URL: address }), (error) => {
+      assert.match(error.message, /VITE_INFLIGHT_PROCESSING_URL must be an HTTPS address/);
+      assert.ok(!error.message.includes(address));
+      return true;
+    });
+  }
+});
+
+test('connected beta build rejects secrets that would be compiled into the browser code', () => {
+  assert.throws(() => assertLocalBetaServices({ ...beta, VITE_GOOGLE_SIGNIN_CLIENT_SECRET: 'sample-value-not-for-the-log', VITE_UNUSED_SESSION_TOKEN: 'unpublished' }), (error) => {
+    assert.match(error.message, /VITE_GOOGLE_SIGNIN_CLIENT_SECRET, VITE_UNUSED_SESSION_TOKEN/);
+    assert.doesNotMatch(error.message, /sample-value-not-for-the-log|unpublished/);
+    return true;
+  });
 });

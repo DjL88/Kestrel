@@ -5,7 +5,7 @@
  * The existing fetch script fails closed on missing bytes or SHA-256 mismatch.
  */
 import { spawnSync } from 'node:child_process';
-import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
+import { assertReleaseBuildArgs, assertChildSucceeded, assertLocalBetaServices, assertReleaseOnlineSettings, assertSiteOriginAllowed, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
 import { loadEnv } from 'vite';
 import { readFileSync } from 'node:fs';
 import { prepareDesktopPacks } from './desktop-packs.mjs';
@@ -18,6 +18,7 @@ try {
 assertReleaseBuildArgs(process.argv.slice(2));
 // The same .env files Vite reads for the app, plus the environment, so the check sees what the build will see.
 const buildEnv = { ...loadEnv('production', root, 'VITE_'), ...process.env };
+assertLocalBetaServices(buildEnv);
 if ((process.env.KESTREL_RELEASE ?? '1') !== '0') { assertReleaseOnlineSettings(buildEnv); assertSiteOriginAllowed(buildEnv, JSON.parse(readFileSync(new URL('../config/public-site.json', import.meta.url), 'utf8')).origin); }
 if (buildEnv.VITE_SUBJECT_MASK_STAND_IN) throw new Error('VITE_SUBJECT_MASK_STAND_IN is a test double and must not be set for an installer.');
 const noDrives = missingDriveSettings(buildEnv);
