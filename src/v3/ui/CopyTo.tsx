@@ -147,12 +147,15 @@ export function CopyToSection() {
   };
   const drive = canBackUpToDrive() ? settings.backupDrive : null;
   const driveReady = drive ? canWriteTo(driveDestination(drive)) : false;
-  let example: string;
+  let example: string | undefined;
+  let templateProblem: string | undefined;
   try {
     example = copyFolderFor(settings, settings.root ?? (settings.template.trim().startsWith('..') ? null : 'D:\\Photos'), 'E:\\DCIM\\100NIKON\\DSC_0001.NEF',
       { projectName: 'Puffins', taken: new Date(), camera: 'Nikon Z5_2', cardLabel: 'NIKON Z5' });
   } catch (error) {
-    example = error instanceof TemplateError ? error.message : '';
+    if (error instanceof TemplateError) {
+      templateProblem = error.unknownPart ? say('copyTemplateUnknown', { part: error.unknownPart }) : T.copyTemplateInvalid;
+    }
   }
   return (
     <section className="v3-settings-section" aria-labelledby="v3-set-copy-to" data-testid="v3-copy-to">
@@ -178,10 +181,13 @@ export function CopyToSection() {
             <button type="button" className="v3-button v3-small" onClick={() => { void choose('root'); }}>{T.copyChooseFolder}</button>
           </div>
           <label className="v3-copy-to-template">
-            <span className="v3-copy-to-label">{T.copyTemplate}</span>
-            <input type="text" spellCheck={false} value={settings.template} aria-describedby="v3-copy-to-template-hint"
+            <span id="v3-copy-to-template-label" className="v3-copy-to-label">{T.copyTemplate}</span>
+            <input type="text" spellCheck={false} value={settings.template} aria-labelledby="v3-copy-to-template-label"
+              aria-invalid={templateProblem ? true : undefined}
+              aria-describedby={templateProblem ? 'v3-copy-to-template-hint v3-copy-to-template-problem' : 'v3-copy-to-template-hint'}
               onChange={(event) => update({ template: event.currentTarget.value || DEFAULT_COPY_TO.template })} />
             <span id="v3-copy-to-template-hint" className="v3-muted">{T.copyTemplateHint}</span>
+            <span id="v3-copy-to-template-problem" role="status" className={templateProblem ? undefined : 'v3-sr-only'}>{templateProblem}</span>
             {example && <span className="v3-muted">{say('copyExample', { path: example })}</span>}
           </label>
           <div className="v3-copy-to-folder">

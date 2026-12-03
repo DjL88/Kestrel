@@ -16,6 +16,8 @@ export const copyTo = {
   copyChooseFolder: "Choose folder…",
   copyTemplate: "Folders inside it",
   copyTemplateHint: "Use {projectName}, {date}, {yyyy}, {mm}, {dd}, {camera} or {cardLabel}. Start with ../ to copy next to the photos' own folder.",
+  copyTemplateUnknown: "Unknown part {part}. Use the parts listed above.",
+  copyTemplateInvalid: "Check the folder pattern and use the parts listed above.",
   copyExample: "For example: {path}",
   copyBackup: "Backup folder (optional)",
   copyBackupRemove: "No backup",
