@@ -382,6 +382,29 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const ovalDraft = mode === 'oval' && stroke && stroke.points.length > 1
     ? ovalFromDrag(stroke.points[0], stroke.points[stroke.points.length - 1], aspect) : null;
 
+  const overlayOptions = (
+    <>
+      <div className="v3-row v3-studio-row">
+        <label className="v3-switch-row">
+          <input type="checkbox" checked={show} onChange={(event) => setShow(event.currentTarget.checked)} aria-keyshortcuts="O" data-testid="v3-mask-show-overlay" />
+          <span>{T.maskOverlay} <kbd>O</kbd></span>
+        </label>
+        <label className="v3-select">
+          <span>{T.maskOverlayStyle}</span>
+          <select value={style} onChange={(event) => setStyle(event.currentTarget.value as OverlayStyle)} data-testid="v3-mask-style">
+            {OVERLAY_STYLES.map((s) => <option key={s} value={s}>{T[STYLE_WORDS[s]]}</option>)}
+          </select>
+        </label>
+      </div>
+      {show && selected && <p className="v3-legend" data-testid="v3-mask-legend">{say('maskLegend', { name: nameOf(selected), style: T[STYLE_WORDS[style]] })}</p>}
+      {show && !selected && shown && (
+        <p className="v3-legend" data-testid="v3-mask-legend">
+          {say('maskLegend', { name: subject?.method === 'subject-outline' ? T.subjectOutlined : T.maskSubjectFound, style: T[STYLE_WORDS[style]] })}
+        </p>
+      )}
+    </>
+  );
+
   return (
     <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
       {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{photo.edit.status === "queued" ? T.statusQueued : say("summaryWorking", { done: 0, total: 1 })}</p>}
@@ -464,24 +487,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
         </div>
       )}
 
-      <div className="v3-row v3-studio-row">
-        <label className="v3-switch-row">
-          <input type="checkbox" checked={show} onChange={(event) => setShow(event.currentTarget.checked)} aria-keyshortcuts="O" data-testid="v3-mask-show-overlay" />
-          <span>{T.maskOverlay} <kbd>O</kbd></span>
-        </label>
-        <label className="v3-select">
-          <span>{T.maskOverlayStyle}</span>
-          <select value={style} onChange={(event) => setStyle(event.currentTarget.value as OverlayStyle)} data-testid="v3-mask-style">
-            {OVERLAY_STYLES.map((s) => <option key={s} value={s}>{T[STYLE_WORDS[s]]}</option>)}
-          </select>
-        </label>
-      </div>
-      {show && selected && <p className="v3-legend" data-testid="v3-mask-legend">{say('maskLegend', { name: nameOf(selected), style: T[STYLE_WORDS[style]] })}</p>}
-      {show && !selected && shown && (
-        <p className="v3-legend" data-testid="v3-mask-legend">
-          {say('maskLegend', { name: subject?.method === 'subject-outline' ? T.subjectOutlined : T.maskSubjectFound, style: T[STYLE_WORDS[style]] })}
-        </p>
-      )}
+      {!selected && overlayOptions}
 
       {selected && (
         <section className="v3-mask-detail" aria-label={nameOf(selected)} data-testid="v3-mask-detail">
@@ -512,6 +518,26 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                 onDraft={setBrushSize} onCommit={setBrushSize} testId="v3-brush-size" />
             </>
           )}
+
+          {/* V2's eight area sliders and V3's own (13), in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
+          {V3_LAYER_GROUPS.map((group) => (
+            <div key={group.id} className="v3-mask-slider-group" role="group" aria-label={T[LAYER_GROUP_WORDS[group.id]]} data-testid={`v3-mask-group-${group.id}`}>
+              <h4 className="v3-small-heading">{T[LAYER_GROUP_WORDS[group.id]]}</h4>
+              {group.keys.filter(key => selectedAtmosphere !== 'haze' || key !== 'contrast').map((key) => {
+                const [min, max] = layerRange(key);
+                return (
+                  <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={min} max={max} step={0.05}
+                    value={selected.edit[key] ?? 0} format={signedValue} typeable testId={`v3-mask-${key}`}
+                    onStart={() => engine.setInteracting(true)}
+                    onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: setLayerValue(masks, selected.id, key, v) }); }}
+                    onEnd={() => { engine.setInteracting(false); onDraft(null); }}
+                    onCommit={(v) => { engine.setInteracting(false); change(setLayerValue(masks, selected.id, key, v), `${T[LAYER_SLIDERS[key]]} ${signedValue(v)}`); }} />
+                );
+              })}
+            </div>
+          ))}
+
+          {overlayOptions}
 
           <MaskMotionBlur key={selected.id} value={selected.motionBlur} onChange={(motionBlur, what) => {
             if (motionBlur) setShow(false);
@@ -608,25 +634,6 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                 change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPopWidth: width })), T.maskPopWidth, false);
               }} />
           )}
-
-
-          {/* V2's eight area sliders and V3's own (13), in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
-          {V3_LAYER_GROUPS.map((group) => (
-            <div key={group.id} className="v3-mask-slider-group" role="group" aria-label={T[LAYER_GROUP_WORDS[group.id]]} data-testid={`v3-mask-group-${group.id}`}>
-              <h4 className="v3-small-heading">{T[LAYER_GROUP_WORDS[group.id]]}</h4>
-              {group.keys.filter(key => selectedAtmosphere !== 'haze' || key !== 'contrast').map((key) => {
-                const [min, max] = layerRange(key);
-                return (
-                  <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={min} max={max} step={0.05}
-                    value={selected.edit[key] ?? 0} format={signedValue} typeable testId={`v3-mask-${key}`}
-                    onStart={() => engine.setInteracting(true)}
-                    onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: setLayerValue(masks, selected.id, key, v) }); }}
-                    onEnd={() => { engine.setInteracting(false); onDraft(null); }}
-                    onCommit={(v) => { engine.setInteracting(false); change(setLayerValue(masks, selected.id, key, v), `${T[LAYER_SLIDERS[key]]} ${signedValue(v)}`); }} />
-                );
-              })}
-            </div>
-          ))}
 
           {oval && (
             <fieldset className="v3-number-fields" data-testid="v3-oval-fields">
