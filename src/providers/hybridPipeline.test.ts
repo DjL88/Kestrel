@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createAboutCache, createLedger, runHybrid, withHybridHalfDevelop, type HybridTask } from './hybridPipeline';
 import type { ConnectionState, FallbackReason, ProcessingServiceAbout, RouteContext } from '../core/processingTarget';
 import { tallyText } from '../core/processingTarget';
+import type { RunTicketSource } from './runTickets';
 
 const service: ProcessingServiceAbout = {
   service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 200_000_000, keepsCopies: false,
@@ -97,6 +98,39 @@ test('the person stopping the job stops it: no device run behind their back', as
   assert.equal(deviceRan, false);
 });
 
+test('an already stopped item never starts, whether routed to the cloud or this device', async () => {
+  for (const online of [true, false]) {
+    const signal = AbortSignal.abort();
+    const ledger = createLedger();
+    const connectivity = link({ online, service: 'reachable' });
+    const calls: string[] = [];
+    await assert.rejects(runHybrid(task({
+      connectivity, ledger, signal,
+      cloud: async () => { calls.push('cloud'); return 'cloud'; },
+      device: async () => { calls.push('device'); return 'device'; },
+    })), { name: 'AbortError' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(ledger.tallies(), []);
+    assert.deepEqual(connectivity.log, []);
+  }
+});
+
+test('Stop discards a late result from either route, including a local fallback already in flight', async () => {
+  for (const route of ['cloud', 'device', 'fallback'] as const) {
+    const stop = new AbortController();
+    const ledger = createLedger();
+    const connectivity = link({ online: route !== 'device', service: 'reachable' });
+    const late = async () => { stop.abort(); return 'too late'; };
+    await assert.rejects(runHybrid(task({
+      connectivity, ledger, signal: stop.signal,
+      cloud: route === 'fallback' ? async () => { throw new TypeError('fetch failed'); } : late,
+      device: late,
+    })), { name: 'AbortError' });
+    assert.deepEqual(ledger.tallies(), []);
+    assert.ok(!connectivity.log.includes('ok'), 'a cancelled cloud result is not a successful connection');
+  }
+});
+
 test('offline from the start: nothing is tried, everything runs here and reads as connection lost', async () => {
   const ledger = createLedger();
   const connectivity = link({ online: false, service: 'unreachable' });
@@ -154,7 +188,7 @@ function halfPicture(): ArrayBuffer {
   return buffer;
 }
 
-async function wrapperHarness() {
+async function wrapperHarness(options: { fileOf?: () => Blob | Promise<Blob>; tickets?: RunTicketSource } = {}) {
   let endpoint = 'http://127.0.0.1:8787';
   const consents = createStageConsents();
   const sent: string[] = [];
@@ -163,7 +197,7 @@ async function wrapperHarness() {
     sent.push(url);
     return new Response(halfPicture(), { headers: { 'x-inflight-stage': JSON.stringify({ stage: 'develop-half', width: 2, height: 2, fullSize: { width: 4, height: 4 } }) } });
   }) as unknown as typeof fetch;
-  const about = createAboutCache(() => endpoint, async () => service);
+  const about = createAboutCache(() => endpoint, async () => ({ ...service, tickets: !!options.tickets }));
   about.refresh();
   await new Promise((r) => setTimeout(r, 0));
   const connectivity = link() as unknown as Connectivity;
@@ -174,8 +208,8 @@ async function wrapperHarness() {
   (globalThis as unknown as { localStorage: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
   const batch = ['a', 'b', 'c'].map((id) => ({ id, bytes: 60_000_000 }));
   const run = withHybridHalfDevelop(async (id) => { deviceRuns.push(id); return { picture: halfPicture(), fullSize: null }; }, {
-    fileOf: () => new Blob([new Uint8Array(1000)]), megapixelsOf: () => 45, onScreen: () => false, batch: () => batch,
-  }, about, { settings: () => ({ cloudEnabled: true, endpoint }), connectivity: () => connectivity, ledger, consents, fetch: fetcher, token: () => null })!;
+    fileOf: options.fileOf ?? (() => new Blob([new Uint8Array(1000)])), megapixelsOf: () => 45, onScreen: () => false, batch: () => batch,
+  }, about, { settings: () => ({ cloudEnabled: true, endpoint }), connectivity: () => connectivity, ledger, consents, fetch: fetcher, token: () => null, tickets: () => options.tickets ?? null })!;
   return { run, consents, sent, deviceRuns, ledger, about, setEndpoint: (next: string) => { endpoint = next; } };
 }
 
@@ -244,4 +278,29 @@ test('standing "always": sends without asking; after Revoke the very next photo 
   await h.run('b', new AbortController().signal);
   assert.equal(h.sent.length, 1, 'nothing more sent once revoked');
   assert.equal(h.consents.pending().length, 1, 'asks again');
+});
+
+test('Stop during the original read does not ask for consent or start a local develop', async () => {
+  const stop = new AbortController();
+  const h = await wrapperHarness({ fileOf: async () => { stop.abort(); return new Blob(['original']); } });
+  await assert.rejects(h.run('a', stop.signal), { name: 'AbortError' });
+  assert.deepEqual(h.consents.pending(), []);
+  assert.deepEqual(h.deviceRuns, []);
+  assert.deepEqual(h.sent, []);
+});
+
+test('Stop while waiting for a cloud ticket keeps the RAW on this device', async () => {
+  const stop = new AbortController();
+  const h = await wrapperHarness({
+    tickets: {
+      ticketFor: async () => { stop.abort(); return 'test-ticket'; },
+      spent() {}, blocked: () => false, settleAll: async () => {},
+    },
+  });
+  h.consents.confirmAlways('develop-half', 'http://127.0.0.1:8787', 1);
+  const result = await h.run('a', stop.signal).then(() => null, (error: unknown) => error);
+  assert.deepEqual(h.sent, [], 'no request carried the original after cancellation');
+  assert.ok(result instanceof Error && result.name === 'AbortError');
+  assert.deepEqual(h.deviceRuns, []);
+  assert.deepEqual(h.ledger.tallies(), []);
 });
