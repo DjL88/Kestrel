@@ -23,13 +23,13 @@ export interface GridSection {
 }
 
 /** Header line height per group, px (0 when there is one group and nothing to say). */
-export const GROUP_HEADER = 34;
+export const GROUP_HEADER = 50;
 /** The tile caption: two lines (50 px, 40 px on a phone), and one more line when a shown photo has a subject name. */
 export const NAME_LINE = 18;
 /** Owner, 30 Nov: 4 to 6 columns at 1440 px, so each photo is big enough to judge. */
 export const CHOOSE_MAX_COLUMNS = 6;
 
-export function ChooseGrid({ sections, flat, selectedId, reveal, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex, openBurst = null, onExpand }: {
+export function ChooseGrid({ sections, flat, selectedId, reveal, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex, openBurst = null, onExpand, onRenameGroup, splitGroupId, onSplitGroup }: {
   sections: readonly GridSection[];
   /** Every shown photo in screen order (the sections joined). */
   flat: readonly V3Photo[];
@@ -47,12 +47,15 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
   openBurst?: string | null;
   /** The ×N badge on a folded burst's tile shows every frame in place. */
   onExpand?: (id: string) => void;
+  onRenameGroup: (id: string) => void;
+  splitGroupId: string | null;
+  onSplitGroup: (id: string) => void;
   focusRef: RefObject<HTMLDivElement | null>;
   onLayout: (layout: SectionLayout, viewportHeight: number) => void;
   /** The first photo in view changed (the group bar follows it when nothing is selected). */
   onTopIndex?: (index: number) => void;
 }) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0, left: 0, top: 0, viewportHeight: 0 });
   const [scrollTop, setScrollTop] = useState(0);
   const frame = useRef(0);
   const lastScroll = useRef(0);
@@ -66,7 +69,12 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
       const style = getComputedStyle(element);
       const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
       const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      setSize({ width: Math.max(0, element.clientWidth - padX), height: Math.max(0, element.clientHeight - padY) });
+      setSize({
+        width: Math.max(0, element.clientWidth - padX), height: Math.max(0, element.clientHeight - padY),
+        left: element.clientLeft + (parseFloat(style.paddingLeft) || 0),
+        top: element.clientTop + (parseFloat(style.paddingTop) || 0),
+        viewportHeight: element.clientTop + element.clientHeight,
+      });
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -137,6 +145,7 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
   useEffect(() => { onTopIndex?.(top); }, [top, onTopIndex]);
 
   const groups: ReactNode[] = [];
+  const headers: ReactNode[] = [];
   let activeVisible = false;
   for (const part of view) {
     const section = sectionsById.get(part.section.id);
@@ -158,37 +167,56 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
     groups.push(
       <div key={section.id} role="group" aria-label={section.ariaLabel} className="v3-grid-group" data-testid="v3-grid-group"
         style={{ top: part.section.top, height: part.section.bottom - part.section.top }}>
-        {header > 0 && (
-          <div className="v3-group-head" aria-hidden="true" style={{ height: header }}>
-            <span className="v3-group-name">{section.label}</span>
-            <span className="v3-group-meta">{section.meta}</span>
-          </div>
-        )}
         {tiles}
       </div>,
     );
+    if (header > 0 && size.viewportHeight > 0) {
+      const y = size.top + part.section.top - scrollTop;
+      if (y + header > 0 && y < size.viewportHeight) {
+        const tabIndex = y >= 0 && y + header <= size.viewportHeight ? 0 : -1;
+        // The controls are aligned with their group but are not children of the listbox.
+        headers.push(
+          <div key={section.id} className="v3-group-head" role="group" aria-label={section.ariaLabel}
+            data-testid="v3-grid-group-header" data-group-id={section.id}
+            style={{ top: y, left: size.left, width: size.width, height: header }}>
+            <span className="v3-group-heading" aria-hidden="true">
+              <span className="v3-group-name" title={section.label}>{section.label}</span>
+              <span className="v3-group-meta" title={section.meta}>{section.meta}</span>
+            </span>
+            <button type="button" className="v3-button v3-small" tabIndex={tabIndex} title={T.chTipRename}
+              onClick={() => onRenameGroup(section.id)}>{T.chRename}</button>
+            <button type="button" className="v3-button v3-small" tabIndex={tabIndex}
+              title={splitGroupId === section.id ? T.chTipSplit : T.chMsgCannotSplit} disabled={splitGroupId !== section.id}
+              onClick={() => onSplitGroup(section.id)}>{T.chSplitHere}</button>
+          </div>,
+        );
+      }
+    }
   }
 
   return (
-    <div
-      ref={focusRef}
-      className="v3-grid"
-      style={{ overflowAnchor: 'none' }}
-      role="listbox"
-      aria-label={T.gridLabel}
-      aria-multiselectable={selecting || undefined}
-      aria-activedescendant={activeVisible && selectedIndex >= 0 ? tileDomId(flat[selectedIndex].id) : undefined}
-      tabIndex={0}
-      data-testid="v3-grid"
-      onScroll={(event) => {
-        lastScroll.current = event.currentTarget.scrollTop;
-        cancelAnimationFrame(frame.current);
-        frame.current = requestAnimationFrame(() => setScrollTop(lastScroll.current));
-      }}
-    >
-      {flat.length === 0
-        ? <p className="v3-empty">{T.emptyFilter}</p>
-        : <div className="v3-grid-sizer" style={{ height: layout.totalHeight }}>{groups}</div>}
-    </div>
+    <>
+      <div
+        ref={focusRef}
+        className="v3-grid"
+        style={{ overflowAnchor: 'none' }}
+        role="listbox"
+        aria-label={T.gridLabel}
+        aria-multiselectable={selecting || undefined}
+        aria-activedescendant={activeVisible && selectedIndex >= 0 ? tileDomId(flat[selectedIndex].id) : undefined}
+        tabIndex={0}
+        data-testid="v3-grid"
+        onScroll={(event) => {
+          lastScroll.current = event.currentTarget.scrollTop;
+          cancelAnimationFrame(frame.current);
+          frame.current = requestAnimationFrame(() => setScrollTop(lastScroll.current));
+        }}
+      >
+        {flat.length === 0
+          ? <p className="v3-empty">{T.emptyFilter}</p>
+          : <div className="v3-grid-sizer" style={{ height: layout.totalHeight }}>{groups}</div>}
+      </div>
+      {headers.length > 0 && <div className="v3-group-headers" style={{ height: size.viewportHeight }}>{headers}</div>}
+    </>
   );
 }
