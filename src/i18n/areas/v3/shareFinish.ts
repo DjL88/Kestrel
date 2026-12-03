@@ -85,4 +85,12 @@ export const shareFinish = {
   // Saving as one job, ahead of editing
   shareSavingJob: "Saving {count} files in Jobs, ahead of editing.",
   shareSaveFirst: "Photos not edited yet are edited first.",
+
+  // Printing from Formats
+  printPhoto: "Print",
+  printPhotoPaper: "Paper",
+  printPhotoWorking: "Making the print picture the same way export does.",
+  printPhotoFailed: "The print picture could not be made",
+  printPhotoSize: "Prints at {width} × {height} cm, {ppi} ppi",
+  printPhotoLowPpi: "Below 200 ppi, fine detail may look soft up close.",
 };

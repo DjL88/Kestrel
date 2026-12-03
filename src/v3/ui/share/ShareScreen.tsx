@@ -32,8 +32,10 @@ import { Icon } from '../Icons';
 import { shareSaveProgressWords } from '../jobs';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
+import { PrintPhoto } from './PrintPhoto';
+import { isMobileShell } from '../../../providers/desktopShell';
 import { collagePage } from '../../../core/collage';
-import { layoutPhoto, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
+import { layoutPhoto, overlayDrawn, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
 import { placeLine, sharePlace } from '../placeWords';
 import { T, known, num, percent, say, type TextKey } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, usableMark, type CarouselSettings } from './CarouselView';
@@ -42,7 +44,7 @@ import { FinishPanel, type FinishTab } from './FinishPanel';
 import { FormatsCanvas, shapeName, type PartWhere } from './FormatsCanvas';
 import { PlatformMark } from './PlatformLogo';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
-import { countFiles, saveCollage, saveCollagePdf, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
+import { countFiles, saveCollage, saveCollagePdf, sharePrintJpeg, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
 import { pdfCheck } from '../collageEdit';
 import { cameraDetailsFor, cameraDetailsPatch, rememberSave, useKeptShares, useLastSave, useShareHistory, useSharePrefs } from './shareState';
 import { useReducedMotion } from '../useMedia';
@@ -145,6 +147,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   /** Where each shape's text and mark were last drawn (fractions of the photo), for Line up. Not state: drawing never re-renders. */
   const wheres = useRef(new Map<string, { text: PartWhere | null; mark: PartWhere | null }>());
   const [adding, setAdding] = useState(false);
+  const [print, setPrint] = useState<{ name: string; shape: string; make: (signal: AbortSignal) => Promise<Blob> } | null>(null);
   const [which, setWhich] = useState<'this' | 'all'>('all');
   const [carousel, setCarousel] = useState<CarouselSettings>(DEFAULT_CAROUSEL);
   const [collage, setCollage] = useState<CollageState | null>(null);
@@ -304,6 +307,14 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);
   saveNow.current = () => { if (canSave) save(); };
 
+  const openPrint = () => {
+    const shape = share.shapes.find((candidate) => candidate.id === focusId);
+    if (!shape) return;
+    const overlay = markLocked || (share.version[shape.id] === 'overlay' && overlayDrawn(finish, facts));
+    setPrint({ name: current.name, shape: shapeName(shape),
+      make: (signal) => sharePrintJpeg(engine, current.id, share, shape, overlay, prefs.quality, signal) });
+  };
+
   const footer = (
     <section className="v3-share-save" aria-label={T.saveHeading}>
       <h3 className="v3-small-heading">{T.saveHeading}</h3>
@@ -347,6 +358,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
           <Icon name="export" size={16} /> {T.saveAgain}
         </button>
       )}
+      {mode === 'formats' && !isMobileShell() && <button type="button" className="v3-button" onClick={openPrint}
+        disabled={running || jobRunning} data-testid="v3-share-print">{T.printPhoto}…</button>}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
       {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} projectId={projectId} />}
       {/* Share › Share this project on your Google Drive (Pro): shown only when the server's collaboration switch is on. */}
@@ -504,6 +517,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
       {cloudSave.sheet}
+      {print && <PrintPhoto {...print} onClose={() => setPrint(null)} />}
       <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
         const name = preset === 'custom' ? say('presetCustom', { ratio: String(aspect) }) : shapeName({ id: preset, preset });
         if (preset !== 'custom' && share.shapes.some((s) => s.preset === preset) && !every) { tell('info', say('shareAlreadyThere', { name })); return; }

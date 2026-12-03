@@ -27,7 +27,7 @@ import { maxCanvasPixels } from '../../../core/exportLimits';
 import { tagSrgb } from '../../../core/iccEmbed';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
-import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
+import { finishOf, photoShare, type PhotoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { platformFit, shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
@@ -100,6 +100,48 @@ function atPlatformSize(canvas: HTMLCanvasElement, shape: ShareShape): HTMLCanva
   ctx.drawImage(canvas, fit.source.x, fit.source.y, fit.source.width, fit.source.height, 0, 0, fit.width, fit.height);
   release(canvas);
   return small;
+}
+
+/** The same full-size canvas/JPEG output for Formats Save and Print. */
+async function renderShareJpeg(got: Exclude<Awaited<ReturnType<typeof fullSource>>, { reason: string }>, photo: V3Photo,
+  share: PhotoShare, shape: ShareShape, overlay: boolean, quality: number, platformSize: boolean, colour: ReturnType<typeof colourOf>): Promise<{ blob: Blob; aspect: number }> {
+  const { source, base } = got;
+  const finish = finishOf(share, shape.id);
+  const layout = layoutShape(shape, base, share.overrides[shape.id], finish);
+  if (!layout) throw new Error('msgShareCouldNotDraw');
+  const own = overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
+  const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
+  let file = canvas;
+  try {
+    drawShape(ctx, source, base, layout, finish, photoFacts(photo, sharePlace(photo, share.place)), overlay, colour, 1, own);
+    if (platformSize) file = atPlatformSize(canvas, shape);
+    return { blob: await encode(file, quality), aspect: layout.plan.aspect };
+  } finally { release(file); }
+}
+
+/** One in-memory JPEG, using Export's pixel path, without creating a save receipt or writing a file. */
+export async function sharePrintJpeg(engine: V3Engine, id: string, share: PhotoShare, shape: ShareShape, overlay: boolean,
+  quality: number, signal: AbortSignal): Promise<Blob> {
+  if (isEngineFile(shape, share, overlay)) {
+    let image: Blob | undefined;
+    const result = await engine.exportNow({ photoIds: [id], format: 'jpeg', longEdge: null, quality: quality / 100, formats: ['full'],
+      saveTo: { where: null, save: async (blob) => { image = blob; } } }, () => undefined, signal);
+    if (image && !signal.aborted) return image;
+    throw new Error(result.failed[0]?.message ?? 'msgShareCouldNotDraw');
+  }
+  const photo = await engine.prepareForExport(id, signal);
+  if (!photo || signal.aborted) throw new Error('msgShareNeedsEdit');
+  const got = await fullSource(engine, photo);
+  if ('reason' in got) throw new Error(got.reason);
+  try {
+    if (signal.aborted) throw new Error('msgExportCancelled');
+    await fontsReady([finishOf(share, shape.id)]);
+    const { image, width, height } = got.source;
+    return (await renderShareJpeg(got, photo, share, shape, overlay, quality, false, colourOf(image, width, height))).blob;
+  } finally {
+    got.source.image.close();
+    engine.cancelDetail(id);
+  }
 }
 
 /**
@@ -273,24 +315,15 @@ export function startShareSave(
         const got = await fullSource(engine, photo);
         if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
         if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
-        const { source, base } = got;
-        const facts = photoFacts(photo, sharePlace(photo, share.place));
+        const { source } = got;
         const colour = colourOf(source.image, source.width, source.height);
         try {
           await fontsReady(rest.map((o) => finishOf(share, o.shape.id)));
           for (const out of rest) {
             if (signal.aborted) break;
-            const finish = finishOf(share, out.shape.id);
             try {
-              const layout = layoutShape(out.shape, base, share.overrides[out.shape.id], finish);
-              if (!layout) throw new Error('msgShareCouldNotDraw');
-              const own = out.overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
-              const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
-              drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
-              const file = options.platformSize ? atPlatformSize(canvas, out.shape) : canvas;
-              const blob = await encode(file, options.quality);
-              release(file);
-              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used), shareReceiptKey(doc, out));
+              const { blob, aspect } = await renderShareJpeg(got, photo, share, out.shape, out.overlay, options.quality, options.platformSize === true, colour);
+              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, aspect, out.overlay, 'jpg', used), shareReceiptKey(doc, out));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
