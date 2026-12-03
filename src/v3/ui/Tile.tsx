@@ -9,7 +9,7 @@
  */
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
-import { cameraStars, isYourChoice } from './filters';
+import { cameraStars } from './filters';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { shownSubjectName, subjectNameOf } from './subjectNames';
 import { copyNumberOf } from './canvasTools';
@@ -89,15 +89,14 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   const copy = copyNumberOf(photo);
   if (copy) parts.push(say('copyLabel', { n: copy }));
   const camera = cameraStars(photo);
-  const cameraShown = isYourChoice(photo) && photo.decision !== 'keep' && camera > 0 && photo.rating === 0;
-  if (cameraShown) parts.push(say('chCameraStars', { count: camera }));
   const ready = readinessBadge(photo);
   if (ready) parts.push(ready.word);
   if (!compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
   // Not shown in words on the tile:
   if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
-  parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
-  if (camera > 0 && photo.rating === 0 && !cameraShown) parts.push(say('chRatedInCamera', { count: camera }));
+  if (photo.rating > 0) parts.push(say('starsOf', { count: photo.rating }));
+  else if (camera > 0) parts.push(say('chRatedInCamera', { count: camera }));
+  else parts.push(T.noStars);
   if (compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
   const what = subjectLine(photo);
   if (what) parts.push(what);
@@ -136,7 +135,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   useSpeciesNames(hasSpeciesGuess(photo));
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const camera = cameraStars(photo);
-  const yours = isYourChoice(photo);
+  const cameraRating = photo.rating === 0 ? camera : 0;
   const ready = readinessBadge(photo);
   const copy = copyNumberOf(photo);
   const subject = tileSubject(photo);
@@ -144,7 +143,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const third = nameLine || !!subject;
   // A working copy is a status in its own right. When the grid reserves a subject line, reserve the
   // preceding status line too: a subject should not jump up or down when a pick or readiness changes.
-  const showBadges = third || !!(photo.decision || photo.picked || yours || ready || photo.noSubject || copy || (source && !third));
+  const showBadges = third || !!(photo.decision || photo.picked || (compact && photo.rating > 0) || ready || photo.noSubject || copy || (source && !third));
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onMenu) return;
@@ -218,6 +217,11 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
           ))}
+          {cameraRating > 0 && (
+            <span className="v3-stars v3-camera-stars" title={say('chRatedInCamera', { count: cameraRating })} data-testid="v3-camera-stars" aria-hidden="true">
+              {Array.from({ length: cameraRating }, (_, index) => <Icon key={index} name="starFilled" size={12} />)}
+            </span>
+          )}
           {!compact && <Stars rating={photo.rating} />}
         </span>
         {showBadges && (
@@ -227,31 +231,37 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
             {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}
             {!!copy && <span className="v3-badge-word is-copy" data-testid="v3-copy-badge"><span>{say('copyLabel', { n: copy })}</span></span>}
-            {yours && photo.decision !== 'keep' && camera > 0 && photo.rating === 0 && (
-              <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
-            )}
             {compact && photo.rating > 0 && <Stars rating={photo.rating} />}
             {ready && (
-              <span className={`v3-badge-word v3-ready is-${ready.kind}`} title={T.tipReadiness} data-testid="v3-ready-badge" data-ready={ready.kind}>
+              <span className={`v3-badge-word v3-ready is-${ready.kind}`} title={`${ready.word} · ${T.tipReadiness}`} data-testid="v3-ready-badge" data-ready={ready.kind}>
                 <Icon name={ready.icon} size={13} /><span>{ready.word}</span>
               </span>
             )}
             {source && !third && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
           </span>
         )}
-        {/* A third line once any shown photo is named (the grid adds its height, ChooseGrid.tsx): the name, and "Camera
-            preview" at its right. On the badge line the name was squeezed to nothing beside "Ready to edit" and "Camera
-            preview". A long name gives way with "…" (whole in its title); "Camera preview" stays whole. */}
+        {/* The subject stays on its own line. Compact tiles keep the source and uncertainty cues without repeating
+            long labels; the full words remain in the tile's accessible name and on hover. */}
         {third && (subject || source) && (
           <span className="v3-tile-line v3-tile-named">
             {subject && (
               <span className="v3-tile-subject" title={subject.title} data-testid="v3-tile-subject" data-mark={subject.mark ?? 'none'}>
                 <span className="v3-tile-subject-name">{subject.name}</span>
                 {subject.mark === 'suggested' && <span className="v3-tile-subject-mark" aria-hidden="true">?</span>}
-                {subject.mark === 'not-sure' && <span className="v3-tile-subject-mark">{T.foundNotSure}</span>}
+                {subject.mark === 'not-sure' && (
+                  <span className="v3-tile-subject-mark" title={T.foundNotSure}>
+                    <span className="v3-tile-uncertainty-word">{T.foundNotSure}</span>
+                    <span className="v3-tile-compact-symbol" aria-hidden="true">?</span>
+                  </span>
+                )}
               </span>
             )}
-            {source && <span className="v3-tile-source" title={T.chCameraPreview}>{T.chCameraPreview}</span>}
+            {source && (
+              <span className={`v3-tile-source${subject ? ' v3-tile-source-named' : ''}`} title={T.chCameraPreview}>
+                <span className="v3-tile-source-word">{T.chCameraPreview}</span>
+                {subject && <span className="v3-tile-compact-symbol"><Icon name="sensor" size={12} /></span>}
+              </span>
+            )}
           </span>
         )}
       </div>

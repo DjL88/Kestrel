@@ -161,7 +161,7 @@ html, body { margin: 0; background: #0e1116; }
 .v3-tile-picture img { width: 100%; height: 100%; object-fit: contain; }
 .v3-tile.is-rejected .v3-tile-picture img { opacity: 0.4; filter: grayscale(0.6); }
 .v3-tile-wait { font-size: 12px; color: var(--text-secondary); padding: 6px; text-align: center; }
-.v3-tile-caption { flex: 1; display: flex; flex-direction: column; gap: 0; font-size: 12px; line-height: 18px; overflow: hidden; padding: 0 8px 4px; }
+.v3-tile-caption { container: choose-caption / inline-size; flex: 1; display: flex; flex-direction: column; gap: 0; font-size: 12px; line-height: 18px; overflow: hidden; padding: 0 8px 4px; }
 .v3-tile-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .v3-tile-badges { justify-content: flex-start; color: var(--text-secondary); }
 .v3-badge-word { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--text-primary); }
@@ -443,6 +443,19 @@ html, body { margin: 0; background: #0e1116; }
 .v3-tile-named > .v3-tile-subject { display: inline-flex; align-items: baseline; gap: 3px; flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--text-primary); }
 .v3-tile-subject-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-tile-subject-mark { flex-shrink: 0; color: var(--text-secondary); }
+.v3-camera-stars { flex: none; margin-inline-start: auto; }
+.v3-tile-compact-symbol { display: none; }
+@container choose-caption (max-width: 195px) {
+  .v3-tile-source-named .v3-tile-source-word, .v3-tile-uncertainty-word { display: none; }
+  .v3-tile-compact-symbol { display: inline-flex; align-items: center; }
+}
+@container choose-caption (max-width: 147px) {
+  .v3-tile-badges .v3-ready { flex: 0 0 auto; margin-inline-start: auto; }
+  .v3-tile-badges .v3-ready > span { display: none; }
+  .v3-camera-stars svg { width: 10px; height: 12px; }
+  .v3-tile-line:has(> .v3-camera-stars) > .v3-tier > svg { display: none; }
+}
+
 
 /* Add, the home screen (owner-approved board, 1 Dec): a 340 px column (logo, line, Add your photos) beside the open
    shoot and Projects. Under 900 px one column: logo, then Projects, then the Add card at the bottom (thumb reach). */

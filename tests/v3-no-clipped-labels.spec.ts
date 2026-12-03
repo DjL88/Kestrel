@@ -80,9 +80,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900
   });
 }
 
-test('a long subject name on a tile gives way: "Camera preview" and every control stay whole at 1280×800', async ({ page }, testInfo) => {
+test('a long subject name and its camera-preview cue fit on Choose at 1280×800', async ({ page }, testInfo) => {
   // Species on Choose tiles (#2278): the owner's dippers are named "White-throated dipper". A name may end in "…" (its
-  // title has it whole); the tile's controls and its "Camera preview" word may not be cut.
+  // title has it whole); the named tile keeps a compact camera-preview cue when there is not room for both labels.
   test.skip(testInfo.project.name === 'phone', 'computer sizes; the phone has its own layout specs');
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -106,6 +106,17 @@ test('a long subject name on a tile gives way: "Camera preview" and every contro
   const subject = tile.getByTestId('v3-tile-subject');
   await expect(subject).toBeVisible({ timeout: 30_000 });
   await expect(subject).toHaveAttribute('title', /White-throated dipper/);
-  await expect(tile.locator('.v3-tile-source')).toBeVisible();
+  const source = tile.locator('.v3-tile-source');
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute('title', 'Camera preview');
+  await expect(tile).toHaveAccessibleName(/Camera preview.*White-throated dipper/);
+  const crowded = await tile.locator('.v3-tile-named').evaluate((row) => {
+    const caption = row.getBoundingClientRect();
+    return [...row.children].some((child) => {
+      const rect = child.getBoundingClientRect();
+      return rect.left < caption.left - 1 || rect.right > caption.right + 1;
+    });
+  });
+  expect(crowded).toBe(false);
   expect(await clippedLabels(page)).toEqual([]);
 });
