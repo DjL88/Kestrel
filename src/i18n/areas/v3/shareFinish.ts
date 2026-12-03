@@ -93,4 +93,6 @@ export const shareFinish = {
   printPhotoFailed: "The print picture could not be made",
   printPhotoSize: "Prints at {width} × {height} cm, {ppi} ppi",
   printPhotoLowPpi: "Below 200 ppi, fine detail may look soft up close.",
+  shareMoveFormatCard: "Move {name}",
+  shareTidyFormatBoard: "Tidy board",
 };

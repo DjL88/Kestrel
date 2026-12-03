@@ -95,6 +95,8 @@ Préparation de l’image à imprimer, comme pour l’export.
 L’image à imprimer n’a pas pu être préparée
 Imprimé en {width} × {height} cm, {ppi} ppp
 Sous 200 ppp, les fins détails peuvent paraître flous de près.
+Déplacer {name}
+Ranger le tableau
 `,
   de: `
 Text auf dem Foto
@@ -168,6 +170,8 @@ Das Druckbild wird wie beim Export erstellt.
 Das Druckbild konnte nicht erstellt werden
 Druck in {width} × {height} cm, {ppi} ppi
 Unter 200 ppi können feine Details aus der Nähe weich wirken.
+{name} verschieben
+Fläche aufräumen
 `,
   es: `
 Texto en la foto
@@ -241,6 +245,8 @@ Preparando la imagen de impresión igual que en la exportación.
 No se pudo preparar la imagen de impresión
 Se imprime a {width} × {height} cm, {ppi} ppp
 Por debajo de 200 ppp, los detalles finos pueden verse suaves de cerca.
+Mover {name}
+Ordenar el tablero
 `,
   nl: `
 Tekst op foto
@@ -314,6 +320,8 @@ De afdrukafbeelding wordt gemaakt zoals bij exporteren.
 De afdrukafbeelding kon niet worden gemaakt
 Afdruk op {width} × {height} cm, {ppi} ppi
 Onder 200 ppi kunnen fijne details van dichtbij zacht ogen.
+{name} verplaatsen
+Bord opruimen
 `,
   it: `
 Testo sulla foto
@@ -387,6 +395,8 @@ Preparazione dell’immagine di stampa come per l’esportazione.
 Impossibile preparare l’immagine di stampa
 Stampa a {width} × {height} cm, {ppi} ppi
 Sotto i 200 ppi i dettagli fini possono sembrare morbidi da vicino.
+Sposta {name}
+Riordina il pannello
 `,
   pt: `
 Texto na foto
@@ -460,6 +470,8 @@ A preparar a imagem de impressão como na exportação.
 Não foi possível preparar a imagem de impressão
 Imprime a {width} × {height} cm, {ppi} ppp
 Abaixo de 200 ppp, os detalhes finos podem parecer suaves de perto.
+Mover {name}
+Arrumar o quadro
 `,
   da: `
 Tekst på foto
@@ -533,6 +545,8 @@ Udskriftsbilledet laves på samme måde som ved eksport.
 Udskriftsbilledet kunne ikke laves
 Udskrives i {width} × {height} cm, {ppi} ppi
 Under 200 ppi kan fine detaljer se bløde ud tæt på.
+Flyt {name}
+Ryd op på tavlen
 `,
   sv: `
 Text på fotot
@@ -606,6 +620,8 @@ Utskriftsbilden görs på samma sätt som vid export.
 Utskriftsbilden kunde inte göras
 Skrivs ut i {width} × {height} cm, {ppi} ppi
 Under 200 ppi kan fina detaljer se mjuka ut på nära håll.
+Flytta {name}
+Ordna arbetsytan
 `,
   nb: `
 Tekst på bildet
@@ -679,6 +695,8 @@ Utskriftsbildet lages på samme måte som ved eksport.
 Utskriftsbildet kunne ikke lages
 Skrives ut i {width} × {height} cm, {ppi} ppi
 Under 200 ppi kan fine detaljer se myke ut på nært hold.
+Flytt {name}
+Rydd tavlen
 `,
   fi: `
 Teksti kuvassa
@@ -752,6 +770,8 @@ Tulostettava kuva tehdään samalla tavalla kuin viennissä.
 Tulostettavaa kuvaa ei voitu tehdä
 Tulostuu kokoon {width} × {height} cm, {ppi} ppi
 Alle 200 ppi:n tarkkuudella pienet yksityiskohdat voivat näyttää läheltä pehmeiltä.
+Siirrä {name}
+Siisti taulu
 `,
   is: `
 Texti á mynd
@@ -825,6 +845,8 @@ Prentmyndin er gerð á sama hátt og við útflutning.
 Ekki tókst að gera prentmyndina
 Prentast í {width} × {height} cm, {ppi} ppi
 Undir 200 ppi geta fín smáatriði virst mjúk í návígi.
+Færa {name}
+Raða á borði
 `,
   cy: `
 Testun ar y llun
@@ -898,6 +920,8 @@ Yn gwneud y llun i’w argraffu yn yr un ffordd ag allforio.
 Doedd dim modd gwneud y llun i’w argraffu
 Yn argraffu ar {width} × {height} cm, {ppi} ppi
 O dan 200 ppi, gall manylion mân edrych yn feddal yn agos.
+Symud {name}
+Tacluso’r bwrdd
 `,
   gd: `
 Teacsa air an dealbh
@@ -971,6 +995,8 @@ A’ dèanamh an deilbh airson clò-bhualadh mar a nithear le às-phortadh.
 Cha b’ urrainn an dealbh clò-bhualaidh a dhèanamh
 Clò-bhuailidh e aig {width} × {height} cm, {ppi} ppi
 Fo 200 ppi, faodaidh mion-fhiosrachadh a bhith bog faisg air làimh.
+Gluais {name}
+Sgioblaich am bòrd
 `,
   ga: `
 Téacs ar an ngrianghraf
@@ -1044,6 +1070,8 @@ Ag déanamh an phictiúir le priontáil ar an mbealach céanna le heaspórtáil.
 Níorbh fhéidir an pictiúr le priontáil a dhéanamh
 Priontálfar ag {width} × {height} cm, {ppi} ppi
 Faoi 200 ppi, d’fhéadfadh mionsonraí a bheith bog nuair a fhéachtar go dlúth orthu.
+Bog {name}
+Cuir an clár in ord
 `,
 };
 

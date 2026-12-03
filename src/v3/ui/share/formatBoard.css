@@ -1,0 +1,7 @@
+/* The grip moves the board card, not the image. Keep a full pointer target
+   without turning the format name or its Save checkbox into a drag control. */
+.v3-format-grip {
+  flex: none; min-width: var(--v3-target, 44px); min-height: var(--v3-target, 44px);
+  cursor: grab; touch-action: none;
+}
+.v3-format-grip:active { cursor: grabbing; }
