@@ -126,6 +126,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const ready = useMemo(() => picks.filter(exportableByDefault), [picks]);
   const allIds = useMemo(() => picks.map((p) => p.id), [picks]);
   const [mode, setMode] = useState<Mode>('formats');
+  const videoModeButton = useRef<HTMLButtonElement>(null);
   const [currentId, setCurrentId] = useState<string | null>(startId);
   useEffect(() => { if (currentId && picks.some((p) => p.id === currentId)) onCurrent?.(currentId); }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = Math.max(0, picks.findIndex((p) => p.id === currentId));
@@ -503,7 +504,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <div className="v3-share-modes" role="tablist" aria-label={T.shareModes}>
       {(['formats', 'carousel', 'collage', 'video'] as const).map((m) => {
         const word = m === 'formats' ? T.shareModeFormats : m === 'carousel' ? T.shareModeCarousel : m === 'collage' ? T.shareModeCollage : T.shareModeVideo;
-        return <button key={m} type="button" role="tab" aria-selected={mode === m} title={word} onClick={() => setMode(m)} data-testid={`v3-share-mode-${m}`}>{word}</button>;
+        return <button key={m} ref={m === 'video' ? videoModeButton : undefined} type="button" role="tab" aria-selected={mode === m} title={word} onClick={() => setMode(m)} data-testid={`v3-share-mode-${m}`}>{word}</button>;
       })}
     </div>
   );
@@ -579,7 +580,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       </Sheet>
       {cloudSave.sheet}
       {print && <PrintPhoto {...print} onClose={() => setPrint(null)} />}
-      <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
+      <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onVideo={() => {
+        setAdding(false);
+        setMode('video');
+        // This choice leaves Formats, so the button that opened the sheet is no longer on screen.
+        requestAnimationFrame(() => videoModeButton.current?.focus());
+      }} onAdd={(preset, aspect, every) => {
         const name = preset === 'custom' ? say('presetCustom', { ratio: String(aspect) }) : shapeName({ id: preset, preset });
         if (preset !== 'custom' && share.shapes.some((s) => s.preset === preset) && !every) { tell('info', say('shareAlreadyThere', { name })); return; }
         change((d) => addShape(d, current.id, preset, aspect, every, allIds));
@@ -592,7 +598,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
 
 /** "+ Add a shape": social platforms most used first (with their logos), general shapes, prints (A0–A7 and inches, each
  * saying in words how sharp it prints from this photo), and a custom ratio, for this photo or all photos. */
-function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void; base: PhotoBase }) {
+function AddShapeSheet({ open, onClose, onAdd, onVideo, base }: { open: boolean; onClose: () => void; onVideo: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void; base: PhotoBase }) {
   const [every, setEvery] = useState(false);
   const [ratio, setRatio] = useState('');
   const [bad, setBad] = useState(false);
@@ -642,6 +648,7 @@ function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose:
           <button type="submit" className="v3-button">{T.shareCustomAdd}</button>
         </form>
         {bad && <p role="alert">{T.shareCustomBad}</p>}
+        <button type="button" className="v3-button v3-tall" onClick={onVideo}>{T.shareModeVideo}</button>
       </div>
     </Sheet>
   );
