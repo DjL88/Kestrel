@@ -164,6 +164,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const photosNow = useRef(snapshot.photos);
   photosNow.current = snapshot.photos;
   const [selectedId, setSelectedId] = useState<string | null>(() => (startId && snapshot.photos.some((p) => p.id === startId) ? startId : null));
+  const [reveal, setReveal] = useState<{ id: string } | null>(() => (selectedId ? { id: selectedId } : null));
+  const navigateTo = useCallback((id: string) => { setSelectedId(id); setReveal({ id }); }, []);
   useEffect(() => { if (selectedId) onCurrent?.(selectedId); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [large, setLarge] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
@@ -308,9 +310,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const stepPhoto = useCallback((by: 1 | -1): string | null => {
     const next = Math.max(0, Math.min(flat.length - 1, (selectedIndex < 0 ? 0 : selectedIndex + by)));
     if (!flat[next]) return null;
-    setSelectedId(flat[next].id);
+    navigateTo(flat[next].id);
     return flat[next].id;
-  }, [flat, selectedIndex]);
+  }, [flat, selectedIndex, navigateTo]);
   const closeLarge = useCallback(() => { setLarge(false); focusGrid(); }, [focusGrid]);
   const closeFocus = useCallback(() => { setFocusOpen(false); focusGrid(); }, [focusGrid]);
   /** Opening a burst shows its top three at 100%; its frames also open in the grid, for after. */
@@ -340,15 +342,15 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const onExpand = useCallback((id: string) => {
     const photo = byId.get(id);
     if (!photo || photo.groupSize <= 1) return;
-    setSelectedId(id);
+    navigateTo(id);
     anchor.current = id;
     expandBurst(photo.groupId);
-  }, [byId, expandBurst]);
+  }, [byId, expandBurst, navigateTo]);
   const closeCompare = useCallback((currentId: string | null) => {
     setCompare(null);
-    if (currentId) { setSelectedId(currentId); anchor.current = currentId; }
+    if (currentId) { navigateTo(currentId); anchor.current = currentId; }
     focusGrid();
-  }, [focusGrid]);
+  }, [focusGrid, navigateTo]);
   /** Any photo opens in Edit; one that is not a pick yet joins the picks first (and the message says so). */
   const openInEdit = useCallback((id?: string) => {
     const photo = id ? byId.get(id) : selected;
@@ -417,10 +419,10 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   /** Go to the next (or previous) undecided photo in the order shown; at the end, say so and stay. */
   const stepUndecided = useCallback((delta: 1 | -1, from: string | null) => {
     const next = nextUndecided(flat, from, delta);
-    if (next) { setSelectedId(next.id); anchor.current = next.id; return true; }
+    if (next) { navigateTo(next.id); anchor.current = next.id; return true; }
     tell('info', T.chNoneUndecided);
     return false;
-  }, [flat, tell]);
+  }, [flat, tell, navigateTo]);
   /** After one Keep or Set aside on the selected photo, with Move on turned on: the next undecided photo. */
   afterStep.current = (step) => {
     if (!moveOn || compare || focusOpen || step.changes.length !== 1) return;
@@ -499,7 +501,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
         if (next >= 0 && flat[next]) {
           // The benchmark's "next photo painted" clock (cullPaint.ts): from this key to the picture on screen.
           if (flat[next].id !== selectedId) cullStarted(flat[next].id, event.key, event.timeStamp);
-          setSelectedId(flat[next].id); anchor.current = flat[next].id;
+          navigateTo(flat[next].id); anchor.current = flat[next].id;
         }
       }
     }
@@ -527,7 +529,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
 
   const grid = (
     <div className="v3-choose-grid">
-      <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} checked={checked} selecting={selecting || checked.size > 0}
+      <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} reveal={reveal} checked={checked} selecting={selecting || checked.size > 0}
         compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu}
         openBurst={stackBursts ? openBurst : null} onExpand={stackBursts ? onExpand : undefined}
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
@@ -725,7 +727,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {burstGroup && (
         <BurstBar engine={engine} photos={snapshot.photos} groupId={burstGroup} open={burstGroup === openBurst} selectedId={selectedId}
           onShow={() => expandBurst(burstGroup)} onFold={foldBurst}
-          onSelect={(id) => { setSelectedId(id); anchor.current = id; if (phone) setLarge(true); }} />
+          onSelect={(id) => { navigateTo(id); anchor.current = id; if (phone) setLarge(true); }} />
       )}
 
       {phone ? grid : <DockLayout panelId="choose" title={T.chPanelTitle} panel={panel} className="v3-choose-dock" empty={!selected}>{grid}</DockLayout>}
