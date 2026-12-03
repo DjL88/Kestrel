@@ -106,6 +106,8 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     // A NaN/Infinity or non-number must never silently become black/white
     // archival pixels in a purportedly faithful 16-bit master.
     for (const key of EXPORT_EDIT_KEYS) {
+      // The two structured lens-colour controls have their own bounded checks below.
+      if (key === 'lateralCa' || key === 'defringe') continue;
       if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'captureSharpen') continue;
       const value = edit[key as keyof PhotoEdit];
       if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || (key === 'rolloff' && (value < 0 || value > 1)) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {

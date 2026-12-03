@@ -69,6 +69,7 @@ import { clientPicksWords } from './clientPicksWords';
 import { driveShareWords } from './driveShareWords';
 import { accountMenu } from './accountMenu';
 import { settingsTabs } from './settingsTabs';
+import { lensFringe } from './lensFringe';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
 import { styleAreas } from './styleAreas';
@@ -475,6 +476,7 @@ export const source = {
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
   ...whiteBalance,
+  ...lensFringe,
   ...commandSearch,
   ...styleAreas,
   ...builtInStyleWords,
