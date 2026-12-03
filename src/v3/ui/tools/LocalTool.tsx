@@ -51,6 +51,7 @@ const BAND_WORDS: Record<TonalBand, TextKey> = {
 };
 const ATMOSPHERE_WORDS: Record<AtmosphereKind, { name: TextKey; tip: TextKey }> = {
   light: { name: 'maskSoftLight', tip: 'maskSoftLightTip' },
+  side: { name: 'maskSideLight', tip: 'maskSideLightTip' },
   haze: { name: 'maskHaze', tip: 'maskHazeTip' },
 };
 const STYLE_WORDS: Record<OverlayStyle, TextKey> = { tint: 'maskStyleTint', outline: 'maskStyleOutline', grey: 'maskStyleGrey' };
