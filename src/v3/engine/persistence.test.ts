@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PersistedPhoto } from './helpers';
-import { indexedDbBackend, openPhotoStore, type PhotoSaveState } from './persistence';
+import { indexedDbBackend, openLocationStore, openPhotoStore, type PhotoSaveState } from './persistence';
 
 const value = (rating: number): PersistedPhoto => ({ decision: null, rating, picked: false, recipe: null, strength: 1 });
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -112,5 +112,31 @@ test('strict location storage waits for transaction completion and can retry aft
     await retry;
     assert.equal(completed, true);
     assert.equal(db.written.get('project')?.rating, 3);
+  } finally { db.restore(); }
+});
+
+test('relink confirmation waits for a commit and a refused location stays queued', async () => {
+  const db = fakeIndexedDb();
+  const entry = { files: [{ path: '/new/robin.jpg', name: 'robin.jpg', size: 500, lastModified: 123 }], dropped: [] };
+  try {
+    const store = openLocationStore(indexedDbBackend('locations-test', 'projects', true));
+    let uncommitted = true;
+    const attempt = store.writeConfirmed('shoot', entry).then((saved) => { uncommitted = false; return saved; });
+    await turn();
+    assert.equal(uncommitted, true);
+    db.transactions[0].abort();
+    assert.equal(await attempt, false);
+    assert.deepEqual(await store.read('shoot'), entry);
+    assert.equal(db.written.has('shoot'), false);
+    const retry = store.flush();
+    await turn();
+    db.transactions[1].commit();
+    await retry;
+    assert.deepEqual(db.written.get('shoot'), entry);
+    const second = store.writeConfirmed('shoot', entry);
+    await turn();
+    db.transactions[2].commit();
+    assert.equal(await second, true);
+    assert.equal(await openLocationStore(null).writeConfirmed('shoot', entry), false);
   } finally { db.restore(); }
 });

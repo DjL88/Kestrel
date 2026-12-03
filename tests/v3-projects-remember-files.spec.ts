@@ -329,3 +329,57 @@ test('a late file permission answer cannot open photos in a different shoot', as
   await expect(page.getByTestId('v3-relink-access')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('Find moved photos warns when its location write fails, but opens the photo for this session', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'The existing relink flow is covered on phone; one real storage fault is enough.');
+  await standIns(page);
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const files = (value as { files?: { path: string }[] } | null)?.files;
+      const req = put.call(this, value, key);
+      if (this.transaction.db.name === 'inflight-v3-files' && files?.some((file) => file.path.includes('/Moved/'))) {
+        sessionStorage.setItem('relink-write-aborted', 'yes');
+        this.transaction.abort();
+      }
+      return req;
+    };
+  });
+  const errors: string[] = [];
+  await open(page, errors);
+  await writePhotos(page, 'Kingfishers', ['leave.jpg', 'move.jpg']);
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await photos(page, 2);
+  await expect.poll(() => keptPaths(page)).toContain('Kingfishers/move.jpg');
+  await page.evaluate(async (slack) => {
+    const root = await navigator.storage.getDirectory();
+    const from = await root.getDirectoryHandle('Kingfishers');
+    const original = await (await from.getFileHandle('move.jpg')).getFile();
+    const wait = original.lastModified + slack + 100 - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const to = await root.getDirectoryHandle('Moved', { create: true });
+    const writable = await (await to.getFileHandle('move.jpg', { create: true })).createWritable();
+    await writable.write(await original.arrayBuffer());
+    await writable.close();
+    await from.removeEntry('move.jpg');
+    sessionStorage.setItem('test-folder', 'Moved');
+  }, TIME_SLACK_MS);
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  const card = page.getByTestId('v3-relink');
+  await card.getByTestId('v3-relink-button').click();
+  await card.getByRole('button', { name: 'Use this file Moved/move.jpg', exact: true }).click();
+  const notice = page.getByTestId('v3-message');
+  await expect(notice.filter({ hasText: 'Photo locations could not be saved.' })).toBeVisible();
+  await expect(notice.filter({ hasText: 'Relinked: 1.' })).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('relink-write-aborted'))).toBe('yes');
+  await photos(page, 2);
+  expect(await keptPaths(page)).not.toContain('Moved/move.jpg');
+
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  await expect(card).toContainText('move.jpg');
+  expect(errors).toEqual([]);
+});
