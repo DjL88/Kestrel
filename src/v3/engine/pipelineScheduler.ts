@@ -79,7 +79,10 @@ export function planPool(input: PoolInput = {}): PoolPlan {
   const cores = finite(input.cores) ? Math.floor(input.cores) : 2;
   const wanted = typeof input.workers === 'number' && !Number.isNaN(input.workers) ? Math.floor(input.workers) : cores - 1;
   const workers = Math.max(1, Math.min(MAX_PIPELINE_WORKERS, wanted));
-  const free = finite(input.freeMemoryMB) ? input.freeMemoryMB : finite(input.deviceMemoryGB) ? input.deviceMemoryGB * 1024 * 0.5 : 2048;
+  // Zero is a measured pressure signal, not missing data: never replace it with a larger capacity-based estimate.
+  const measuredFree = input.freeMemoryMB;
+  const free = typeof measuredFree === 'number' && Number.isFinite(measuredFree) && measuredFree >= 0
+    ? measuredFree : finite(input.deviceMemoryGB) ? input.deviceMemoryGB * 1024 * 0.5 : 2048;
   const memoryBudgetMB = Math.max(256, Math.floor(free - INTERFACE_RESERVE_MB));
   const developSlots = Math.max(1, Math.min(Math.floor(memoryBudgetMB / DEVELOP_MB), Math.floor(workers / 2)));
   return { workers, developSlots, memoryBudgetMB };

@@ -44,6 +44,84 @@ test('the import lane of the core budget (src/core/v3LaneBudget.ts) sets the wor
   assert.equal(planPool({ cores: 16, workers: 2, freeMemoryMB: 16000 }).developSlots, 1);
 });
 
+test('measured zero free memory is pressure, not an unknown sample or the device capacity', () => {
+  for (const deviceMemoryGB of [undefined, 64]) {
+    for (const freeMemoryMB of [0, 0.5, INTERFACE_RESERVE_MB, INTERFACE_RESERVE_MB + 256]) {
+      assert.deepEqual(planPool({ cores: 16, workers: 8, deviceMemoryGB, freeMemoryMB }),
+        { workers: 8, developSlots: 1, memoryBudgetMB: 256 });
+    }
+  }
+  // Missing or invalid measurements still use the existing conservative fallback.
+  for (const freeMemoryMB of [undefined, -1, NaN, Infinity, -Infinity]) {
+    assert.equal(planPool({ freeMemoryMB }).memoryBudgetMB, 2048 - INTERFACE_RESERVE_MB);
+    assert.equal(planPool({ freeMemoryMB, deviceMemoryGB: 8 }).memoryBudgetMB, 4096 - INTERFACE_RESERVE_MB);
+  }
+});
+
+test('memory pressure drains running work without cancelling it, then recovery admits the foreground first', async () => {
+  const s = stubs();
+  const resources = { cores: 16, workers: 4, deviceMemoryGB: 64 };
+  const q = new PipelineScheduler(planPool({ ...resources, freeMemoryMB: 4096 }), s.run);
+  const first = q.enqueue(develop('a'));
+  const second = q.enqueue(develop('b'));
+  const signals = [...s.open.values()].map((task) => task.signal);
+  assert.equal(q.running().length, 2);
+
+  q.replan(planPool({ ...resources, freeMemoryMB: 0 }));
+  const background = q.enqueue(develop('rest'));
+  q.setUrgency('shown', 'screen');
+  const foreground = q.enqueue(develop('shown'));
+  await s.finish('a:develop');
+  assert.deepEqual(s.started, ['a:develop', 'b:develop'], 'no new allocation while the remaining develop exceeds the pressure budget');
+  assert.ok(signals.every((signal) => !signal.aborted), 'pressure does not discard in-flight work');
+
+  q.replan(planPool({ ...resources, freeMemoryMB: 4096 }));
+  assert.deepEqual(s.started, ['a:develop', 'b:develop', 'shown:develop'], 'recovery does not need another enqueue or completion');
+  await s.finish('b:develop');
+  await s.finish('shown:develop');
+  await s.finish('rest:develop');
+  assert.deepEqual(await Promise.all([first, second, background, foreground]), ['a:develop', 'b:develop', 'rest:develop', 'shown:develop']);
+  assert.equal(q.pending(), 0);
+  assert.equal(q.usedMemoryMB(), 0);
+});
+
+test('known zero memory still permits one oversized task to make progress, never two together', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(planPool({ cores: 16, deviceMemoryGB: 64, freeMemoryMB: 0 }), s.run);
+  const first = q.enqueue(light('a', 'labels', null, 300));
+  const second = q.enqueue(light('b', 'labels', null, 300));
+  assert.deepEqual(s.started, ['a:labels']);
+  await s.finish('a:labels');
+  assert.deepEqual(s.started, ['a:labels', 'b:labels']);
+  await s.finish('b:labels');
+  assert.deepEqual(await Promise.all([first, second]), ['a:labels', 'b:labels']);
+  assert.equal(q.pending(), 0);
+});
+
+// Admission/queue-drain evidence only: these tasks do not decode pixels or measure native throughput/RAM.
+for (const count of [500, 2000]) for (const slots of [1, 2, 4]) {
+  test(`${count} synthetic tasks drain at ${slots} develop slot(s) within the measured memory budget`, async () => {
+    const s = stubs();
+    const pool = planPool({ cores: 16, freeMemoryMB: INTERFACE_RESERVE_MB + slots * DEVELOP_MB });
+    const q = new PipelineScheduler(pool, s.run);
+    q.pause(true);
+    const results = Array.from({ length: count }, (_, index) => q.enqueue(develop(String(index))));
+    q.pause(false);
+    assert.equal(q.running().length, slots);
+    while (q.pending()) {
+      assert.equal(q.running().length, Math.min(slots, q.pending()));
+      assert.ok(q.usedMemoryMB() <= pool.memoryBudgetMB);
+      // Settle the current wave together; the next wave is admitted through the real completion path.
+      for (const task of [...s.open.values()]) task.resolve('done');
+      s.open.clear();
+      await tick();
+    }
+    assert.equal((await Promise.all(results)).length, count);
+    assert.equal(new Set(s.started).size, count, 'every task starts once');
+    assert.equal(q.usedMemoryMB(), 0);
+  });
+}
+
 test('pending counts waiting and running tasks, so the engine can tell the pipeline is busy without sorting', async () => {
   const s = stubs();
   const q = new PipelineScheduler(plan({ workers: 1 }), s.run);
