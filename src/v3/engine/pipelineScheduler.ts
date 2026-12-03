@@ -142,6 +142,7 @@ export class PipelineScheduler<T = unknown> {
   private cloudSlots = 4;
   private paused = false;
   private closed = false;
+  private pumping = false;
 
   constructor(private plan: PoolPlan, private readonly run: TaskRunner<T>) {}
 
@@ -191,12 +192,13 @@ export class PipelineScheduler<T = unknown> {
 
   /** Drop everything (clear, or the page leaving). With `close`, nothing new is accepted. */
   cancelAll(close = false): void {
+    // Abort listeners may enqueue replacement work synchronously. A closed scheduler must reject it too.
+    if (close) this.closed = true;
     const dropped = this.waiting;
     this.waiting = [];
     for (const w of dropped) w.reject(abortError());
     for (const r of this.runningTasks) r.controller.abort(abortError());
     this.urgencies.clear();
-    if (close) this.closed = true;
   }
 
   /** Tasks waiting or running: the pipeline is busy while this is above 0 (cheap: no sort). */
@@ -241,22 +243,31 @@ export class PipelineScheduler<T = unknown> {
   }
 
   private pump(): void {
-    if (this.paused || this.closed) return;
-    const order = [...this.waiting].sort((a, b) => this.compare(a, b));
-    // Cloud tasks first, in the same order: they hold nothing this device's tasks need, so neither side waits for the other.
-    for (const next of order) if (next.task.lane === 'cloud' && this.fits(next.task)) this.start(next);
-    for (const next of order) {
-      if (next.task.lane === 'cloud') continue;
-      if (this.deviceRunning().length >= this.plan.workers) break;
-      // The photo on screen is never held back by a less urgent task that happens to fit first: once a screen task waits
-      // for memory or a develop slot, nothing less urgent may take them. (Waiting for its model's session is different:
-      // other models may still run.)
-      if (!this.fits(next.task)) {
-        const modelBusy = !!next.task.modelKey && this.deviceRunning().some((r) => r.task.modelKey === next.task.modelKey);
-        if (this.urgencyOf(next.task.photo) === 'screen' && !modelBusy) break;
-        continue;
+    if (this.pumping || this.paused || this.closed) return;
+    this.pumping = true;
+    try {
+      // Starting a runner may synchronously replan, pause, cancel, enqueue or change urgency. Admit one task at a time
+      // from the live queue, then look again. Re-entering a pass over an old snapshot can start the same task twice,
+      // or start work that was just cancelled. Running tasks still overlap up to the existing resource limits.
+      while (!this.paused && !this.closed && this.waiting.length) {
+        const order = [...this.waiting].sort((a, b) => this.compare(a, b));
+        // Cloud tasks hold none of this device's slots or memory, so neither side waits for the other.
+        let next = order.find((item) => item.task.lane === 'cloud' && this.fits(item.task));
+        if (!next) {
+          if (this.deviceRunning().length >= this.plan.workers) break;
+          for (const item of order) {
+            if (item.task.lane === 'cloud') continue;
+            if (this.fits(item.task)) { next = item; break; }
+            // Protect the screen task's next memory/develop slot. A busy model session alone does not block other models.
+            const modelBusy = !!item.task.modelKey && this.deviceRunning().some((r) => r.task.modelKey === item.task.modelKey);
+            if (this.urgencyOf(item.task.photo) === 'screen' && !modelBusy) break;
+          }
+        }
+        if (!next) break;
+        this.start(next);
       }
-      this.start(next);
+    } finally {
+      this.pumping = false;
     }
   }
 
