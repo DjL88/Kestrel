@@ -100,8 +100,10 @@ async function addInstagram(page: Page) {
   const sheet = page.getByTestId('v3-share-add-sheet');
   // Every social format states its platform's pixel size before it is added.
   await expect(sheet.getByTestId('v3-share-preset-ig45')).toContainText('1,080 × 1,350');
+  await sheet.getByRole('button', { name: 'Pinterest', exact: true }).click();
   await expect(sheet.getByTestId('v3-share-preset-pin23')).toContainText('1,000 × 1,500');
   await expect(sheet).toContainText('Platforms change them now and then.');
+  await sheet.getByRole('button', { name: 'Instagram', exact: true }).click();
   await sheet.getByTestId('v3-share-preset-ig45').click();
   await expect(sheet).toBeHidden();
 }

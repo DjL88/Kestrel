@@ -23,7 +23,7 @@ import {
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
 import { usePlanState } from '../plans';
-import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, platformPixels, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
+import { SHARE_PRESETS, parseRatio, planShape, platformPixels, printSizeName, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
 import type { V3Engine, V3Photo, V3Snapshot } from '../../contract';
 import { CommitSlider } from '../CommitSlider';
 import { DockLayout } from '../dock/DockLayout';
@@ -38,12 +38,12 @@ import { isMobileShell } from '../../../providers/desktopShell';
 import { collagePage } from '../../../core/collage';
 import { layoutPhoto, overlayDrawn, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
 import { placeLine, sharePlace } from '../placeWords';
-import { T, known, num, percent, say, type TextKey } from '../text';
+import { T, known, num, percent, say } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, usableMark, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
 import { FinishPanel, type FinishTab } from './FinishPanel';
 import { FormatsCanvas, shapeName, type PartWhere } from './FormatsCanvas';
-import { PlatformMark } from './PlatformLogo';
+import { SocialPresetPicker } from './SocialPresetPicker';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
 import { countFiles, saveCollage, saveCollagePdf, sharePrintJpeg, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
 import { pdfCheck } from '../collageEdit';
@@ -569,18 +569,7 @@ function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose:
         <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
         <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
       </div>
-      <h3 className="v3-small-heading">{T.shareGroupSocial}</h3>
-      <p className="v3-muted v3-small">{T.platformSizesNote}</p>
-      <ul className="v3-plain-list v3-share-platforms" data-testid="v3-share-platforms">
-        {SOCIAL_PLATFORMS.map((platform) => (
-          <li key={platform} className="v3-share-platform" data-platform={platform}>
-            <span className="v3-share-platform-name"><PlatformMark platform={platform} /> {PLATFORM_NAMES[platform]}</span>
-            <span className="v3-share-presets">
-              {SHARE_PRESETS.filter((p) => p.platform === platform).map((p) => button(p, `${T[`use${p.use}` as TextKey]} ${ratioLabel(p.aspect ?? 1)}`))}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <SocialPresetPicker presetButton={button} />
       <h3 className="v3-small-heading">{T.shareGroupOther}</h3>
       <div className="v3-share-presets">{SHARE_PRESETS.filter((p) => p.group === 'other').map((p) => button(p, shapeName({ id: p.id, preset: p.id })))}</div>
       <h3 className="v3-small-heading">{T.shareGroupPrint}</h3>

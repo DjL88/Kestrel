@@ -68,17 +68,36 @@ async function openPanel(page: Page) {
   await expect(tabs).toBeVisible();
 }
 
-test('Add a shape: every platform most used first with its logo, prints A0–A7 and inches each saying how sharp', async ({ page }, testInfo) => {
+test('Add a format: choose one platform from named icons; print choices still show quality', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
+  if (testInfo.project.name === 'phone') await page.setViewportSize({ width: 320, height: 667 });
   const errors = await toShare(page, 1);
   await page.getByTestId('v3-share-add').click();
   const sheet = page.getByTestId('v3-share-add-sheet');
   await expect(sheet).toBeVisible();
   const platforms = await sheet.locator('[data-platform]').evaluateAll((items) => items.map((item) => item.getAttribute('data-platform')));
   expect(platforms).toEqual(['instagram', 'facebook', 'tiktok', 'youtube', 'x', 'linkedin', 'pinterest', 'threads', 'bluesky', 'whatsapp', 'snapchat']);
-  // Each platform shows a logo beside its name (never instead of it).
-  for (const platform of platforms) await expect(sheet.locator(`[data-platform="${platform}"] svg`).first()).toBeVisible();
-  for (const id of ['ig45', 'ig11', 'ig191', 'story', 'reel', 'yt169', 'shorts', 'pin23', 'wastatus', 'snap']) await expect(sheet.getByTestId(`v3-share-preset-${id}`)).toBeVisible();
+  const picker = sheet.getByTestId('v3-share-platforms');
+  // The marks are decorative; the full platform names are real controls at the narrow phone size too.
+  for (const platform of platforms) {
+    const button = picker.locator(`[data-platform="${platform}"]`);
+    await expect(button).toHaveAccessibleName(/\S/);
+    await expect(button.locator('svg').first()).toBeVisible();
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  const instagram = picker.getByRole('button', { name: 'Instagram', exact: true });
+  await expect(instagram).toHaveAttribute('aria-pressed', 'true');
+  for (const id of ['ig45', 'ig11', 'ig191', 'story', 'reel']) await expect(sheet.getByTestId(`v3-share-preset-${id}`)).toBeVisible();
+  await expect(sheet.getByTestId('v3-share-preset-yt169')).toHaveCount(0);
+  for (const [platform, id] of [['YouTube', 'yt169'], ['Pinterest', 'pin23'], ['WhatsApp', 'wastatus'], ['Snapchat', 'snap']]) {
+    const choice = picker.getByRole('button', { name: platform, exact: true });
+    if (testInfo.project.name === 'phone') await choice.tap();
+    else await choice.press('Enter');
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await expect(sheet.getByTestId(`v3-share-preset-${id}`)).toBeVisible();
+    await expect(sheet.getByTestId('v3-share-preset-ig45')).toHaveCount(0);
+  }
+  await expect(instagram).toHaveAttribute('aria-pressed', 'false');
   const prints = sheet.getByTestId('v3-share-prints');
   for (const name of ['A0 · 841 × 1189 mm', 'A2 · 420 × 594 mm', 'A5 · 148 × 210 mm', 'A7 · 74 × 105 mm', '4 × 6 in', '8 × 10 in', '12 × 18 in', '24 × 36 in']) {
     await expect(prints.getByRole('button', { name: new RegExp(name.replace(/[·×]/g, '.')) })).toBeVisible();
@@ -96,6 +115,12 @@ test('Add a shape: every platform most used first with its logo, prints A0–A7 
   } else {
     await expect(page.getByRole('tab', { name: /Print 8 × 10 in/ })).toBeVisible();
   }
+  await page.getByTestId('v3-share-add').click();
+  await picker.getByRole('button', { name: 'YouTube', exact: true }).click();
+  await sheet.getByTestId('v3-share-preset-yt169').click();
+  await expect(sheet).toBeHidden();
+  if (testInfo.project.name === 'phone') await expect(page.getByRole('tab', { name: /YouTube.*16:9/ })).toBeVisible();
+  else await expect(shape(page, 'yt169')).toContainText(/YouTube.*16:9/);
   expect(errors).toEqual([]);
 });
 
