@@ -10,6 +10,25 @@ import { expectThumbReach, toShare } from './v3-share-helpers';
 
 const SHOTS = process.env.V3_SHOTS;
 
+test('Share › Formats shows the Video card only after explicitly opting in', async ({ page }) => {
+  await toShare(page, 2);
+  const card = page.getByTestId('v3-share-video-card');
+  await expect(card).toHaveCount(0);
+
+  await page.getByTestId('v3-share-mode-video').click();
+  const toggle = page.getByTestId('v3-video-on-formats');
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.getByTestId('v3-share-mode-formats').click();
+  await expect(card).toBeVisible();
+
+  await card.click();
+  await expect(page.getByTestId('v3-share-video')).toBeVisible();
+  await page.getByTestId('v3-video-on-formats').uncheck();
+  await page.getByTestId('v3-share-mode-formats').click();
+  await expect(card).toHaveCount(0);
+});
+
 test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Formats; silent MP4 saved as a Job', async ({ page }, testInfo) => {
   test.setTimeout(420_000);
   const phone = testInfo.project.name === 'phone';
@@ -89,6 +108,7 @@ test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Fo
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${testInfo.project.name}-share-video.png`) });
 
   // "Also show on the Formats canvas": a ▶ card beside the shapes that opens the Video tab.
+  await page.getByTestId('v3-video-on-formats').check();
   await page.getByTestId('v3-share-mode-formats').click();
   await expect(page.getByTestId('v3-share-video-card')).toBeVisible();
   await expect(page.getByTestId('v3-share-video-card')).toContainText('Video · 9:16 · 6 s');

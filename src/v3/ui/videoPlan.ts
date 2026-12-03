@@ -46,7 +46,7 @@ export const VIDEO_SHAPES: readonly VideoShape[] = ['9:16', '4:5', '1:1', '16:9'
 export const SLIDESHOW_MAX = 12;
 
 export const DEFAULT_VIDEO: VideoSettings = {
-  style: 'zoomIn', blend: 'wipe', shape: '9:16', seconds: 8, easing: 'calm', overlayEnd: true, onFormats: true, start: null, end: null,
+  style: 'zoomIn', blend: 'wipe', shape: '9:16', seconds: 8, easing: 'calm', overlayEnd: true, onFormats: false, start: null, end: null,
 };
 
 export const CHOICE_WORDS: Record<VideoChoice, { label: VideoWord; short: VideoWord; hint: VideoWord }> = {
