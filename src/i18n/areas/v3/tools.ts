@@ -7,6 +7,9 @@
 export const tools = {
   // The list and its tools
   toolsTitle: "More tools",
+  moreLookColour: "Look and colour",
+  moreCheckRepair: "Check and repair",
+  moreHistoryReuse: "History and reuse",
   toolsBack: "More",
   toolsBackLabel: "Back to More tools",
   toolCurve: "Curve",

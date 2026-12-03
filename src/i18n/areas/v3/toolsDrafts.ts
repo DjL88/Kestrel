@@ -7,6 +7,8 @@ import type { tools } from './tools';
  */
 export const toolsDrafts: FragmentDrafts<typeof tools> = {
   fr: {
+    moreLookColour: "Rendu et couleur",
+    moreCheckRepair: "Vérifier et corriger", moreHistoryReuse: "Historique et réutilisation",
     toolsTitle: "Plus d'outils", toolsBack: "Plus", toolsBackLabel: "Retour aux autres outils",
     toolCurve: "Courbe", toolCurveTip: "Façonnez les ombres, les tons moyens et les clairs avec des points.",
     toolMixer: "Mélangeur de couleurs", toolMixerTip: "Modifiez une couleur sans toucher aux autres.",
@@ -41,6 +43,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Copié sur {count}. Annuler fonctionne sur chacune.", copyList: "Photos semblables",
   },
   de: {
+    moreLookColour: "Bildlook und Farbe",
+    moreCheckRepair: "Prüfen und korrigieren", moreHistoryReuse: "Verlauf und Wiederverwendung",
     toolsTitle: "Weitere Werkzeuge", toolsBack: "Mehr", toolsBackLabel: "Zurück zu weiteren Werkzeugen",
     toolCurve: "Kurve", toolCurveTip: "Tiefen, Mitten und Lichter mit Punkten formen.",
     toolMixer: "Farbmischer", toolMixerTip: "Eine Farbe ändern, ohne die anderen zu berühren.",
@@ -75,6 +79,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Auf {count} kopiert. Rückgängig geht bei jedem.", copyList: "Ähnliche Fotos",
   },
   es: {
+    moreLookColour: "Aspecto y color",
+    moreCheckRepair: "Revisar y corregir", moreHistoryReuse: "Historial y reutilización",
     toolsTitle: "Más herramientas", toolsBack: "Más", toolsBackLabel: "Volver a más herramientas",
     toolCurve: "Curva", toolCurveTip: "Moldea sombras, medios tonos y luces con puntos.",
     toolMixer: "Mezclador de color", toolMixerTip: "Cambia un color sin tocar los demás.",
@@ -109,6 +115,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Copiado a {count}. Deshacer funciona en cada una.", copyList: "Fotos similares",
   },
   it: {
+    moreLookColour: "Aspetto e colore",
+    moreCheckRepair: "Controlla e ritocca", moreHistoryReuse: "Cronologia e riutilizzo",
     toolsTitle: "Altri strumenti", toolsBack: "Altro", toolsBackLabel: "Torna agli altri strumenti",
     toolCurve: "Curva", toolCurveTip: "Modella ombre, toni medi e luci con dei punti.",
     toolMixer: "Miscelatore colori", toolMixerTip: "Cambia un colore senza toccare gli altri.",
@@ -143,6 +151,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Copiato su {count}. Annulla funziona su ciascuna.", copyList: "Foto simili",
   },
   pt: {
+    moreLookColour: "Aspeto e cor",
+    moreCheckRepair: "Rever e corrigir", moreHistoryReuse: "Histórico e reutilização",
     toolsTitle: "Mais ferramentas", toolsBack: "Mais", toolsBackLabel: "Voltar a mais ferramentas",
     toolCurve: "Curva", toolCurveTip: "Molde sombras, meios-tons e luzes com pontos.",
     toolMixer: "Misturador de cor", toolMixerTip: "Mude uma cor sem tocar nas outras.",
@@ -177,6 +187,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Copiado para {count}. Anular funciona em cada uma.", copyList: "Fotos semelhantes",
   },
   nl: {
+    moreLookColour: "Stijl en kleur",
+    moreCheckRepair: "Controleren en herstellen", moreHistoryReuse: "Geschiedenis en hergebruik",
     toolsTitle: "Meer gereedschap", toolsBack: "Meer", toolsBackLabel: "Terug naar meer gereedschap",
     toolCurve: "Curve", toolCurveTip: "Vorm donkere, middelste en lichte tonen met punten.",
     toolMixer: "Kleurmenger", toolMixerTip: "Verander één kleur zonder de andere te raken.",
@@ -211,6 +223,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Gekopieerd naar {count}. Ongedaan maken werkt op elke.", copyList: "Vergelijkbare foto's",
   },
   da: {
+    moreLookColour: "Udtryk og farve",
+    moreCheckRepair: "Kontrollér og ret", moreHistoryReuse: "Historik og genbrug",
     toolsTitle: "Flere værktøjer", toolsBack: "Mere", toolsBackLabel: "Tilbage til flere værktøjer",
     toolCurve: "Kurve", toolCurveTip: "Form mørke, mellemste og lyse toner med punkter.",
     toolMixer: "Farvemikser", toolMixerTip: "Skift én farve uden at røre de andre.",
@@ -245,6 +259,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Kopieret til {count}. Fortryd virker på hvert.", copyList: "Lignende billeder",
   },
   sv: {
+    moreLookColour: "Utseende och färg",
+    moreCheckRepair: "Granska och korrigera", moreHistoryReuse: "Historik och återanvändning",
     toolsTitle: "Fler verktyg", toolsBack: "Mer", toolsBackLabel: "Tillbaka till fler verktyg",
     toolCurve: "Kurva", toolCurveTip: "Forma mörka, mellersta och ljusa toner med punkter.",
     toolMixer: "Färgmixer", toolMixerTip: "Ändra en färg utan att röra de andra.",
@@ -279,6 +295,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Kopierat till {count}. Ångra fungerar på var och en.", copyList: "Liknande bilder",
   },
   nb: {
+    moreLookColour: "Utseende og farge",
+    moreCheckRepair: "Kontroller og korriger", moreHistoryReuse: "Historikk og gjenbruk",
     toolsTitle: "Flere verktøy", toolsBack: "Mer", toolsBackLabel: "Tilbake til flere verktøy",
     toolCurve: "Kurve", toolCurveTip: "Form mørke, midtre og lyse toner med punkter.",
     toolMixer: "Fargemikser", toolMixerTip: "Endre én farge uten å røre de andre.",
@@ -313,6 +331,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Kopiert til {count}. Angre virker på hvert.", copyList: "Lignende bilder",
   },
   fi: {
+    moreLookColour: "Ilme ja väri",
+    moreCheckRepair: "Tarkista ja korjaa", moreHistoryReuse: "Historia ja uudelleenkäyttö",
     toolsTitle: "Lisää työkaluja", toolsBack: "Lisää", toolsBackLabel: "Takaisin lisätyökaluihin",
     toolCurve: "Käyrä", toolCurveTip: "Muotoile tummat, keskisävyt ja vaaleat pisteillä.",
     toolMixer: "Värimikseri", toolMixerTip: "Muuta yhtä väriä koskematta muihin.",
@@ -347,6 +367,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Kopioitu {count} kuvaan. Kumoa toimii jokaisessa.", copyList: "Samankaltaiset kuvat",
   },
   is: {
+    moreLookColour: "Útlit og litir",
+    moreCheckRepair: "Skoða og lagfæra", moreHistoryReuse: "Ferill og endurnotkun",
     toolsTitle: "Fleiri verkfæri", toolsBack: "Meira", toolsBackLabel: "Aftur í fleiri verkfæri",
     toolCurve: "Ferill", toolCurveTip: "Mótaðu dökka, miðlungs og ljósa tóna með punktum.",
     toolMixer: "Litablandari", toolMixerTip: "Breyttu einum lit án þess að snerta hina.",
@@ -381,6 +403,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Afritað á {count}. Afturkalla virkar á hverja.", copyList: "Svipaðar myndir",
   },
   cy: {
+    moreLookColour: "Golwg a lliw",
+    moreCheckRepair: "Gwirio a chywiro", moreHistoryReuse: "Hanes ac ailddefnyddio",
     toolsTitle: "Rhagor o offer", toolsBack: "Rhagor", toolsBackLabel: "Yn ôl at ragor o offer",
     toolCurve: "Cromlin", toolCurveTip: "Siapio'r tywyll, y canol a'r golau gyda phwyntiau.",
     toolMixer: "Cymysgydd lliw", toolMixerTip: "Newid un lliw heb gyffwrdd â'r lleill.",
@@ -415,6 +439,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Wedi copïo i {count}. Mae dadwneud yn gweithio ar bob un.", copyList: "Lluniau tebyg",
   },
   ga: {
+    moreLookColour: "Cuma agus dath",
+    moreCheckRepair: "Seiceáil agus deisigh", moreHistoryReuse: "Stair agus athúsáid",
     toolsTitle: "Tuilleadh uirlisí", toolsBack: "Tuilleadh", toolsBackLabel: "Ar ais chuig tuilleadh uirlisí",
     toolCurve: "Cuar", toolCurveTip: "Múnlaigh na dorcha, na meánacha agus na geala le pointí.",
     toolMixer: "Meascthóir datha", toolMixerTip: "Athraigh dath amháin gan na cinn eile a athrú.",
@@ -449,6 +475,8 @@ export const toolsDrafts: FragmentDrafts<typeof tools> = {
     copyDone: "Cóipeáilte chuig {count}. Oibríonn Cealaigh ar gach ceann.", copyList: "Grianghraif chosúla",
   },
   gd: {
+    moreLookColour: "Coltas agus dath",
+    moreCheckRepair: "Sgrùd agus càraich", moreHistoryReuse: "Eachdraidh agus ath-chleachdadh",
     toolsTitle: "Barrachd innealan", toolsBack: "Barrachd", toolsBackLabel: "Air ais gu barrachd innealan",
     toolCurve: "Lùb", toolCurveTip: "Cum na dorcha, na meadhanach is na soilleir le puingean.",
     toolMixer: "Measgaichear dhathan", toolMixerTip: "Atharraich aon dath gun bhuntainn ris an fheadhainn eile.",

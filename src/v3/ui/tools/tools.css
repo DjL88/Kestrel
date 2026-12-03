@@ -2,6 +2,9 @@
    similar. Tokens from src/v2/ui/tokens.css; 44 px targets (48 px on touch through --v3-target). No colour-only cues. */
 
 .v3-more-tools ul, .v3-heal-list, .v3-copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.v3-more-groups { display: flex; flex-direction: column; gap: 12px; margin-block-start: 8px; }
+.v3-more-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.v3-more-group > h4 { margin: 0; }
 .v3-more-tool {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target, 48px); padding: 8px 12px;
   border: 1px solid var(--border-subtle); border-radius: var(--radius-lg, 10px); background: transparent; color: inherit;
