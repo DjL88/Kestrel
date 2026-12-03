@@ -21,6 +21,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, linkSync, copyFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { platform, cpus, totalmem, release, arch } from 'node:os';
+import { startDesktopBatchExport } from './bench-desktop-export.mjs';
 
 const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
 const argv = process.argv.slice(2);
@@ -276,18 +277,8 @@ async function saveBatch(count) {
   for (let i = 0; i < 240; i += 1) { const c = await run(COUNTS); if (c.measured === count) break; await sleep(500); }
   const start = Date.now();
   await run(`const b = [...document.querySelectorAll('button')].find((x) => new RegExp('^Edit ${count} picks?').test(x.textContent.trim())); if (!b) throw new Error('no Edit button'); b.click();`);
-  await sleep(1_000);
-  await run(`[...document.querySelectorAll('nav[aria-label="Places"] button')].find((x) => /^Share/.test(x.textContent.trim()))?.click();`);
-  let allReady = null;
-  for (;;) {
-    if (await run(`return !![...document.querySelectorAll('[role="radio"]')].find((x) => x.textContent.trim().startsWith('All ${count} ready'))`)) { allReady = Date.now() - start; break; }
-    if (Date.now() - start > 3_600_000) break;
-    await sleep(1_000);
-  }
+  const allReady = await startDesktopBatchExport(run, count, { startedAt: start });
   if (allReady === null) return { files: count, allReadyMs: null, saveMs: null, saved: 0 };
-  await run(`[...document.querySelectorAll('[role="radio"]')].find((x) => x.textContent.trim().startsWith('All ${count} ready')).click();`);
-  await sleep(500);
-  await run(`document.querySelector('[data-testid="v3-share-save"]').click();`);
   // Timed from the folder being confirmed, as the import is.
   const saveStart = (await answerFolderDialog(folder, `save ${count} files`)) ?? Date.now();
   let saveMs = null;
@@ -346,7 +337,7 @@ if (result.reopen) {
   rows.push(['Decisions / ratings back; on a wrong file', `${q.decisionsKept}/${q.decided} · ${q.ratingsKept}/${q.rated}; ${q.wrongFile}`]);
 }
 if (result.save) {
-  rows.push([`Edit ${result.save.files} NEFs → all ready in Share`, secs(result.save.allReadyMs)]);
+  rows.push([`Edit ${result.save.files} NEFs → all ready in Export`, secs(result.save.allReadyMs)]);
   rows.push([`Save ${result.save.files} full size into a folder`, `${secs(result.save.saveMs)} · ${result.save.saved} files on disk · develop route: ${result.save.developRoute ?? '?'}`]);
 }
 const md = [`### InFlight V3, desktop app (Tauri), \`${commit}\``, '', `Machine: ${result.machine.cpu} · ${result.machine.cores} cores · ${result.machine.ramGb} GB · ${result.machine.platform}. App: \`${app}\`.`, '',
