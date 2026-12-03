@@ -1,4 +1,5 @@
 import { expect, type Browser, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from '../v3-share-helpers';
 
 /**
  * The end-to-end V3 speed benchmark's steps, driven through the real `/v3.html` UI as a person would use it: add files,
@@ -188,10 +189,15 @@ export async function batchExportAndTime(page: Page, n: number, timeoutMs: numbe
   await expect(page.getByTestId('v3-edit')).toBeVisible({ timeout: 60_000 });
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place'), { timeout: 30_000 }).toBe('share');
-  const all = page.getByRole('radio', { name: `All ${n} ready` });
-  const allReadyMs = await until(async () => (await all.count()) > 0, start, timeoutMs);
+  // Wait for readiness independently of the sheet, so opening it is not included in the readiness timing.
+  const settings = page.getByTestId('v3-share-save-settings');
+  const allReadyMs = await until(async () => (await settings.getAttribute('data-ready-count', { timeout: 1_000 })) === String(n), start, timeoutMs);
   if (allReadyMs === null) return { files: n, allReadyMs, exportMs: null, exportFiles: 0, exportBytes: 0 };
+  const sheet = await openSaveSettings(page);
+  const all = sheet.getByRole('radio', { name: `All ${n} ready`, exact: true });
   await all.click();
+  await expect(all).toHaveAttribute('aria-checked', 'true');
+  await closeSaveSettings(page);
   const save = page.getByTestId('v3-share-save');
   await expect(save).toBeEnabled({ timeout: timeoutMs });
   downloads.length = 0;
