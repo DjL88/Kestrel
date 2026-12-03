@@ -212,7 +212,7 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   const ceremony = headers.filter({ hasText: 'Ceremony' });
   const localSplit = ceremony.getByRole('button', { name: 'Split here' });
   await expect(localSplit).toBeEnabled();
-  await localSplit.click();
+  if (info.project.name === 'phone') await localSplit.tap(); else await localSplit.click();
   await expect(groups).toHaveCount(before + 1);
 
   // Rename the other group without changing the current photo or accidentally splitting that group.
@@ -220,7 +220,8 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   await expect(ceremony.getByRole('button', { name: 'Split here' })).toBeDisabled();
   const selected = grid.locator('[data-testid="v3-tile"][aria-selected="true"]');
   const chosen = await selected.getAttribute('data-photo-id');
-  await ceremony.getByRole('button', { name: 'Rename' }).click();
+  const renameOther = ceremony.getByRole('button', { name: 'Rename' });
+  if (info.project.name === 'phone') await renameOther.tap(); else await renameOther.click();
   await name.fill('Before ceremony');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(groups.first()).toHaveAttribute('aria-label', /^Before ceremony,/);
