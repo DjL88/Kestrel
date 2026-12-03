@@ -20,29 +20,23 @@ async function zoomItemName(page: Page): Promise<string> {
   return name;
 }
 
-/** The words after a press, by what the item said it would do. */
-const SAID: Record<string, RegExp> = {
-  'Zoom to eye': /^100%, centred on an eye found by the animal eyes pack\. Focus is not checked\.$/,
-  'Zoom to focus': /^(.+\. )?100%, centred on the camera's focus area\.$/,
-  'Zoom to subject': /^(.+\. )?100%, centred on the subject\.$/,
-  'Zoom to centre': /^(.+\. )?100%, centred on the middle of the (picture|crop)\.$/,
-};
+/** No words after a press (owner, 3 Dec 2026: "why tell the user?"): the item names where it goes, and the view moves. */
+const zoomWords = /100%, centred on|animal eyes pack|does not cover birds|covers mammals only/;
 
-test('Edit: Zoom goes to 100%, says where it centred, and never claims an eye without the eye pack', async ({ page }, testInfo) => {
+test('Edit: Zoom goes to 100% where its name says, with no message, and never claims an eye without the eye pack', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'the key and the button row are checked on the computer');
   await openEdit(page, 1);
   const level = page.getByTestId('v3-zoom-level');
   await expect(level).not.toHaveText('Zoom 100%');
   const name = await zoomItemName(page);
   expect(name).toMatch(/^Zoom to (focus|subject|centre)$/);
-  const message = page.getByTestId('v3-message').last();
+  const messages = page.getByTestId('v3-message');
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await page.keyboard.press('e');
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-edit')).toBeVisible(); // E in Edit zooms; it does not leave for another place
-  await expect(message).toHaveText(SAID[name]);
-  await expect(message).not.toContainText(/found by the animal eyes pack|sharp|in focus/i);
+  await expect(messages.filter({ hasText: zoomWords })).toHaveCount(0);
 
   await page.keyboard.press('0');
   await expect(level).not.toHaveText('Zoom 100%');
@@ -50,7 +44,7 @@ test('Edit: Zoom goes to 100%, says where it centred, and never claims an eye wi
   await page.getByTestId('v3-zoom-eye-item').click();
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-navigator')).toBeVisible();
-  await expect(message).toHaveText(SAID[name]);
+  await expect(messages.filter({ hasText: zoomWords })).toHaveCount(0);
 });
 
 const SUBJECT = { x: 0.32, y: 0.45, w: 0.27, h: 0.3 };
@@ -131,8 +125,7 @@ test('Edit: the Zoom item names one of four (eye, focus, subject, centre) and th
     expect(aim.photo).toBe(shown);
     expect(aim.on, `${shown}: the press went where "${wanted[shown].name}" said`).toMatch(wanted[shown].on);
     await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
-    await expect(page.getByTestId('v3-message').last()).toHaveText(SAID[wanted[shown].name]);
-    await expect(page.getByTestId('v3-message').last()).not.toContainText(/sharp|in focus/i);
+    await expect(page.getByTestId('v3-message').filter({ hasText: zoomWords })).toHaveCount(0);
     await page.keyboard.press('0');
   }
   expect(Object.keys(seen).sort()).toEqual([...names].sort());

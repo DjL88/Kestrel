@@ -568,3 +568,11 @@
 .v3-compare-range:focus-visible::-moz-range-thumb { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .v3-shell:is([data-layout="phone"], [data-input="touch"]) .v3-compare-screen { --v3-knob: 44px; }
 @media (forced-colors: active) { .v3-compare-rule { background: CanvasText; } }
+/* Quality still being made: a small chip in the photo's top-right corner (EditPicture.tsx), never over the controls. Words
+   for screen readers stay in the row under the photo, so the chip itself is hidden from them. */
+.v3-canvas-busy {
+  position: absolute; top: 10px; right: 10px; z-index: 4; margin: 0; padding: 4px 10px; pointer-events: none;
+  border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  border: 1px solid var(--border-subtle); box-shadow: var(--shadow-panel, 0 1px 4px rgba(0, 0, 0, 0.2));
+}
+.v3-canvas-busy .v3-busy { color: var(--text-primary); }

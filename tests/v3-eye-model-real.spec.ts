@@ -130,13 +130,13 @@ test('real animal eyes pack: Zoom to eye lands on a mammal\'s eye, a bird goes t
       const aim = aims.find((a) => a.photo === name);
       expect(aim, `${name} pressed`).toBeTruthy();
       if (want === 'bird') {
-        // A bird is never sent to the eye model: it goes to the focus area or the middle, and says why.
+        // A bird is never sent to the eye model: it goes to the focus area or the middle.
         expect.soft(runs.filter((r) => r.photo === name), `${name}: the eye model is not asked about a bird`).toEqual([]);
         expect.soft(aim!.on, `${name} place`).not.toBe('eye');
         const kind = seen.find((p) => p.name === name)?.found?.kind ?? null;
-        if (kind === 'bird') expect.soft(messages[name], `${name} words`).toMatch(/^The animal eyes pack does not cover birds\. 100%, centred on the (camera's focus area|middle of the picture)\.$/);
+        // No message any more (owner, 3 Dec 2026); the timing mark still records why it was not an eye.
+        if (kind === 'bird') expect.soft(aim!.why, `${name} why`).toBe('bird');
       } else if (aim!.on === 'eye') {
-        expect.soft(messages[name]).toBe('100%, centred on an eye found by the animal eyes pack. Focus is not checked.');
         expect.soft(Math.hypot(aim!.x - want.x, aim!.y - want.y), `${name}: eye at ${aim!.x.toFixed(3)}, ${aim!.y.toFixed(3)}`).toBeLessThan(NEAR);
       } else {
         // No eye: only when the finder drew no box round the animal (the roe deer is about 2% of the frame) or the pack
