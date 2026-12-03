@@ -9,7 +9,7 @@
  * or later; and give each panel its own text in one shared look (font, size, colour, place, box). The preview is the
  * saved file: panel text is drawn by the same code (shareDraw.ts drawRows).
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { CAROUSEL_ASPECT, MAX_PANELS, MIN_PANELS, cleanPanels, movePhoto, planCarousel, stripOffset, type CarouselShape, type PixelRect } from '../../../core/carouselSplit';
 import { COMMON_GRIDS, MAX_GRID, MIN_GRID, cleanRowsCols, gridOffset, planGrid, postNumber, type GridPlan } from '../../../core/gridSplit';
 import type { ShareWatermark } from '../../../core/shareDoc';
@@ -198,9 +198,25 @@ export function CarouselView({ settings, onSettings, current, picks, phone, mark
   mark?: CarouselMark | null;
 }) {
   const [at, setAt] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const [canvasWidth, setCanvasWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const read = () => {
+      const style = getComputedStyle(node);
+      setCanvasWidth(Math.max(1, node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    };
+    read();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, []);
   const panels = carouselPanels(settings, current, picks, mark);
   const count = panels.length;
   const active = Math.min(Math.max(0, settings.active ?? 0), Math.max(0, count - 1));
+  useEffect(() => setAt(active), [active]);
   useEffect(() => { if (at >= count) setAt(Math.max(0, count - 1)); }, [at, count]);
   // One base per photo object (a WeakMap): the same photo gives the same base, so the panel canvases redraw only when
   // a photo really changes, not on every snapshot tick.
@@ -210,13 +226,17 @@ export function CarouselView({ settings, onSettings, current, picks, phone, mark
   const gridBase = settings.how === 'grid' && current ? baseOf(current) : null;
   const grid = gridBase ? planGridFor(settings, gridBase) : null;
   const swipe = useRef<number | null>(null);
-  const stripWidth = phone ? 340 : 720;
-  // A grid is shown as its rows (no gaps: the tiles meet as they will on a profile), at most 420 px tall on a desktop.
-  const gridCols = grid ? grid.cols : 1;
-  const gridTile = grid ? Math.floor(Math.min(stripWidth / grid.cols, ((phone ? 340 : 420) / grid.rows) * (grid.tileSize.width / grid.tileSize.height))) : 0;
-  const panelWidth = grid ? gridTile : Math.floor(stripWidth / Math.max(1, count));
+  const stripWidth = Math.min(canvasWidth ?? Infinity, phone ? 340 : 720);
+  // Size only the displayed canvases. Keep the original pixel cuts and the pointer-to-image scale in step.
+  const columns = grid ? grid.cols : Math.max(1, count);
   const firstCut = panels[0] ? panels[0].cut(bases.get(panels[0].photo.id)!) : null;
+  const aspect = firstCut ? firstCut.width / firstCut.height : 1;
+  const maxPanelHeight = (phone ? 340 : 420) / (grid?.rows ?? 1);
+  const panelWidth = Math.max(1, Math.floor(Math.min((stripWidth - (columns - 1) * 2) / columns, maxPanelHeight * aspect)));
   const preview = panels[at];
+  const previewCut = preview ? preview.cut(bases.get(preview.photo.id)!) : null;
+  const previewAspect = previewCut ? previewCut.width / previewCut.height : 1;
+  const previewWidth = Math.max(1, Math.floor(Math.min((canvasWidth ?? 340) - 116, phone ? 240 : 300, (phone ? 280 : 340) * previewAspect)));
   // A drag on the strip: a wide photo's strip slides as one; a photo's panel is reframed on its own. Live while
   // dragging, settled when let go.
   const drag = useRef<{ x: number; y: number; panel: number; startOffset: number; start: ShapeOverride | null; moved: boolean } | null>(null);
@@ -273,6 +293,7 @@ export function CarouselView({ settings, onSettings, current, picks, phone, mark
     const d = drag.current;
     drag.current = null;
     if (!d) return;
+    setAt(d.panel);
     if (d.moved && live) onSettings({ ...live, active: d.panel });
     else onSettings({ ...settings, active: d.panel });
     setLive(null);
@@ -289,10 +310,10 @@ export function CarouselView({ settings, onSettings, current, picks, phone, mark
   );
 
   return (
-    <div className="v3-share-carousel" data-testid="v3-share-carousel">
+    <div ref={stage} className="v3-share-carousel" data-testid="v3-share-carousel">
       <p className="v3-muted v3-small">{settings.how === 'several' ? T.carouselEditHint : T.carouselDragStrip}</p>
       <div className={`v3-share-strip${grid ? ' is-grid' : ''}`} aria-label={settings.how === 'grid' ? T.carouselGrid : T.shareModeCarousel} role="group" data-testid={grid ? 'v3-share-grid' : undefined}
-        style={{ position: 'relative', ...(grid ? { display: 'grid', gridTemplateColumns: `repeat(${gridCols}, ${panelWidth}px)`, gap: 2 } : {}) }}>
+        style={{ position: 'relative', ...(grid ? { display: 'grid', gridTemplateColumns: `repeat(${columns}, ${panelWidth}px)`, gap: 2 } : {}) }}>
         {shownPanels.map((panel, i) => {
           const base = bases.get(panel.photo.id)!;
           return (
@@ -317,20 +338,26 @@ export function CarouselView({ settings, onSettings, current, picks, phone, mark
       {grid && <p className="v3-small" data-testid="v3-share-grid-order">{T.gridPostOrder}</p>}
       {/* What the save makes, before saving: every file at its own full-size pixels (never enlarged). */}
       {firstCut && count > 0 && <p className="v3-muted v3-small" data-testid="v3-share-will-save">{say('willSaveJpegs', { count, width: num(firstCut.width), height: num(firstCut.height) })}</p>}
-      {preview && (
-        <section className="v3-share-swipe" aria-label={T.carouselPreview}>
-          <h3 className="v3-small-heading">{T.carouselPreview}</h3>
-          <div className="v3-share-swipe-stage" tabIndex={0} role="group" aria-roledescription="carousel" aria-label={labelOf(at)}
-            onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); setAt((a) => Math.max(0, a - 1)); } if (event.key === 'ArrowRight') { event.preventDefault(); setAt((a) => Math.min(count - 1, a + 1)); } }}
-            onPointerDown={(event) => { swipe.current = event.clientX; }}
-            onPointerUp={(event) => { const from = swipe.current; swipe.current = null; if (from === null) return; const dx = event.clientX - from; if (Math.abs(dx) > 50) setAt((a) => Math.max(0, Math.min(count - 1, a + (dx < 0 ? 1 : -1)))); }}>
-            <button type="button" className="v3-icon-button" aria-label={T.carouselPrevPanel} disabled={at === 0} onClick={() => setAt(at - 1)}><Icon name="left" /></button>
-            <PanelCanvas photo={preview.photo} base={bases.get(preview.photo.id)!} cut={preview.cut(bases.get(preview.photo.id)!)} width={phone ? 240 : 300} label={labelOf(at)} text={preview.text} caption={preview.caption}
-              whole={preview.whole(bases.get(preview.photo.id)!)} mark={preview.mark} />
-            <button type="button" className="v3-icon-button" aria-label={T.carouselNextPanel} disabled={at >= count - 1} onClick={() => setAt(at + 1)}><Icon name="right" /></button>
-          </div>
-          <p className="v3-muted v3-small" aria-live="polite">{labelOf(at)}</p>
-        </section>
+      {count > 0 && (
+        <details className="v3-share-swipe" onToggle={(event) => {
+          const open = event.currentTarget.open;
+          if (open) setAt(active);
+          setPreviewOpen(open);
+        }}>
+          <summary className="v3-small-heading">{T.carouselPreview}</summary>
+          {previewOpen && preview && <>
+            <div className="v3-share-swipe-stage" tabIndex={0} role="group" aria-label={labelOf(at)}
+              onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); setAt((a) => Math.max(0, a - 1)); } if (event.key === 'ArrowRight') { event.preventDefault(); setAt((a) => Math.min(count - 1, a + 1)); } }}
+              onPointerDown={(event) => { swipe.current = event.clientX; }}
+              onPointerUp={(event) => { const from = swipe.current; swipe.current = null; if (from === null) return; const dx = event.clientX - from; if (Math.abs(dx) > 50) setAt((a) => Math.max(0, Math.min(count - 1, a + (dx < 0 ? 1 : -1)))); }}>
+              <button type="button" className="v3-icon-button" aria-label={T.carouselPrevPanel} disabled={at === 0} onClick={() => setAt(at - 1)}><Icon name="left" /></button>
+              <PanelCanvas photo={preview.photo} base={bases.get(preview.photo.id)!} cut={previewCut} width={previewWidth} label={labelOf(at)} text={preview.text} caption={preview.caption}
+                whole={preview.whole(bases.get(preview.photo.id)!)} mark={preview.mark} />
+              <button type="button" className="v3-icon-button" aria-label={T.carouselNextPanel} disabled={at >= count - 1} onClick={() => setAt(at + 1)}><Icon name="right" /></button>
+            </div>
+            <p className="v3-muted v3-small" aria-live="polite">{labelOf(at)}</p>
+          </>}
+        </details>
       )}
       {settings.how === 'several' && count < 2 && <p role="status">{T.carouselNeedTwo}</p>}
       {wide && current && settings.how === 'wide' && wideBase && wide.strip.width < wideBase.width && slider(stripOffset(wide, wideBase.width))}
