@@ -18,33 +18,34 @@ test('the home page and its English words make no collaboration claims', () => {
   }
 });
 
-test('cloud edits and cloud storage are described with their real numbers', () => {
+test('cloud runs are described with the owner\'s 1 Dec 2026 numbers (src/core/credits.ts), and no cloud storage is sold', () => {
   const g = strings()['en-GB'];
-  assert.match(g.promiseCollabBody, /500 a month on Pro, 5,000 on Pro Plus, then 0\.3p each/);
+  assert.match(g.promiseCollabBody, /50 cloud runs a month on Basic once you sign up, 1,000 on Pro, and £5 adds 2,000 more/);
   assert.match(g.promiseCollabBody, /deleted after each run/);
-  assert.match(g.promiseCollabBody, /2\.5 GB/);
-  assert.match(g.proStorage, /other devices/);
+  assert.match(g.basicCloud, /^50 cloud runs a month once you sign up/);
+  assert.match(g.proCloud, /^1,000 cloud runs a month/);
+  assert.match(g.proRollover, /200 for 7 days on monthly, up to 500 for 30 days on yearly/);
+  assert.match(g.creditBody, /£5 adds 2,000, and top-up runs never expire/);
+  assert.equal(g.matrixCloudBasic, '50 a month');
+  assert.equal(g.matrixCloudPro, '1,000 a month');
   assert.doesNotMatch(g.creditBody, /friends|collaborat/i);
-});
-
-test('Basic has no cloud; Pro has 500 a month and Pro Plus 5,000 (owner, 28 Nov 2026), on the page and in the terms', () => {
-  const g = strings()['en-GB'];
-  assert.match(g.proCloud, /500 photos a month/);
-  assert.match(g.plusCloud, /5,000 photos a month/);
-  assert.equal(g.matrixCloudBasic, g.matrixNo, 'Basic: cloud is not included');
-  assert.match(g.matrixCloudPro, /^500 /);
+  for (const key of ['proStorage', 'plusCloud', 'plusStorage', 'matrixStoragePro']) assert.equal(g[key], undefined, key);
   const home = visible(read('index.html'));
-  assert.doesNotMatch(home, /500 photos a month when signed in/);
-  assert.match(read('index.html'), /data-pro-price="plus\.monthly"/);
+  assert.doesNotMatch(home, /\b(2\.5|10) GB\b|0\.3p|5,000|Pro Plus/);
   const terms = visible(read('terms.html'));
-  assert.match(terms, /Basic has no cloud\. A signed-in Pro account gets 500 cloud photos a month and Pro Plus gets 5,000/);
+  assert.match(terms, /Basic gets 50 cloud runs a month once you have signed up/);
+  assert.match(terms, /Pro, paid monthly or yearly, gets 1,000 cloud runs each month/);
+  assert.match(terms, /£5 adds 2,000 cloud runs\. Top-up runs never expire/);
+  assert.match(terms, /Cloud storage\s+is not offered yet/);
   assert.match(terms, /Pro Plus\s+is a subscription: £9\.99 a month or £99\.99 a year/);
 });
 
-test('every language has the new wording, not the old collaboration promise', () => {
+test('every language states the Pro allowance and the top-up, not the old numbers', () => {
   for (const [code, words] of Object.entries(strings())) {
     assert.ok(words.promiseCollabBody.length > 80, code);
-    assert.match(words.promiseCollabBody, /5[.,  ]?000/, `${code}: the Pro allowance is stated`);
+    assert.match(words.promiseCollabBody, /1[.,  ]?000/, `${code}: the Pro allowance is stated`);
+    assert.match(words.promiseCollabBody, /2[.,  ]?000/, `${code}: the top-up is stated`);
+    assert.doesNotMatch(words.promiseCollabBody, /5[.,  ]?000|0[.,]3/, `${code}: no 28 Nov numbers`);
   }
 });
 
@@ -82,6 +83,6 @@ test('the legal pages say which sharing features are coming later', () => {
   for (const row of ['Coming later: you share a project with other people', 'Coming later: you publish a client gallery', 'Coming later: you see live cursors']) {
     assert.ok(privacy.includes(row), row);
   }
-  assert.match(read('terms.html'), /Pro includes 2\.5 GB and Pro Plus 10 GB of online storage for photos you keep in the cloud, to open and edit on your other devices\./);
+  assert.match(visible(read('terms.html')), /Cloud storage\s+is not offered yet\./);
   assert.match(read('terms.html'), /client galleries are coming later; this section applies once they open/);
 });

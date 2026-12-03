@@ -28,8 +28,6 @@
     "offers": [
       { "@type": "Offer", "name": "Basic", "price": "0", "priceCurrency": "GBP" },
       { "@type": "Offer", "name": "InFlight Pro, monthly", "price": "2.99", "priceCurrency": "GBP", "category": "subscription" },
-      { "@type": "Offer", "name": "InFlight Pro Plus, monthly", "price": "9.99", "priceCurrency": "GBP", "category": "subscription" },
-      { "@type": "Offer", "name": "InFlight Pro Plus, yearly", "price": "99.99", "priceCurrency": "GBP", "category": "subscription" },
       { "@type": "Offer", "name": "InFlight Pro, yearly", "price": "29", "priceCurrency": "GBP", "category": "subscription" }
     ],
     "accessibilityFeature": ["colorblindFriendly", "highContrastDisplay", "fullKeyboardControl", "reducedMotion", "noColorOnlyIndicators"],
@@ -440,7 +438,7 @@
       <li><strong data-i18n="promiseAiTitle">No generated pixels.</strong><span data-i18n="promiseAiBodyV3">No generative fill, no added objects, no invented detail. Noise reduction and sharpening work from your own pixels, you set the strength, and the original is never changed.</span></li>
       <li><strong data-i18n="promiseYoursTitle">Your photos stay yours.</strong><span data-i18n="promiseYoursBody">Originals are never changed or moved, and nothing is uploaded unless you choose to share.</span></li>
       <li><strong data-i18n="promiseSocialTitle">Share to social with ease.</strong><span data-i18n="promiseSocialBody">One edit exports every crop and size you post at, ready for each platform.</span></li>
-      <li><strong data-i18n="promiseCollabTitle">Cloud help, when you want it.</strong><span data-i18n="promiseCollabBody">Send photos for cloud edits when your device needs a hand: 500 a month on Basic, 5,000 on Pro, then 0.3p each from Cloud Credit. The copy sent is deleted after each run. Pro also keeps 2.5 GB of chosen photos in the cloud, to open on your other devices.</span></li>
+      <li><strong data-i18n="promiseCollabTitle">Cloud help, when you want it.</strong><span data-i18n="promiseCollabBody">Some checks can run in the cloud when your device needs a hand: 50 cloud runs a month on Basic once you sign up, 1,000 on Pro, and £5 adds 2,000 more. The copy sent is deleted after each run. Running out never stops work on your device.</span></li>
     </ul>
   </section>
 
@@ -569,7 +567,7 @@
   <div class="ifx-cur" style="animation-name:ifxBCur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2v17l4.5-4.2 2.9 6.6 3-1.3-2.8-6.5h6.2z" fill="#f4efe8" stroke="#0e1116" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
 </div>
         <h3 data-i18n="shootMarkTitle">Your mark on every export</h3>
-        <p data-i18n="shootMarkBody">Add your logo or a signature once and set its size and opacity. Share then puts it on every photo in one step. It stays on your device.</p>
+        <p data-i18n="shootMarkBody">On Pro, add your logo or a signature once and set its size and opacity. Share then puts it on every photo in one step. It stays on your device.</p>
       </article>
     </div>
   </section>
@@ -745,7 +743,7 @@
     <h2 id="switch-title">Ditch the big subscription</h2>
     <div class="switch-price">
       <div class="sp-free"><span>Editing on your computer, offline</span><b>Free, for life</b></div>
-      <div><span>Cloud and multi-device</span><b>£2.99 a month</b><small>or £29.99 a year. Less than one coffee.</small></div>
+      <div><span>Cloud runs and your own watermark</span><b>£2.99 a month</b><small>or £29.99 a year. Less than one coffee.</small></div>
     </div>
     <div class="frus">
       <div><i>"I pay every month just to open my own photos."</i><span>Basic is free for good, with no account. Import, cull, edit and export offline.</span></div>
@@ -776,7 +774,6 @@
       <article class="card"><h3 data-i18n="chooseProTitle">Subscribe to Pro</h3>
         <p class="promo" id="promo-banner" role="note" hidden data-i18n="promoBanner">Black Friday offer: Pro costs less when you sign in and buy by the end of {lastDay}. The checkout shows the reduced price before you pay.</p>
         <p><strong data-pro-price="pro.monthly">£2.99</strong> <span data-i18n="priceMonthly">a month</span> · <strong data-pro-price="pro.annual">£29.99</strong> <span data-i18n="priceAnnual">a year</span></p>
-        <p><strong data-pro-price="plus.monthly">£9.99</strong> <span data-i18n="priceMonthly">a month</span> · <strong data-pro-price="plus.annual">£99.99</strong> <span data-i18n="priceAnnual">a year</span> · <span data-i18n="plusTitle">Pro Plus</span></p>
         <p data-i18n="chooseSubBody">Pay monthly or yearly and cancel at any time. If you stop, your account goes back to Basic, which is free: your projects, edits and exports are never locked.</p>
         <p class="note" data-i18n="choosePricePromise">Price promise: your subscription price never goes up without at least 30 days’ notice by email, and a new price only starts at a renewal after that notice. You can cancel before then.</p>
         <p data-i18n="chooseBuyHow">To subscribe, sign in from the InFlight app and choose Subscribe to Pro. Paddle, our reseller, runs the checkout.</p>
@@ -796,6 +793,8 @@
         <ul class="ticks">
           <li data-i18n-html="basicOwn"><strong>Download it and it's yours.</strong> Basic never expires and needs no account</li>
           <li data-i18n="basicOffline">Import, cull, edit and export, fully offline</li>
+          <li data-i18n="basicCloud">50 cloud runs a month once you sign up, to try the cloud</li>
+          <li data-i18n="basicKite">Exports carry a small InFlight kite, which you can resize and move</li>
           <li data-i18n="basicModels">Every on-device model and tool, including species ID and smart culling</li>
         </ul>
       </article>
@@ -805,21 +804,13 @@
         <p class="price-tax" data-i18n="priceTax">UK prices, including VAT. Paddle shows the price in your currency, with any tax for your country, before you pay.</p>
         <ul class="ticks">
           <li data-i18n="proEverything">Everything in Basic</li>
-          <li data-i18n="proCloud">Cloud edits: 500 photos a month</li>
-          <li data-i18n="proStorage">2.5 GB of cloud storage, to open and edit chosen photos on your other devices</li>
+          <li data-i18n="proCloud">1,000 cloud runs a month, paid monthly or yearly</li>
+          <li data-i18n="proRollover">Unused runs roll over for a while: up to 200 for 7 days on monthly, up to 500 for 30 days on yearly</li>
+          <li data-i18n="proMark">Your own watermark, or none</li>
         </ul>
       </article>
-      <article class="card"><h3><img class="plan-icon" src="assets/brand/inflight/app-icons/app-icon-pro-night-192.png" alt="" width="40" height="40"><span data-i18n="plusTitle">Pro Plus</span></h3>
-        <p class="price"><strong id="plus-price-annual" data-pro-price="plus.annual">£99.99</strong> <span data-i18n="priceYear">a year</span></p>
-        <p class="muted"><span data-i18n="priceOr">or</span> <strong id="plus-price-monthly" data-pro-price="plus.monthly">£9.99</strong> <span data-i18n="priceMonthCancel">a month, cancel any time</span></p>
-        <ul class="ticks">
-          <li data-i18n="plusEverything">Everything in Pro</li>
-          <li data-i18n="plusCloud">Cloud edits: 5,000 photos a month</li>
-          <li data-i18n="plusStorage">10 GB of cloud storage, to open and edit chosen photos on your other devices</li>
-        </ul>
-      </article>
-      <article class="card"><h3><span class="plan-icon plan-icon-svg" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M12 28h17a6 6 0 0 0 .6-12A9 9 0 0 0 12.4 18 5 5 0 0 0 12 28z" fill="none" stroke="#f4efe8" stroke-width="2.2" stroke-linejoin="round"/><path d="M20.5 19v8M16.5 23h8" stroke="#e8743c" stroke-width="2.4" stroke-linecap="round"/></svg></span><span data-i18n="creditTitle">Pay as you go Cloud Storage</span></h3>
-        <p data-i18n="creditBody">Keep more photos in the cloud for your other devices, and send more for cloud edits. Pay only for what you use beyond what's included. Top up from £5, or let it top up automatically when your balance runs low. Credit rolls over from month to month.</p>
+      <article class="card"><h3><span class="plan-icon plan-icon-svg" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M12 28h17a6 6 0 0 0 .6-12A9 9 0 0 0 12.4 18 5 5 0 0 0 12 28z" fill="none" stroke="#f4efe8" stroke-width="2.2" stroke-linejoin="round"/><path d="M20.5 19v8M16.5 23h8" stroke="#e8743c" stroke-width="2.4" stroke-linecap="round"/></svg></span><span data-i18n="creditTitle">Top-ups</span></h3>
+        <p data-i18n="creditBody">Need more cloud runs? £5 adds 2,000, and top-up runs never expire. A cloud run is one photo through one cloud task; heavier tasks count as a few. Running out never stops work on your device: it carries on there until you top up or the month turns.</p>
       </article>
     </div>
   </section>
@@ -840,9 +831,9 @@
         <tr><th scope="row" data-i18n="matrixRowKeys">Keyboard shortcuts and macro-pad support</th><td data-yes data-i18n="matrixYes">Included</td><td data-yes data-i18n="matrixYes">Included</td></tr>
         <tr><th scope="row" data-i18n="matrixRowSpecies">Species suggestions from an optional on-device model</th><td data-yes data-i18n="matrixYes">Included</td><td data-yes data-i18n="matrixYes">Included</td></tr>
         <tr><th scope="row" data-i18n="matrixRowAssist">Help choosing photos: suggests the best from each burst</th><td data-yes data-i18n="matrixYes">Included</td><td data-yes data-i18n="matrixYes">Included</td></tr>
-        <tr><th scope="row">Social formats: one edit, every crop and size you post at</th><td data-yes>Included</td><td data-yes>Included</td></tr><tr><th scope="row">Watermark: your logo or signature on every export</th><td data-yes>Included</td><td data-yes>Included</td></tr><tr><th scope="row">Colour check in plain words, never colour alone</th><td data-yes>Included</td><td data-yes>Included</td></tr>
-        <tr><th scope="row" data-i18n="matrixRowCloudRunner">Cloud edits, when signed in: some heavy steps (today classic noise reduction and upscaling) run in the cloud, and the copy sent is deleted after each run</th><td data-i18n="matrixCloudBasic">500 a month</td><td data-i18n="matrixCloudPro">5,000 a month</td></tr>
-        <tr><th scope="row" data-i18n="matrixRowStorage">Cloud storage, to open your photos on your other devices</th><td data-no data-i18n="matrixNo">Not included</td><td data-i18n="matrixStoragePro">2.5 GB</td></tr>
+        <tr><th scope="row">Social formats: one edit, every crop and size you post at</th><td data-yes>Included</td><td data-yes>Included</td></tr><tr><th scope="row">Watermark on exports</th><td>InFlight kite, resizable</td><td data-yes>Your logo or signature, or none</td></tr><tr><th scope="row">Colour check in plain words, never colour alone</th><td data-yes>Included</td><td data-yes>Included</td></tr>
+        <tr><th scope="row" data-i18n="matrixRowCloudRunner">Cloud runs, when signed in: checking and culling can run in the cloud, and the copy sent is deleted after each run</th><td data-i18n="matrixCloudBasic">50 a month</td><td data-i18n="matrixCloudPro">1,000 a month</td></tr>
+        
         <tr><th scope="row" data-i18n="matrixRowOnline">Optional online helper, used only when you choose</th><td data-no data-i18n="matrixNo">Not included</td><td data-yes data-i18n="matrixYes">Included</td></tr>
         </tbody>
       </table>
