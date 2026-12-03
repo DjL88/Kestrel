@@ -167,6 +167,12 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
     groups.push(
       <div key={section.id} role="group" aria-label={section.ariaLabel} className="v3-grid-group" data-testid="v3-grid-group"
         style={{ top: part.section.top, height: part.section.bottom - part.section.top }}>
+        {header > 0 && (
+          <div className="v3-group-head" aria-hidden="true" style={{ height: header }}>
+            <span className="v3-group-name" title={section.label}>{section.label}</span>
+            <span className="v3-group-meta" title={section.meta}>{section.meta}</span>
+          </div>
+        )}
         {tiles}
       </div>,
     );
@@ -176,13 +182,9 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
         const tabIndex = y >= 0 && y + header <= size.viewportHeight ? 0 : -1;
         // The controls are aligned with their group but are not children of the listbox.
         headers.push(
-          <div key={section.id} className="v3-group-head" role="group" aria-label={section.ariaLabel}
+          <div key={section.id} className="v3-group-controls" role="group" aria-label={section.ariaLabel}
             data-testid="v3-grid-group-header" data-group-id={section.id}
             style={{ top: y, left: size.left, width: size.width, height: header }}>
-            <span className="v3-group-heading" aria-hidden="true">
-              <span className="v3-group-name" title={section.label}>{section.label}</span>
-              <span className="v3-group-meta" title={section.meta}>{section.meta}</span>
-            </span>
             <button type="button" className="v3-button v3-small" tabIndex={tabIndex} title={T.chTipRename}
               onClick={() => onRenameGroup(section.id)}>{T.chRename}</button>
             <button type="button" className="v3-button v3-small" tabIndex={tabIndex}
