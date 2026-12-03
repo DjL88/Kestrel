@@ -128,6 +128,26 @@ test.describe('V3 in the phone and tablet app shells', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a Back traversal that skips a sheet entry still leaves a Back step for Edit', async ({ page }) => {
+    await phoneBridge(page, { save: 'link' });
+    await toEdit(page);
+    const cdp = await page.context().newCDPSession(page);
+    const position = async () => (await cdp.send('Page.getNavigationHistory')).currentIndex;
+    const edit = await position();
+    await openV3Settings(page);
+    await expect.poll(position).toBe(edit + 1);
+
+    // A rapid traversal can land below both the sheet and place entries in a single popstate.
+    // The first Back still closes the sheet; the app must restore its place entry before the next Back.
+    await page.evaluate(() => history.go(-2));
+    await expect(page.getByTestId('v3-settings')).toBeHidden();
+    expect(await place(page)).toBe('edit');
+    await expect.poll(position).toBe(edit);
+    await page.goBack();
+    await expect(page.getByTestId('v3-picks-grid')).toBeVisible();
+    expect(await place(page)).toBe('edit');
+  });
+
   test('Share saves through the system Save dialog, writes the file, and the receipt says "Saved where you chose"', async ({ page }) => {
     await phoneBridge(page, { save: 'link' });
     page.on('download', () => { throw new Error('the phone app has no download manager: nothing may be handed to one'); });
