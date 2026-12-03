@@ -216,3 +216,30 @@ test('only full-frame geometry rules out partial browser develop; desktop stages
   assert.equal(regionSafe({ ...neutral, lens: { distortion: 0, vignetting: 0.5 } }), true);
   assert.equal(regionSafe({ ...neutral, lens: { profile: { name: 'Test lens', vignetting: { k: [-0.4, 0, 0], scale: 1 } } } }), true);
 });
+
+test('native viewport-area step tiles share the exact whole-frame sample grid across a denoise lift change', async () => {
+  const full = picture(751, 489);
+  // An area that starts off-grid and ends at the odd-sized full frame's right and bottom.
+  const area = { x: 133, y: 71, width: 618, height: 418 };
+  const region = { x: area.x, y: area.y, fullWidth: full.width, fullHeight: full.height };
+  const before = { exposure: 0.4, warmth: 0, colour: 0, denoiseOwn: 0.25, sharpen: 0.6, texture: 0.4, clarity: 0.6 };
+  const after = { ...before, exposure: 0.7 };
+  const { editStageRgb16Area } = await import('../../core/master16');
+  const old = new DetailSession('raw', await editStageRgb16Area(full, before, undefined, async () => null, area), await stageFull({ ...full, data: full.data.slice() }, before), region, true);
+  const stage = { ...full, data: full.data.slice() };
+  const key = await stageFull(stage, after);
+  assert.notEqual(old.stageKey, key, 'the slider crossed a denoise stage boundary');
+  const exact = new DetailSession('raw', stage, key);
+  const stagedArea = await editStageRgb16Area(full, after, undefined, async () => null, area);
+  const native = new DetailSession('raw', stagedArea, key, region, true);
+  const browser = new DetailSession('raw', stagedArea, key, region);
+  for (const step of [2, 4]) {
+    const requests = [{ x: 296, y: 258, width: 132, height: 97 }, { x: 604, y: 400, width: 147, height: 89 }];
+    assert.equal(old.tiles(after, requests, step), null);
+    assert.equal(browser.tiles(after, requests, step), 'outside', 'browser region policy did not change');
+    const tiles = native.tiles(after, requests, step);
+    assert.ok(tiles && tiles !== 'outside', 'the native viewport preserved exact available detail');
+    assert.deepEqual(tiles, exact.tiles(after, requests, step), 'the bounded restage preserves whole-frame 16-bit values');
+    assert.equal(native.tiles(after, [{ x: 134, y: 180, width: 128, height: 64 }], step), 'outside', 'missing finish halo cannot edge-clamp against a partial frame');
+  }
+});

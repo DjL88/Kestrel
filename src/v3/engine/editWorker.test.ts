@@ -117,4 +117,38 @@ test('the edit worker: helpers only where the host can start them, and a cancell
     assert.equal((await answer(other)).type, 'detail-ready');
     send({ type: 'forget' });
   });
+  await t.test('native step-two detail restages a denoise lift from the kept develop, without decoding again', async () => {
+    g.ImageData = class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} };
+    g.createImageBitmap = async (image: { width: number; height: number }) => ({ width: image.width, height: image.height });
+    const id = 'native-area', rects = [{ x: 0, y: 0, width: 16, height: 16 }];
+    const area = { rects, subject: null, step: 2 };
+    const runOpen = async (edit: PhotoEdit, newSource: boolean) => {
+      const job = (nextJob += 1);
+      send({ type: 'detail-open', id, job, recipe: edit, area, ...(newSource ? { source: source() } : {}) });
+      assert.equal((await answer(job)).type, 'detail-ready');
+      assert.equal(replies.some((r) => r.job === job && r.type === 'progress' && r.step === 'decoding'), newSource);
+    };
+    const runTile = async (edit: PhotoEdit) => {
+      const job = (nextJob += 1);
+      send({ type: 'tile', id, job, recipe: edit, rects, step: 2 });
+      return answer(job);
+    };
+    try {
+      const before = { ...recipe, exposure: 0.6 }, after = { ...recipe, exposure: 0.7 };
+      await runOpen(before, true);
+      assert.equal((await runTile(before)).type, 'tiles');
+      assert.equal((await runTile(after)).type, 'missing', 'the old denoise stage cannot paint as the current one');
+      await runOpen(after, false);
+      const reply = await runTile(after);
+      assert.equal(reply.type, 'tiles');
+      if (reply.type === 'tiles') {
+        assert.deepEqual(reply.tiles.map(({ rect, bitmap }) => [rect, bitmap.width, bitmap.height]), [[rects[0], 8, 8]]);
+      }
+    } finally {
+      send({ type: 'forget', detailOnly: true, id });
+      delete g.ImageData;
+      delete g.createImageBitmap;
+    }
+  });
+
 });

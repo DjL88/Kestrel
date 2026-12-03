@@ -40,7 +40,7 @@ import { isPng16RgbHead, PNG_HEAD_BYTES, readPng16 } from '../../core/png16';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
-import { DetailSession, stageFull } from './detailTile';
+import { DetailSession, stageFull, stepTileBox } from './detailTile';
 import { regionCovers, regionFor } from './regionDetail';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type {
@@ -330,7 +330,10 @@ async function detailOpenArea(job: DetailOpenJob & { area: NonNullable<DetailOpe
   }
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
   const size = { width: full.width, height: full.height };
-  const area = regionFor(job.area.rects, job.area.subject, size) ?? { x: 0, y: 0, ...size };
+  const rects = job.area.step > 1
+    ? job.area.rects.flatMap((rect) => stepTileBox(size.width, size.height, job.recipe, rect, job.area.step) ?? [])
+    : job.area.rects;
+  const area = regionFor(rects, job.area.subject, size) ?? { x: 0, y: 0, ...size };
   const staged = await editStageRgb16Area(full, job.recipe, lensCentre(full.width, full.height, DEFAULT_FRAMING, 0), denoiseThreads, area);
   opening = null;
   if (mine.dropped) {
@@ -338,7 +341,7 @@ async function detailOpenArea(job: DetailOpenJob & { area: NonNullable<DetailOpe
     post({ type: 'superseded', job: job.job });
     return;
   }
-  detail = new DetailSession(job.id, staged, editStageKey(job.recipe), { x: area.x, y: area.y, fullWidth: full.width, fullHeight: full.height });
+  detail = new DetailSession(job.id, staged, editStageKey(job.recipe), { x: area.x, y: area.y, fullWidth: full.width, fullHeight: full.height }, true);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
 

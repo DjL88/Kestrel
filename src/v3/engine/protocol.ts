@@ -134,7 +134,7 @@ export interface DetailOpenJob {
    * region around these tiles and the subject (regionDetail.ts regionFor, master16.ts editStageRgb16Area), and keep the
    * whole develop so a pan past it stages the next region with no new develop.
    */
-  area?: { rects: V3PixelRect[]; subject: V3Box | null };
+  area?: { rects: V3PixelRect[]; subject: V3Box | null; step: number };
 }
 
 /** Exact 100% tiles of the open detail session. */
