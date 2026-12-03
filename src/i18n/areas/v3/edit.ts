@@ -175,14 +175,14 @@ export const edit = {
   frameLooksWhite: "Photo: {share} looks white",
   skyFixRecover: "Brought back: {share} had detail under the white",
   skyFixRebuildInDevelop: "Rebuilt from the unclipped colours: {share}",
-  skyFixRebuildNotYet: "Partly clipped: {share}. Rebuilding it from the unclipped colours is not available yet.",
+  skyFixRebuildNotYet: "Partly clipped: {share}. This check does not rebuild clipped colours.",
   skyFixEaseInDevelop: "Eased to clean white, no grey or pink edge: {share} (no detail left)",
   skyFixEaseNotYet: "No detail left: {share}. Nothing there to bring back.",
-  skyFixDarken: "Then the sky area is a little darker so the subject stands out (sky area, approximate)",
+  skyFixDarken: "Gently darkens the approximate sky area so the subject stands out.",
   skyFixDarkenNoRoom: "Six areas already: the sky darkening was not added.",
-  skyFixApply: "Apply · one Undo",
+  skyFixApply: "Apply · one Undo", skyFixApplyDarken: "Darken sky · one Undo",
   skyFixShow: "Show the {share}",
-  skyFixNothing: "Nothing here can be brought back by an edit.",
+  skyFixNothing: "No adjustment to apply.",
   skyFixClose: "Close",
 
   // Copy and paste the edit
