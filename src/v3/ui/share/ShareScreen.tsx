@@ -54,6 +54,7 @@ import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSu
 import { startVideoJob, videoSupport } from './videoSave';
 import { useCloudSave } from './CloudConfirm';
 import './share.css';
+import './formatPicker.css';
 // V2's favourite fonts for overlay rows and signatures, bundled (SIL OFL) so a font looks the same offline and in every
 // file. Inter and Plus Jakarta Sans load with the app.
 import '@fontsource/playfair-display/latin-400.css';
@@ -588,53 +589,53 @@ function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose:
   const [every, setEvery] = useState(false);
   const [ratio, setRatio] = useState('');
   const [bad, setBad] = useState(false);
-  const button = (p: SharePreset, label: string) => {
+  const button = (p: SharePreset, label: string, note?: string) => {
     const pixels = p.platform ? platformPixels(p.id) : null;
+    const detail = note ?? (pixels ? say('shapePixels', { width: num(pixels.width), height: num(pixels.height) }) : null);
+    const aspect = p.aspect ?? 1.5;
+    const height = Math.min(16, 28 / aspect);
     return (
       <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
-        <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
-        <span>{label}</span>
-        {pixels && <span className="v3-muted v3-small">{say('shapePixels', { width: num(pixels.width), height: num(pixels.height) })}</span>}
+        <span className="v3-share-preset-shape" aria-hidden="true" style={{ width: height * aspect, height }} />
+        <span className="v3-format-picker-name">{label}</span>
+        {detail && <span className="v3-muted v3-small v3-format-picker-detail">{detail}</span>}
       </button>
     );
   };
   return (
     <Sheet open={open} title={T.shareAddShape} onClose={onClose} testId="v3-share-add-sheet" wide>
-      <div className="v3-share-seg" role="radiogroup" aria-label={T.shareAddFor}>
-        <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
-        <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
+      <div className="v3-format-picker">
+        <div className="v3-share-seg" role="radiogroup" aria-label={T.shareAddFor}>
+          <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
+          <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
+        </div>
+        <SocialPresetPicker presetButton={button} />
+        <h3 className="v3-small-heading">{T.shareGroupOther}</h3>
+        <div className="v3-share-presets">{SHARE_PRESETS.filter((p) => p.group === 'other').map((p) => button(p, shapeName({ id: p.id, preset: p.id })))}</div>
+        <h3 className="v3-small-heading">{T.shareGroupPrint}</h3>
+        <p className="v3-muted v3-small">{T.printNeverUpsized}</p>
+        <div className="v3-share-presets v3-share-prints" data-testid="v3-share-prints">
+          {SHARE_PRESETS.filter((p) => p.group === 'print').map((p) => {
+            const plan = planShape({ id: p.id, preset: p.id }, base.width, base.height, base.subject);
+            const print = plan?.print;
+            const note = print ? say(print.quality === 'sharp' ? 'printSharp' : print.quality === 'good' ? 'printGood' : 'printSoft', { ppi: print.ppi }) : undefined;
+            return button(p, printSizeName(p.id) ?? shapeName({ id: p.id, preset: p.id }), note);
+          })}
+        </div>
+        <h3 className="v3-small-heading">{T.shareCustom}</h3>
+        <form className="v3-row" onSubmit={(event) => {
+          event.preventDefault();
+          const value = parseRatio(ratio);
+          if (value === null) { setBad(true); return; }
+          setBad(false);
+          setRatio('');
+          onAdd('custom', value, every);
+        }}>
+          <input className="v3-share-input" value={ratio} onChange={(event) => setRatio(event.currentTarget.value)} aria-label={T.shareCustomRatio} placeholder={T.shareCustomRatio} aria-invalid={bad} />
+          <button type="submit" className="v3-button">{T.shareCustomAdd}</button>
+        </form>
+        {bad && <p role="alert">{T.shareCustomBad}</p>}
       </div>
-      <SocialPresetPicker presetButton={button} />
-      <h3 className="v3-small-heading">{T.shareGroupOther}</h3>
-      <div className="v3-share-presets">{SHARE_PRESETS.filter((p) => p.group === 'other').map((p) => button(p, shapeName({ id: p.id, preset: p.id })))}</div>
-      <h3 className="v3-small-heading">{T.shareGroupPrint}</h3>
-      <p className="v3-muted v3-small">{T.printNeverUpsized}</p>
-      <div className="v3-share-presets v3-share-prints" data-testid="v3-share-prints">
-        {SHARE_PRESETS.filter((p) => p.group === 'print').map((p) => {
-          const plan = planShape({ id: p.id, preset: p.id }, base.width, base.height, base.subject);
-          const print = plan?.print;
-          return (
-            <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
-              <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
-              <span>{printSizeName(p.id)}</span>
-              {print && <span className="v3-muted v3-small">{say(print.quality === 'sharp' ? 'printSharp' : print.quality === 'good' ? 'printGood' : 'printSoft', { ppi: print.ppi })}</span>}
-            </button>
-          );
-        })}
-      </div>
-      <h3 className="v3-small-heading">{T.shareCustom}</h3>
-      <form className="v3-row" onSubmit={(event) => {
-        event.preventDefault();
-        const value = parseRatio(ratio);
-        if (value === null) { setBad(true); return; }
-        setBad(false);
-        setRatio('');
-        onAdd('custom', value, every);
-      }}>
-        <input className="v3-share-input" value={ratio} onChange={(event) => setRatio(event.currentTarget.value)} aria-label={T.shareCustomRatio} placeholder={T.shareCustomRatio} aria-invalid={bad} />
-        <button type="submit" className="v3-button">{T.shareCustomAdd}</button>
-      </form>
-      {bad && <p role="alert">{T.shareCustomBad}</p>}
     </Sheet>
   );
 }

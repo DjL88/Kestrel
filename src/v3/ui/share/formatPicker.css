@@ -1,0 +1,20 @@
+/* Keep platform buttons as their own picker. Sizes underneath are one consistent column of full-width targets. */
+.v3-format-picker { display: grid; gap: 8px; min-width: 0; }
+.v3-format-picker .v3-share-presets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.v3-shell .v3-format-picker .v3-share-preset.v3-button {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  text-align: start;
+}
+.v3-format-picker .v3-share-preset-shape { box-sizing: border-box; justify-self: center; }
+.v3-format-picker .v3-format-picker-name,
+.v3-format-picker .v3-format-picker-detail { overflow-wrap: anywhere; white-space: normal; }
+.v3-shell[data-layout="phone"] .v3-format-picker .v3-share-preset.v3-button {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+.v3-shell[data-layout="phone"] .v3-format-picker .v3-share-preset-shape { grid-row: span 2; }
+.v3-shell[data-layout="phone"] .v3-format-picker-detail { grid-column: 2; }
