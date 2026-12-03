@@ -36,3 +36,25 @@ test.describe('reduced motion', () => {
     expect(moving, 'elements still transitioning or animating').toEqual([]);
   });
 });
+
+test('Before shows its own histogram, not the darker After histogram', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'fixed desktop histogram');
+  await openEdit(page, 1);
+  await page.getByRole('tab', { name: /^Adjust/ }).click();
+  const exposure = page.getByTestId('v3-adj-exposure').locator('input[type="range"]');
+  await exposure.press('Home');
+  await expect(exposure).toHaveValue('-5');
+  const readout = page.getByTestId('v3-histogram-words');
+  await expect(readout).toContainText('Highlights: 0% clipped');
+  const r = page.getByTestId('v3-histogram').locator('svg[role="img"] .v3-histogram-line').first();
+  const after = await r.getAttribute('points');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.down('Backslash');
+  await expect(page.getByTestId('v3-view-label')).toHaveText('Before');
+  await expect(readout).toContainText(/Highlights: [1-9][\d.]*% clipped/);
+  await expect(r).not.toHaveAttribute('points', after!);
+  const before = await r.getAttribute('points');
+  await page.keyboard.up('Backslash');
+  await expect(readout).toContainText('Highlights: 0% clipped');
+  await expect(r).not.toHaveAttribute('points', before!);
+});
