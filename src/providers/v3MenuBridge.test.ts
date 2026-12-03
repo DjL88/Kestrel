@@ -117,6 +117,37 @@ test('the menu greys out what the screen cannot do, sending only what changed', 
   assert.equal(calls.length, 2);
 });
 
+test('a slow initial native update cannot leave the menu behind the current screen', async () => {
+  const applied = new Map<string, boolean>();
+  const calls: [string, boolean][][] = [];
+  let finishFirst!: () => void;
+  const firstApplied = new Promise<void>((resolve) => { finishFirst = resolve; });
+  setV3MenuState(v3MenuEnabled());
+  const stop = await installV3MenuBridge({ listen: fakeMenu().listen, run: () => {}, invoke: async (_cmd, args) => {
+    const items = (args as { items: [string, boolean][] }).items;
+    calls.push(items);
+    if (calls.length === 1) await firstApplied;
+    for (const [id, enabled] of items) applied.set(id, enabled);
+  } });
+  try {
+    // The empty library is drawn while the native menu still has its first update in flight.
+    setV3MenuState(v3MenuEnabled((id) => id === 'file.open' || id === 'place.share' || id === 'photo.keep' || id === 'help.keys'));
+    setV3MenuState(v3MenuEnabled((id) => id === 'file.open' || id === 'place.share' || id === 'help.keys'));
+    finishFirst();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(applied.get('add'), true);
+    assert.equal(applied.get('export'), true);
+    assert.equal(applied.get('help-shortcuts'), true);
+    assert.equal(applied.get('photo-keep'), false, 'the older all-enabled state must not overwrite the empty library');
+    assert.equal(applied.get('filmstrip'), false);
+    assert.equal(calls.length, 2, 'send the latest state once, not each intermediate screen');
+  } finally {
+    finishFirst();
+    stop();
+    setV3MenuState(v3MenuEnabled());
+  }
+});
+
 test('an older desktop build without menu_set_enabled still gets the bridge', async () => {
   const menu = fakeMenu();
   const pressed: V3MenuCommandDetail[] = [];

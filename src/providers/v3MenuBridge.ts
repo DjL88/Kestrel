@@ -101,16 +101,24 @@ type SendState = (items: [string, boolean][]) => Promise<unknown>;
 
 /** What the menu shows now (as last sent), what the app wants it to show, and how to send it (desktop app only). */
 let sendState: SendState | null = null;
+let sending = false;
 const shown = new Map<string, boolean>();
 let wanted: [string, boolean][] = v3MenuEnabled();
 
 function flush() {
-  if (!sendState) return;
+  if (!sendState || sending) return;
   const changed = wanted.filter(([id, on]) => shown.get(id) !== on);
   if (changed.length === 0) return;
   for (const [id, on] of changed) shown.set(id, on);
-  // An older desktop build without menu_set_enabled leaves every item as it was.
-  void sendState(changed).catch(() => {});
+  // Wait for the native menu to apply this update before sending another. A slow first update
+  // could otherwise arrive after a newer change and re-enable items on the wrong screen.
+  sending = true;
+  void sendState(changed)
+    .catch(() => {}) // An older desktop build without this command leaves the menu as it was.
+    .finally(() => {
+      sending = false;
+      flush();
+    });
 }
 
 /** The shell says which items can act now; only the ones that changed reach the menu. Does nothing in a browser. */
