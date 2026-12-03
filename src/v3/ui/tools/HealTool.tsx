@@ -12,6 +12,7 @@ import { usePictureSample } from '../live/sample';
 import { T, say } from '../text';
 import { moveHealSpot, newHealSpot, nudgeHealSpot, sizedHealSpot, withSource } from '../toolsLogic';
 import { NumberField, ToolFrame, useTip } from './toolKit';
+import { CanvasLayer, contentScreenWidth } from './CanvasLayer';
 
 const pct1 = (v: number) => Math.round(v * 1000) / 10;
 let made = 0;
@@ -25,18 +26,23 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
   const [note, setNote] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
   const sources = useRef(new Map<string, { list: HealSource[]; at: number }>());
-  const moving = useRef(false);
-  const listRef = useRef<HTMLOListElement>(null);
+  const moving = useRef<string | null>(null);
   const sample = usePictureSample(photo.edit.afterUrl);
   // While a new exact picture loads its sample is not there yet: sources are measured on this photo's last one, so a
   // spot moved in that moment still gets measured sources (never none, which made Next source skip one).
   const lastSample = useRef<{ id: string; rgba: NonNullable<typeof sample> } | null>(null);
   if (sample) lastSample.current = { id, rgba: sample };
   const measured = sample ?? (lastSample.current?.id === id ? lastSample.current.rgba : null);
+  const pixels = photo.edit.pixels;
+  const aspect = pixels ? pixels.height / pixels.width : measured ? measured.height / measured.width : 1;
   const nextTip = useTip(T.healNextTip);
   const moveTip = useTip(T.healMoveTip);
 
-  useEffect(() => { if (!moving.current) setSpots(saved); }, [saved]);
+  useEffect(() => {
+    if (moving.current) return;
+    setSpots(saved);
+    setSelected((prev) => saved.some((spot) => spot.id === prev) ? prev : saved.at(-1)?.id ?? null);
+  }, [saved]);
   useEffect(() => { if (photo.edit.renderState === 'exact') setWaiting(false); }, [photo.edit.renderState, photo.edit.exactSeq]);
 
   const measure = (x: number, y: number, r: number): HealSource[] => {
@@ -44,7 +50,7 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     try { return findHealSources(measured.data, measured.width, measured.height, 4, x, y, r, 6); } catch { return []; }
   };
   const save = (next: HealSpot[]) => {
-    moving.current = false;
+    moving.current = null;
     setSpots(next);
     if (!ready) return;
     engine.setHeal(id, next);
@@ -61,8 +67,25 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     setSelected(spot.id);
     save([...spots, spot]);
   };
-  const placeRef = useRef(place);
-  placeRef.current = place;
+  const tapOnPhoto = (x: number, y: number) => {
+    // Pick the nearest existing repair without applying it twice. Use the same long-edge
+    // radius as the renderer, with a small screen-space tolerance for tiny dust spots.
+    const screenWidth = contentScreenWidth();
+    const tolerance = screenWidth > 0 ? 8 / screenWidth : 0;
+    let nearest: HealSpot | null = null;
+    let distance = Infinity;
+    for (const spot of spots) {
+      if (spot.hidden) continue;
+      const at = Math.hypot(x - spot.x, (y - spot.y) * aspect);
+      if (at <= Math.max(tolerance, spot.r * Math.max(1, aspect)) && at <= distance) {
+        nearest = spot;
+        distance = at;
+      }
+    }
+    if (nearest) { setSelected(nearest.id); setNote(null); } else place(x, y);
+  };
+  const placeRef = useRef(tapOnPhoto);
+  placeRef.current = tapOnPhoto;
 
   // While the tool is open, a click (mouse) or a pen tap on the photo places a spot. A finger keeps moving the photo.
   useEffect(() => {
@@ -72,13 +95,13 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
       mousePaints: true,
       onStrokeStart: (point) => { start = { fx: point.fx, fy: point.fy }; },
       onStrokeEnd: (point) => {
-        const at = start ?? point;
+        const at = start;
         start = null;
-        if (at && at.fx >= 0 && at.fx <= 1 && at.fy >= 0 && at.fy <= 1) placeRef.current(at.fx, at.fy);
+        if (at && point && at.fx >= 0 && at.fx <= 1 && at.fy >= 0 && at.fy <= 1) placeRef.current(at.fx, at.fy);
       },
     });
     return () => setPen(null);
-  }, [setPen]);
+  }, [id, setPen]);
 
   const replace = (next: HealSpot, list = spots) => list.map((spot) => (spot.id === next.id ? next : spot));
   /** A spot moved to a new place copies from the best source measured there (the old ones were for the old place). */
@@ -116,13 +139,14 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     }
     event.preventDefault();
     event.stopPropagation(); // the arrows move the spot, never the photo
-    moving.current = true;
+    moving.current = spot.id;
+    setSelected(spot.id);
     setSpots((list) => replace(next, list));
   };
   const onSpotKeyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!event.key.startsWith('Arrow') || !moving.current) return;
     event.stopPropagation();
-    const moved = spots.find((spot) => spot.id === selected);
+    const moved = spots.find((spot) => spot.id === moving.current);
     save(moved ? replace(relocated(moved)) : spots);
   };
 
@@ -133,15 +157,37 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     return null;
   };
 
+  const guideWidth = 1000, guideHeight = guideWidth * aspect;
+  const guideRadius = (spot: HealSpot) => spot.r * Math.max(guideWidth, guideHeight);
+
   return (
     <ToolFrame title={T.toolHeal} tip={T.toolHealTip} onBack={onBack} testId="v3-tool-heal">
+      {spots.length > 0 && (
+        <CanvasLayer testId="v3-heal-guides">
+          <svg className="v3-heal-guides" viewBox={`0 0 ${guideWidth} ${guideHeight}`} aria-hidden="true">
+            {current && !current.hidden && (
+              <>
+                <line className="v3-heal-guide is-source" x1={current.x * guideWidth} y1={current.y * guideHeight}
+                  x2={current.sx * guideWidth} y2={current.sy * guideHeight} />
+                <circle className="v3-heal-guide is-source" cx={current.sx * guideWidth} cy={current.sy * guideHeight}
+                  r={guideRadius(current)} data-testid="v3-heal-source-guide" />
+              </>
+            )}
+            {spots.filter((spot) => !spot.hidden).map((spot) => (
+              <circle key={spot.id} className={spot.id === current?.id ? 'v3-heal-guide is-current' : 'v3-heal-guide'}
+                cx={spot.x * guideWidth} cy={spot.y * guideHeight} r={guideRadius(spot)}
+                data-current={spot.id === current?.id ? 'yes' : 'no'} data-testid="v3-heal-spot-guide" />
+            ))}
+          </svg>
+        </CanvasLayer>
+      )}
       <p className="v3-muted v3-tool-hint">{T.healHint}</p>
       <div className="v3-tool-row">
         <button type="button" className="v3-button v3-small" disabled={!ready} onClick={() => place(0.5, 0.5)} data-testid="v3-heal-add">{T.healAdd}</button>
       </div>
       <h4 className="v3-tool-sub">{T.healSpots}</h4>
       {spots.length === 0 ? <p className="v3-muted" data-testid="v3-heal-none">{T.healNone}</p> : (
-        <ol className="v3-heal-list" ref={listRef} aria-label={T.healSpots}>
+        <ol className="v3-heal-list" aria-label={T.healSpots}>
           {spots.map((spot, index) => {
             const words = sourceWords(spot);
             return (
@@ -152,10 +198,6 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
                   <span className="v3-muted">{say('healSpotWhere', { x: pct1(spot.x), y: pct1(spot.y) })}</span>
                   {words && <span className="v3-muted">{words}</span>}
                 </button>
-                <div className="v3-tool-row">
-                  <button type="button" className="v3-button v3-small" disabled={!ready} onClick={() => nextSource(spot)} data-testid="v3-heal-next" {...nextTip.props}>{T.healNext}</button>
-                  <button type="button" className="v3-button v3-small" disabled={!ready} onClick={() => remove(spot)} data-testid="v3-heal-remove">{T.healRemove}</button>
-                </div>
               </li>
             );
           })}
@@ -163,13 +205,19 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
       )}
       {moveTip.node}{nextTip.node}
       {current && (
-        <div className="v3-tool-fields" role="group" aria-label={say('healSpot', { n: spots.indexOf(current) + 1 })}>
-          <NumberField label={T.healAcross} value={pct1(current.x)} min={0} max={100} step={0.5} testId="v3-heal-x"
-            onCommit={(value) => save(replace(relocated(moveHealSpot(current, value / 100, current.y))))} />
-          <NumberField label={T.healDown} value={pct1(current.y)} min={0} max={100} step={0.5} testId="v3-heal-y"
-            onCommit={(value) => save(replace(relocated(moveHealSpot(current, current.x, value / 100))))} />
-          <NumberField label={T.healSize} value={pct1(current.r)} min={pct1(MIN_HEAL_RADIUS)} max={pct1(MAX_HEAL_RADIUS)} step={0.1} testId="v3-heal-size"
-            onCommit={(value) => save(replace(relocated(sizedHealSpot(current, value / 100))))} />
+        <div role="group" aria-label={say('healSpot', { n: spots.indexOf(current) + 1 })}>
+          <div className="v3-tool-row">
+            <button type="button" className="v3-button v3-small" disabled={!ready} onClick={() => nextSource(current)} data-testid="v3-heal-next" {...nextTip.props}>{T.healNext}</button>
+            <button type="button" className="v3-button v3-small" disabled={!ready} onClick={() => remove(current)} data-testid="v3-heal-remove">{T.healRemove}</button>
+          </div>
+          <div className="v3-tool-fields">
+            <NumberField label={T.healAcross} value={pct1(current.x)} min={0} max={100} step={0.5} testId="v3-heal-x"
+              onCommit={(value) => save(replace(relocated(moveHealSpot(current, value / 100, current.y))))} />
+            <NumberField label={T.healDown} value={pct1(current.y)} min={0} max={100} step={0.5} testId="v3-heal-y"
+              onCommit={(value) => save(replace(relocated(moveHealSpot(current, current.x, value / 100))))} />
+            <NumberField label={T.healSize} value={pct1(current.r)} min={pct1(MIN_HEAL_RADIUS)} max={pct1(MAX_HEAL_RADIUS)} step={0.1} testId="v3-heal-size"
+              onCommit={(value) => save(replace(relocated(sizedHealSpot(current, value / 100))))} />
+          </div>
         </div>
       )}
       {note && <p className="v3-tool-note" role="status">{note}</p>}
