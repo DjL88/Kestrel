@@ -46,17 +46,19 @@ export function setPlaceBack(back: (() => void) | null): void {
 export function installOverlayBack(): void {
   if (typeof window === 'undefined' || !isMobileShell()) return;
   const overlays = new OverlayBack<HTMLElement>();
-  /** History entries this keeps above the page's own: one per open dialog, plus one while a place can go back. */
-  let held = 0;
+  // A popstate can land more than one entry back. Read the actual depth of the current entry
+  // rather than assuming every navigation removed exactly one.
+  const heldEntries = () => Number(history.state?.kestrelOverlayDepth ?? 0);
   // history.go(-n) raises one popstate, which is ours and not a Back press.
-  let ignorePop = false;
+  let dropping = false;
 
   const sync = () => {
     overlays.sync(visibleDialogs());
+    if (dropping) return; // Do not change the stack again until the pending traversal lands.
+    const held = heldEntries();
     const { push, pop } = historyEntriesFor(held, overlays.depth + (placeBack ? 1 : 0));
-    for (let i = 0; i < push; i++) history.pushState({ kestrelOverlay: true }, '');
-    if (pop > 0) { ignorePop = true; history.go(-pop); }
-    held += push - pop;
+    for (let i = 1; i <= push; i++) history.pushState({ kestrelOverlayDepth: held + i }, '');
+    if (pop > 0) { dropping = true; history.go(-pop); }
   };
   resync = sync;
 
@@ -69,9 +71,11 @@ export function installOverlayBack(): void {
   new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class', 'open'] });
 
   window.addEventListener('popstate', () => {
-    if (ignorePop) { ignorePop = false; return; }
-    // Back used one of ours.
-    held = Math.max(0, held - 1);
+    if (dropping) {
+      dropping = false;
+      sync();
+      return;
+    }
     // A dialog that opened since the last frame counts before Back is decided, so Back closes it rather than the place.
     overlays.sync(visibleDialogs());
     const dialog = overlays.back();
