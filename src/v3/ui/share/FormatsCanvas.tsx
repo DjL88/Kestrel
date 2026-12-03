@@ -16,6 +16,7 @@ import { Icon } from '../Icons';
 import { canvasRows, clampViewZoom, layoutShape, type PhotoBase, type ShapeLayout } from '../sharePlan';
 import { T, num, say, type TextKey } from '../text';
 import { PlatformLogo } from './PlatformLogo';
+import { FormatBoardGrip, ZERO_BOARD_OFFSET, type BoardOffset } from './FormatBoardGrip';
 import { drawShape, fontsReady, type Box, type DrawnParts, type DrawSource } from './shareDraw';
 
 const PRESET_WORDS: Record<string, TextKey> = { frame: 'presetFrame', wide169: 'presetWide169', r32: 'presetR32' };
@@ -65,6 +66,7 @@ export interface CanvasProps {
   /** Share › Video's ▶ card ("Also show on the Formats canvas"), placed after the last shape; null when switched off. */
   extra?: ReactNode;
   share: PhotoShare;
+  boardPhotoId?: string;
   base: PhotoBase;
   layouts: ShapeLayout[];
   source: DrawSource | null;
@@ -173,7 +175,7 @@ type Gesture =
   | { kind: 'text' | 'mark'; x: number; y: number; box: Box; photo: Box; dx: number; dy: number; peer: FracBox | null; snapped: { x: number; y: number } | null; guides: SnapGuide[]; free: boolean };
 
 /** A shape card: tick, name and remove above; the preview (drag to reframe, pinch or Ctrl+scroll to zoom, drag text); size, framing words, zoom and versions below. */
-function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number }) {
+function ShapeCard({ props, layout, width, height, grip }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number; grip?: ReactNode }) {
   const { shape } = layout;
   const name = shapeName(shape);
   const ticked = props.share.selected.includes(shape.id);
@@ -424,6 +426,7 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
     <div className={`v3-share-card${focused ? ' is-focus' : ''}${ticked ? ' is-ticked' : ''}`} data-testid="v3-share-shape" data-shape={shape.id}
       style={{ width: Math.max(width, CARD_MIN_W) }}>
       <div className="v3-share-card-head">
+        {grip}
         <label className="v3-check v3-share-tick">
           <input type="checkbox" checked={ticked} onChange={(event) => props.onTick(shape.id, event.currentTarget.checked)} aria-label={say('shapeSave', { name })} />
           <PlatformLogo shape={shape} />
@@ -527,6 +530,20 @@ function BoardFormats(props: CanvasProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [view, setView] = useState({ zoom: 1, x: 24, y: 24 });
+  // This is a workbench layout, not part of the photo's crop or save recipe.
+  const [boardOffsets, setBoardOffsets] = useState<ReadonlyMap<string, ReadonlyMap<string, BoardOffset>>>(() => new Map());
+  const photoKey = props.boardPhotoId ?? '';
+  const offsets = boardOffsets.get(photoKey);
+  const moveCard = (shapeId: string, delta: BoardOffset) => setBoardOffsets((old) => {
+    const board = new Map(old.get(photoKey));
+    const bound = (n: number) => Math.max(-1200, Math.min(1200, n));
+    if (!delta.x && !delta.y) board.delete(shapeId);
+    else board.set(shapeId, { x: bound(delta.x), y: bound(delta.y) });
+    const next = new Map(old);
+    if (board.size) next.set(photoKey, board); else next.delete(photoKey);
+    return next;
+  });
+  const moved = props.layouts.some((l) => offsets?.has(l.shape.id));
   const pan = useRef<{ x: number; y: number; fromX: number; fromY: number } | null>(null);
   const pinch = useRef(new Map<number, { x: number; y: number }>());
 
@@ -549,7 +566,7 @@ function BoardFormats(props: CanvasProps) {
   const rowPhotoH = rows.map((_, r) => Math.max(...world.filter((_, i) => rowOf[i] === r).map((s) => s.h)));
   const rowPhotoW = rows.map((_, r) => world.filter((_, i) => rowOf[i] === r).reduce((sum, s) => sum + s.w, 0));
   const rowCount = rows.map((_, r) => rowOf.filter((k) => k === r).length);
-  const place = (zoom: number) => {
+  const place = (zoom: number, positions = offsets) => {
     const out: { x: number; y: number; w: number; h: number }[] = [];
     let y = 0;
     rows.forEach((_, r) => {
@@ -557,7 +574,8 @@ function BoardFormats(props: CanvasProps) {
       world.forEach((s, i) => {
         if (rowOf[i] !== r) return;
         const w = Math.round(s.w * zoom), h = Math.round(s.h * zoom);
-        out[i] = { x, y, w, h };
+        const shift = positions?.get(props.layouts[i].shape.id) ?? ZERO_BOARD_OFFSET;
+        out[i] = { x: x + shift.x * zoom, y: y + shift.y * zoom, w, h };
         x += Math.max(w, CARD_MIN_W) + CARD_GAP;
       });
       y += Math.round(rowPhotoH[r] * zoom) + CARD_CHROME + CARD_GAP;
@@ -566,17 +584,42 @@ function BoardFormats(props: CanvasProps) {
   };
   const spots = place(view.zoom).map((s) => ({ ...s, x: s.x + view.x, y: s.y + view.y }));
 
-  const fitAll = () => {
-    const widest = Math.max(1, ...rows.map((_, r) => rowPhotoW[r] / Math.max(1, size.width - 48 - (rowCount[r] - 1) * CARD_GAP)));
+  const fitAll = (positions = offsets) => {
+    const widest = Math.max(1e-6, ...rows.map((_, r) => rowPhotoW[r] / Math.max(1, size.width - 48 - (rowCount[r] - 1) * CARD_GAP)));
     const tall = rowPhotoH.reduce((a, b) => a + b, 0) / Math.max(1, size.height - 48 - rows.length * (CARD_CHROME + CARD_GAP));
-    const zoom = clampViewZoom(Math.min(1.6, 1 / widest, 1 / Math.max(1e-6, tall)));
-    const laid = place(zoom);
-    const contentW = Math.max(1, ...laid.map((s) => s.x + Math.max(s.w, CARD_MIN_W)));
-    setView({ zoom, x: Math.max(24, (size.width - contentW) / 2), y: 24 });
+    const max = props.layouts.length === 1 ? 1.6 : 1;
+    let zoom = clampViewZoom(Math.min(max, 1 / widest, 1 / Math.max(1e-6, tall)));
+    const bounds = (z: number) => {
+      const cards = place(z, positions);
+      return {
+        left: Math.min(0, ...cards.map((s) => s.x)),
+        top: Math.min(0, ...cards.map((s) => s.y)),
+        right: Math.max(1, ...cards.map((s) => s.x + Math.max(s.w, CARD_MIN_W))),
+        bottom: Math.max(1, ...cards.map((s) => s.y + s.h + CARD_CHROME)),
+      };
+    };
+    let b = bounds(zoom);
+    // Chrome and card gaps are screen pixels, so refit actual extents after scaling.
+    for (let i = 0; positions?.size && i < 8; i++) {
+      const factor = Math.min(1, Math.max(1, size.width - 48) / (b.right - b.left), Math.max(1, size.height - 48) / (b.bottom - b.top));
+      const next = clampViewZoom(zoom * factor);
+      if (zoom - next < 0.002) break;
+      zoom = next;
+      b = bounds(zoom);
+    }
+    setView({ zoom, x: Math.max(24, (size.width - (b.right - b.left)) / 2) - b.left, y: 24 - b.top });
   };
-  // A new photo or a new shape starts with everything in view.
+  const tidy = () => {
+    setBoardOffsets((old) => {
+      const next = new Map(old);
+      next.delete(photoKey);
+      return next;
+    });
+    fitAll(new Map());
+  };
+  // A new photo or a new shape starts with everything in view, including that photo's moved cards.
   const shapeKey = props.layouts.map((l) => l.shape.id).join(' ');
-  useEffect(() => { fitAll(); }, [shapeKey, size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { fitAll(); }, [photoKey, shapeKey, size.width, size.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomAt = (factor: number, cx = size.width / 2, cy = size.height / 2) => setView((v) => {
     const zoom = clampViewZoom(v.zoom * factor);
@@ -626,8 +669,12 @@ function BoardFormats(props: CanvasProps) {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="v3-share-world">
           {props.layouts.map((layout, i) => spots[i] && (
-            <div key={layout.shape.id} className="v3-share-spot" style={{ left: spots[i].x, top: spots[i].y, minWidth: CARD_MIN_W }}>
-              <ShapeCard props={props} layout={layout} width={spots[i].w} height={spots[i].h} />
+            <div key={layout.shape.id} className="v3-share-spot"
+              style={{ left: spots[i].x, top: spots[i].y, minWidth: CARD_MIN_W, zIndex: props.focus === layout.shape.id ? 1 : undefined }}>
+              <ShapeCard props={props} layout={layout} width={spots[i].w} height={spots[i].h} grip={
+                <FormatBoardGrip name={shapeName(layout.shape)} zoom={view.zoom} offset={offsets?.get(layout.shape.id) ?? ZERO_BOARD_OFFSET}
+                  onFocus={() => props.onFocus(layout.shape.id)} onMove={(next) => moveCard(layout.shape.id, next)} />
+              } />
             </div>
           ))}
           {props.extra && spots.length > 0 && (() => {
@@ -642,7 +689,8 @@ function BoardFormats(props: CanvasProps) {
         <button type="button" className="v3-button v3-small" aria-label={T.shareZoomOut} title={T.shareZoomOut} onClick={() => zoomAt(1 / 1.25)}><Icon name="zoomOut" /></button>
         <span className="v3-share-zoom" aria-live="polite">{say('shareZoomLevel', { value: Math.round(view.zoom * 100) })}</span>
         <button type="button" className="v3-button v3-small" aria-label={T.shareZoomIn} title={T.shareZoomIn} onClick={() => zoomAt(1.25)}><Icon name="zoomIn" /></button>
-        <button type="button" className="v3-button v3-small" onClick={fitAll}><Icon name="fit" /><span>{T.shareFitAll}</span></button>
+        <button type="button" className="v3-button v3-small" onClick={() => fitAll()}><Icon name="fit" /><span>{T.shareFitAll}</span></button>
+        {moved && <button type="button" className="v3-button v3-small" onClick={tidy} data-testid="v3-share-tidy-board">{T.shareTidyFormatBoard}</button>}
         <button type="button" className="v3-button v3-small" onClick={props.onAdd} data-testid="v3-share-add"><Icon name="add" /><span>{T.shareAddShape}</span></button>
       </div>
     </div>

@@ -515,6 +515,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     panel = finishPanel;
     stage = (
       <FormatsCanvas
+        boardPhotoId={current.id}
         share={previewShare ?? share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone} platformSize={prefs.platformSize}
         onFocus={setFocus}
         onOverride={(shapeId, override) => change((d) => setOverride(d, current.id, shapeId, override))}
