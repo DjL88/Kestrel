@@ -96,3 +96,31 @@ export function assertSiteOriginAllowed(env, publicOrigin) {
     throw new Error(`VITE_KESTREL_SITE_URL is ${raw}, but desktop builds may only open ${publicOrigin} (Apple sign-in would fail with "Not allowed to open url"). Set VITE_KESTREL_SITE_URL=${publicOrigin} in .env.local, or KESTREL_RELEASE=0 for a local test build.`);
   }
 }
+
+/** The local connected beta installer must not look ready when Firebase or Cloud Runner is missing. */
+const BETA_PUBLIC_SETTINGS = [
+  'VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID',
+  'VITE_KESTREL_CONTROL_PLANE_URL', 'VITE_KESTREL_GRANT_KEYS', 'VITE_INFLIGHT_PROCESSING_URL',
+];
+const BETA_HTTPS_SETTINGS = ['VITE_KESTREL_CONTROL_PLANE_URL', 'VITE_INFLIGHT_PROCESSING_URL'];
+
+export function assertLocalBetaServices(env) {
+  if (env.KESTREL_BETA_SERVICES !== '1') return;
+  const set = (name) => typeof env[name] === 'string' && env[name].trim() !== '';
+  const problems = [];
+  const missing = BETA_PUBLIC_SETTINGS.filter((name) => !set(name));
+  if (missing.length) problems.push('Missing public settings: ' + missing.join(', ') + '.');
+
+  for (const name of BETA_HTTPS_SETTINGS.filter(set)) {
+    let valid = false;
+    try {
+      const url = new URL(env[name].trim());
+      valid = url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !url.search && !url.hash;
+    } catch { /* Report the setting name, never the value. */ }
+    if (!valid) problems.push(name + ' must be an HTTPS address without credentials, a query or a fragment.');
+  }
+
+  const secrets = Object.keys(env).filter((name) => /^VITE_.*(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY)(?:_|$)/.test(name) && set(name)).sort();
+  if (secrets.length) problems.push('Remove browser-bound secret settings: ' + secrets.join(', ') + '.');
+  if (problems.length) throw new Error('Connected beta preflight: ' + problems.join(' ') + ' See docs/DESKTOP.md.');
+}
