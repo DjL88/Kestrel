@@ -134,7 +134,7 @@ export const share = {
   saveThisPhoto: "This photo",
   saveAllReady: "All {count} ready",
   saveNoPhotosReady: "No photos ready",
-  alsoOverlayCopy: "Also save a copy with the overlay",
+  alsoOverlayCopy: "Save both: clean and with overlay",
   saveFiles: "Save {count} files · full size",
   saveOneFile: "Save 1 file · full size",
   saveNothing: "Tick a format to save it.",

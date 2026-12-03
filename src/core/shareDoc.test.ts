@@ -87,15 +87,35 @@ test('files: each ticked shape in its shown version, plus the overlay copy when 
   assert.ok(hasOverlay(finishOf(photoShare(doc, 'a'), 'ig45')), 'the starting rows draw something once on');
   const both = shareOutputs(doc, ['a', 'b'], true);
   assert.equal(both.length, 2 * 2 * 2);
-  assert.equal(shareOutputs(doc, ['a'], false).filter((o) => o.overlay).length, 0);
-  const shown = setVersion(doc, 'a', 'ig45', 'overlay');
-  const only = shareOutputs(shown, ['a'], false);
-  assert.deepEqual(only.map((o) => `${o.shape.id}:${o.overlay}`), ['frame:false', 'ig45:true']);
+  assert.deepEqual(shareOutputs(doc, ['a'], false).map((o) => [o.shape.id, o.overlay]), [['frame', true], ['ig45', true]]);
+  assert.deepEqual(both.slice(0, 2).map((o) => [o.shape.id, o.overlay]), [['frame', true], ['frame', false]]);
+  const clean = setVersion(doc, 'a', 'frame', 'clean');
+  assert.deepEqual(shareOutputs(clean, ['a'], false).map((o) => [o.shape.id, o.overlay]), [['frame', false], ['ig45', true]]);
   // Nothing to draw: no overlay copy, even when asked.
   const bare = applyFinish(doc, 'a', null, 'all-shapes', (f) => ({ ...f, overlay: { ...f.overlay, rows: [] } }));
   assert.equal(shareOutputs(bare, ['a'], true).length, 2);
   const none = setSelected(setSelected(doc, 'a', 'frame', false), 'a', 'ig45', false);
   assert.equal(shareOutputs(none, ['a'], true).length, 0);
+});
+
+test('new text and a new mark reveal only edited formats, preserving existing clean choices on load and other edits', () => {
+  const textOn = (f: ShareFinish): ShareFinish => ({ ...f, overlay: { ...f.overlay, on: true } });
+  const markOn = (f: ShareFinish): ShareFinish => ({ ...f, watermark: { ...f.watermark, kind: 'kite' } });
+  const base = setSelected(with45(), 'a', 'ig45', false);
+  const text = applyFinish(base, 'a', 'frame', 'selected', textOn, [], ['ig45']);
+  assert.deepEqual(photoShare(text, 'a').version, { ig45: 'overlay' }, 'a frame need not be ticked to edit it');
+  assert.deepEqual(photoShare(text, 'b').version, {});
+  assert.deepEqual(shareOutputs(text, ['a'], false).map((o) => [o.shape.id, o.overlay]), [['frame', false]]);
+
+  const clean = setVersion(text, 'a', 'ig45', 'clean');
+  const reopened = cleanPhotoShare(JSON.parse(JSON.stringify(photoShare(clean, 'a'))))!;
+  assert.equal(reopened.version.ig45, 'clean');
+  const afterBorder = applyFinish(clean, 'a', 'ig45', 'selected', white);
+  assert.equal(photoShare(afterBorder, 'a').version.ig45, 'clean');
+  const mark = applyFinish(afterBorder, 'a', 'ig45', 'selected', markOn);
+  assert.equal(photoShare(mark, 'a').version.ig45, 'overlay', 'a newly added mark is visible even when old text existed');
+  assert.deepEqual(photoShare(mark, 'a').selected, ['frame']);
+  assert.equal(undo(commit(startHistory(afterBorder), mark)).present, afterBorder);
 });
 
 test('duplicating one format preserves its recipe under an independent stored ID', () => {

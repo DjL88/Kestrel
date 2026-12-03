@@ -125,11 +125,15 @@ export function cleanFinish(value: Partial<ShareFinish> | null | undefined): Sha
   };
 }
 
+const hasText = (block: OverlayRowsBlock): boolean =>
+  block.on !== false && block.rows.some((row) => row.shown && row.text.trim() !== '');
+
+const hasWatermark = (mark: ShareWatermark): boolean =>
+  mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
+
 /** Is there anything to draw on the "With overlay" version? */
 export function hasOverlay(finish: ShareFinish): boolean {
-  const mark = finish.watermark;
-  const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
-  return markOn || (finish.overlay.on !== false && finish.overlay.rows.some((row) => row.shown && row.text.trim() !== ''));
+  return hasWatermark(finish.watermark) || hasText(finish.overlay);
 }
 
 const copyPhoto = (p: PhotoShare): PhotoShare => ({
@@ -202,7 +206,18 @@ export function applyFinish(
 ): ShareDoc {
   const update = (p: PhotoShare, ids: readonly string[]): PhotoShare => {
     const next = copyPhoto(p);
-    for (const id of ids) if (next.shapes.some((s) => s.id === id)) next.finish[id] = cleanFinish(change(finishOf(next, id)));
+    for (const id of ids) {
+      if (!next.shapes.some((s) => s.id === id)) continue;
+      const before = finishOf(next, id);
+      const after = cleanFinish(change(before));
+      next.finish[id] = after;
+      // Reveal what was just added, in the same undo step and for the same Save variant.
+      // A saved or explicitly chosen clean view stays clean on unrelated edits.
+      if (next.version[id] !== 'overlay' && (
+        (hasText(after.overlay) && !hasText(before.overlay)) ||
+        (hasWatermark(after.watermark) && !hasWatermark(before.watermark))
+      )) next.version[id] = 'overlay';
+    }
     return next;
   };
   if (scope === 'all-photos') {
@@ -325,7 +340,7 @@ export interface ShareOutput { photoId: string; shape: ShareShape; overlay: bool
 
 /**
  * Every file of a save: each ticked shape of each photo in the version it shows (With overlay only when there is
- * something to draw), and, when `both` is on ("Also save a copy with the overlay", on by default) and the shape has an
+ * something to draw), and, when `both` is on (save both clean and with overlay, on by default) and the shape has an
  * overlay, its other version too.
  */
 export function shareOutputs(doc: ShareDoc, photoIds: readonly string[], both: boolean): ShareOutput[] {
