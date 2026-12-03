@@ -1,6 +1,6 @@
 # InFlight technical overview and answer bank
 
-Written 26 November 2026 from the code on `main` at commit `57246e38`; facts refreshed on 27 November 2026 against `main` at `aad8f869` (version **26.12.0**). The refresh covered Paddle sandbox and testers, the cloud runner, storage, email and contact, release signing, image scanning (removed) and prices. Facts marked **owner-reported** come from the owner, not the code. Every other statement below comes from the repository (code, Terraform, website policies and the docs that describe the code). Where the code cannot tell us something, the text says **Unknown** or names what the owner must confirm. This is not marketing copy: use it to answer questions accurately, and never claim more than it says.
+Written 26 November 2026 from the code on `main` at commit `57246e38`; facts refreshed on 27 November 2026 against `main` at `aad8f869` (version **26.12.0**), and again on **3 December 2026 against `main` at `2270f4b8` for InFlight V3**. V3 is now the only app that is built (#2170); V2 is no longer built. The 3 December refresh covered the app's places, the model packs V3 uses and their licence verdicts, drives, collaboration on the person's own drive, account sync, client picks, and what a wiring audit found unused (section 12.6). Facts marked **owner-reported** come from the owner, not the code. Every other statement below comes from the repository (code, Terraform, website policies and the docs that describe the code). Where the code cannot tell us something, the text says **Unknown** or names what the owner must confirm. This is not marketing copy: use it to answer questions accurately, and never claim more than it says.
 
 **Status words used throughout**
 
@@ -21,7 +21,7 @@ InFlight is an offline-first, nondestructive photo workflow for photographers: *
 - **One codebase** serves Windows and macOS (desktop app), the web, and later iOS and Android.
 - **Originals are never written, moved or replaced.** InFlight stores links to the originals, small previews and reversible edit "recipes".
 - **Core use is fully offline.** Import, cull, edit, export and local backups need no account, server, upload or paid online help.
-- **Every on-device tool and model is free (Basic).** Pro is a subscription that adds cloud capacity and the optional online helper.
+- **Every on-device tool and model is free (Basic).** Pro is a subscription that adds cloud runs and, once the owner switches them on, account sync, sending photos to a client for picks, and sharing a project on your own Google Drive.
 - **Ages:** anyone 13 or over can use InFlight on their own device without an account; an account, sharing, cloud storage or buying needs 18 or over (`site/terms.html`).
 - **Wording:** people read "models", not "AI", except for their own AI helper (#1859). The app's promise: models measure and suggest; nothing model-made is written into a file's metadata; originals never change.
 
@@ -33,13 +33,15 @@ The business is a UK sole trader trading as InFlight, which is the data controll
 
 ## 2. How it works, end to end
 
-1. **Import.** The person picks files, a folder, a removable drive or a NAS. InFlight reads metadata (EXIF via `exifr` in the browser; Rust in the desktop app), builds small thumbnails and review previews incrementally so the interface never locks, and records each photo's original path, a stable identity, and its project. RAW and JPEG pairs are recognised. Nothing is copied or changed at the source.
-2. **Cull (Kestrel Select).** Flag or unflag, star ratings, filters, burst grouping and side-by-side compare with a shared zoom. On-device models find the subject, check sharpness and group bursts. Automation never removes a flag the person set and never auto-rejects an uncertain photo.
-3. **Species and subject names.** A bounded chain: camera hints, then on-device subject detection, then the optional on-device species model, then cloud help only if the person opted in. An unknown species stays unknown.
-4. **Develop (TrueDetail).** RAW files are decoded by InFlight's own Rust pipeline (`crates/kestrel-raw`) in the desktop app, or the same code compiled to WebAssembly in the browser. The editor labels whether a picture came from a real RAW decode, an operating-system fallback, or only the embedded JPEG preview.
-5. **Edit.** Light, colour, detail, crop, straighten, masks, denoise, spot healing and Auto. Every change is a reversible recipe with undo, history and before/after. Masks are confidence-weighted. Spot healing copies pixels from elsewhere in the same photo; nothing is generated (`src/core/heal.ts`).
-6. **Export.** One Export action can write several outputs at once (full-size, web and social sizes, formats). It always shows dimensions, format, quality and destination, and **never silently reduces resolution**: if a full-size export cannot be produced it says so.
-7. **Reopen and recover.** Closing and reopening keeps every decision, recipe, virtual copy and source link. A missing original shows a relink option, never a different photo with the same name. A portable metadata-only project backup (`.kestrel.json`) restores decisions and recipes on another device; it does not contain the original photos.
+InFlight V3 (`src/v3/`) is arranged as places: **Add, Choose, Edit, Share** (Export), with a **Jobs** list for work running in the background.
+
+1. **Add.** The person adds photos, a folder (where the platform can pick folders), or photos from a connected drive: Google Drive, a NAS (WebDAV), Dropbox or OneDrive (Settings › Drives, `src/v3/ui/addSources.ts`). In the desktop app on a computer, projects remember where their photos are, so a project reopens them and Relink finds ones that moved (the **Projects remember their photos** switch); elsewhere photos are added as copies. Shoot tethered (USB, camera Wi-Fi or a watched folder) is a preview, off by default. Nothing is changed at the source.
+2. **Choose.** Pick or set aside, stars, a large view with zoom, bursts shown side by side, and focus checks. Automation suggests; the person decides. Nothing is auto-rejected and an uncertain photo is kept for review.
+3. **Subject and species names.** V3 uses at most five model packs (section 5), each with a classical fallback that works with every model off. Species names run only on the best photos and picks. An unknown species stays unknown, and a name the person gives is never overwritten.
+4. **Develop.** RAW files are decoded by InFlight's own Rust pipeline (`crates/kestrel-raw`) in the desktop app, or the same code compiled to WebAssembly in the browser.
+5. **Edit.** Auto Edit, light, colour, white balance, detail, crop, masks and Styles (including styles with areas such as sky and subject), with undo. Every change is a reversible recipe. V3 has **no learned denoise**: its noise reduction is non-learned (`src/core/v3ModelPacks.ts`).
+6. **Share.** Formats for each platform, finishing (text, watermark library, borders), carousel and collage, Save as ZIP, and Save again. Pixel sizes are always stated and resolution is never silently reduced. **Send to a client for picks** (Pro, off until the `client-picks` switch is on) and **Share this project on your Google Drive** (Pro, off until the `collaboration` switch is on) also live here.
+7. **Reopen and recover.** Closing and reopening keeps every decision and recipe. V2 projects come across once, on first open. A missing original shows Relink, never a different photo with the same name.
 
 What lives where on the person's device:
 
@@ -58,11 +60,11 @@ What lives where on the person's device:
 | --- | --- | --- |
 | Shared pure logic (edit maths, culling, licences, signed envelopes, pricing, storage rules) | `src/core/` (about 790 files) | TypeScript, unit-tested with `node:test` |
 | Platform adapters (file access, previews, models, connectors, sign-in) | `src/providers/` | TypeScript |
-| Interface | `src/components/`, `src/v2/` (the V2 workspace) | React 19, Tailwind CSS 4, Vite 8 |
+| Interface and app engine | `src/v3/` (InFlight V3: `ui/` and `engine/`), `src/components/`. `src/v2/` is no longer built (#2170); its code stays in the repository for now | React 19, Tailwind CSS 4, Vite 8 |
 | Editing engine actions (denoise, masks, upscale, RAW develop) | `src/engine/` | TypeScript, Web Workers, WebGL |
 | Desktop shell | `src-tauri/` | Tauri 2 (Rust); WebView2 on Windows, WKWebView on macOS |
 | RAW pipeline | `crates/kestrel-raw`, `crates/kestrel-raw-wasm` | Rust (`rawler`, `ticoraw` for Nikon HE), WebAssembly (WASI) for the browser |
-| On-device vision-language model runner | `crates/kestrel-vision` | Rust, ONNX Runtime (`ort`), CPU only, no network |
+| On-device model runner (desktop) | `crates/kestrel-vision` | Rust, ONNX Runtime (`ort`), no network. Runs V3's model packs natively in the desktop app (`src-tauri/src/native_models.rs`); also holds the SmolVLM pack code, which V3 does not call |
 | SFTP storage | `crates/kestrel-sftp` | Rust (`russh` on `ring`, pure Rust) |
 | Backend ("control plane") | `services/control-plane` | One Node 22 process, Zod-validated routes, OpenAPI generated from the same schemas |
 | Cloud runner (heavy jobs) | `services/cloud-runner` | Node, Cloud Run job |
@@ -90,22 +92,21 @@ What lives where on the person's device:
 
 ## 5. On-device machine learning
 
-All models run on the device with ONNX Runtime (`onnxruntime-web` in the browser and webview; `ort` in Rust for the vision-language model). Every model file is pinned by size and SHA-256; the app refuses a file that does not match, and keeps the old one if an update fails its check.
+All models run on the device with ONNX Runtime (`onnxruntime-web` in the browser and webview). Every model file is pinned by size and SHA-256; the app refuses a file that does not match, and keeps the old one if an update fails its check.
 
-| Model | Job | Licence | How it arrives |
+**V3 is complete with every model off.** Each pack has a classical fallback that already works, and a pack runs only if its licence verdict in `models/licences.json` is green or amber, the owner's switch is on, the person has not turned it off, and they agreed to the one-line download consent (`src/core/v3ModelPacks.ts`, the only way V3 reaches a model).
+
+| Pack (V3 role) | Job | Licence verdict (owner's licence audit) | Without it |
 | --- | --- | --- | --- |
-| YOLOX-Tiny | Finds people, animals and vehicles for culling | Apache-2.0 | Bundled |
-| U2-Netp | Subject masks and crops | Apache-2.0 | Bundled |
-| BioCLIP (int8) | Species suggestions (birds and mammals) | MIT | Bundled; opt-in download in a browser tab |
-| CLIP ViT-B/32 image encoder | Category gate before species; vehicle and aircraft kinds | MIT | Bundled |
-| DINOv2 ViT-S/14 | Burst grouping and look-alike frames | Apache-2.0 | Bundled |
-| RF-DETR Nano | Multi-subject detection | Apache-2.0 | Desktop installer pack, or download |
-| EfficientSAM-Ti | Tap-to-select masks | Apache-2.0 | Desktop installer pack, or download |
-| NAFNet (SIDD) | Denoise | MIT | Desktop installer pack, or download |
-| BiRefNet-lite | Fine-edge masks | MIT | Desktop installer pack, or download |
-| BioCLIP 2 | Larger species model | MIT weights; IOC World Bird List names, CC BY 4.0 | Optional download |
-| PP-OCRv5 mobile | Reads aircraft registrations and military serials, only inside aircraft boxes | Apache-2.0 | Opt-in download (Settings → Assistance) |
-| SmolVLM2-500M (int8) | The "Vision guardian": plain yes/no second opinions on other models' results | Pack is pinned by checksum; see `crates/kestrel-vision` | Desktop app only, installed separately, no network |
+| SigLIP 2 base, int8 (`subject-labels`) | What kind of subject a photo shows | Amber: Apache-2.0 code and weights | The kind stays unknown; it is never guessed |
+| RF-DETR Nano (`subject-detector`) | Finds the bird, animal or aircraft | Amber: Apache-2.0, inherits DINOv2 and COCO caveats | The camera's focus point, then the classical subject estimate |
+| SAM 2.1 Hiera Tiny (`subject-outline`) | Outlines the subject for masks | Amber: Apache-2.0 code and weights | The classical subject mask, refined, plus the brush |
+| BioCLIP 2 (`species-best-picks`) | Species names, on the best photos and picks only | Amber: MIT weights; some non-commercial training images (owner accepted, 30 Nov) | The person names the photo |
+| RTMPose-m AP-10K (`eye-points`) | Zoom to eye (mammals; run only when pressed) | Amber: Apache-2.0 | Zoom centres on the camera's focus area, else the middle, and says so |
+
+**Never used by V3**, whatever a registry or switch says (`V3_NEVER`): BiRefNet-lite, EfficientSAM-Ti and U2-Netp (red: training-data terms forbid or cannot show commercial use), BioCLIP v1 (red: non-commercial training data) and NAFNet (amber, and off on quality: it kept 36% of fine contrast against 94% for the conventional path). Older catalogue entries such as YOLOX-Tiny, DINOv2, the CLIP category gate and the PP-OCRv5 markings reader keep their owner switches, but are not in V3's pack list.
+
+**SmolVLM2 ("Vision guardian") is not used by V3.** Its desktop commands (`src-tauri/src/local_vision.rs`, `crates/kestrel-vision/src/pack.rs`) and its app-side code (Photo Check, `smolvlmRuntime.ts`) exist with tests, but no V3 screen or engine path calls them (wiring audit, 3 Dec 2026). The local vision-model P0 (#703) is therefore not met in V3.
 
 Species name lists (world birds, mammals, reptiles, amphibians, dragonflies, butterflies and moths) are shipped as files checked the same way (`models/bundled-models.json`).
 
@@ -114,9 +115,9 @@ Species name lists (world birds, mammals, reptiles, amphibians, dragonflies, but
 **Is InFlight "generative AI"?** No image pixels are generated. Specifically:
 
 - No diffusion or image-generation model is used anywhere. Spot healing copies real pixels from the same photo.
-- The optional learned denoise (NAFNet) cleans the photo's own pixels on the subject, and is used only when a detail check shows real detail survived (`qualifyLearned`); otherwise the built-in denoise is used. Enlarging uses a deterministic Lanczos-3 resampler on the device and in the cloud runner; **no learned enlarger is shipped** (`src/core/upscaleResample.ts`, `services/cloud-runner/src/process.ts`).
-- Automatic tags (species and subject suggestions) are never written into exported files, XMP sidecars or the open-formats export; only names a person typed or accepted are (`exportMetadataOptions.ts`, `photoSidecar.ts`, `catalogueExport.ts`).
-- The on-device SmolVLM2 model, and the optional online helper (Google Gemini, `gemini-2.5-flash` by default), are language models, but they only return text and bounded numbers (a species suggestion, a yes/no check, a colour opinion, or slider values that the app clamps). They never write pixels and never apply edits without the person's review policy.
+- V3 has no learned denoise; its noise reduction is non-learned. Enlarging uses a deterministic Lanczos-3 resampler on the device and in the cloud runner; **no learned enlarger is shipped** (`src/core/upscaleResample.ts`, `services/cloud-runner/src/process.ts`).
+- Automatic tags (species and subject suggestions) are never written into saved files. In V3 a saved JPEG gets only the place name, when the person turned that on (town, region and country, never the GPS position; `src/v3/engine/placeXmp.ts`), and **Save XMP** writes only stars and picks (`src/v3/ui/sidecars.ts`).
+- The person's own AI (bring your own key, Settings › Bring your own) is a language model, but it only returns text and bounded numbers (a species suggestion, a yes/no check, a colour opinion, or slider values that the app clamps). It never writes pixels and never applies edits without the person's review policy.
 
 ---
 
@@ -125,7 +126,7 @@ Species name lists (world birds, mammals, reptiles, amphibians, dragonflies, but
 | Platform | State |
 | --- | --- |
 | Windows and macOS | Tauri 2 desktop app. Full workflow, bulk RAW, on-device models, local drives, NAS, SFTP, tethering (USB PTP, FTP inbox, hot folder). Optimised `release=true` builds are what the owner installs. |
-| Web | The same React app. Works offline once loaded and cached. Browser file permissions and storage limits apply, and the browser must be re-granted folder access after a restart. Served today as the private **/V2Proto** preview (Google sign-in, owner allow-list, `services/v2proto`). |
+| Web | The same React app (V3). Works offline once loaded and cached. Browser file permissions and storage limits apply, and the browser must be re-granted folder access after a restart. Served today as the private **/V2Proto** preview, which runs V3 despite its name (Google sign-in, owner allow-list, `services/v2proto`). |
 | iOS and Android | Tauri mobile configurations and an Android prototype exist (`src-tauri/tauri.ios.conf.json`, `docs/ANDROID-PROTOTYPE.md`). **No store release.** The website lists both as "Coming soon". |
 | Browser extension | Planned only. |
 
@@ -143,6 +144,7 @@ Everything hosted runs in one Google Cloud project, `kestrel-hosting`, mostly in
 | Control plane | Cloud Run service `kestrel-control-plane` | The only API. Scales to zero; capped at **one instance** because its rate limiter is in memory. |
 | Database | Firestore (native mode) | All server data. Firestore security rules deny every client read and write; only the control plane's service account reaches it (`firestore.rules`). |
 | Live cursors | Firebase Realtime Database | Only pointer positions and display names in shared projects, nothing kept afterwards; rules limit each person to their own entry and validate every field (`database.rules.json`). |
+| Live relay (collaboration on the person's own drive) | A WebSocket at `/v1/relay` inside the control plane (`collabRelay.ts`) | Forwards cursors and changes between people who have the same drive-shared project open, and **stores nothing**. Needs sign-in and the `collaboration` switch (off). **Not deployed as a separate service:** while the control plane is capped at one instance, every room is on that one instance. |
 | Cloud runner | Cloud Run job `kestrel-cloud-runner` | Heavy jobs (denoise, masks, Lanczos enlarging, cloud edit settings) on a JPEG preview; it has no RAW decoder and refuses RAW input. The job exists in `kestrel-hosting`; whether people can use it depends on the **Cloud editing power** switch and the `cloudRecipe` flag (on since 27 Nov, owner-reported). **Unknown from the code:** how many jobs have run live. |
 | Daily account deletions | Cloud Run job plus Cloud Scheduler | Carries out deletions 30 days after a request. |
 | Web preview | Cloud Run `inflight-v2proto` | Staging. Every merge to `main` deploys here and nowhere else. |
@@ -217,7 +219,7 @@ How a session works:
 - **Checkout flow.** The app asks the control plane for a checkout, which creates a Paddle transaction and opens Paddle's overlay on `/pro-checkout`. The app polls the order; once Paddle confirms it, the server issues the signed Pro grant. In production, checkout stays off until the owner switches it on in /admin.
 - **Webhooks.** Paddle notifications are verified (HMAC-SHA256 signature, five-minute window) before anything is read, then the transaction is fetched back from Paddle and matched to the stored order. Repeats never create a second sale or licence. A failed check answers 503 so Paddle retries.
 - **Cloud Credit (pay as you go).** Top-ups from £5, optional automatic top-up, credit rolls over and unused credit is refundable. Refunds owed after an account deletion appear in Admin → Payments and money → Refunds owed.
-- **Basic vs Pro.** Basic is free for good and needs no account: import, cull, edit, export, every on-device model, and 500 cloud-runner photos a month when signed in. Pro adds 5,000 cloud-runner photos a month, larger checks, 2.5 GB of cloud storage for the web app's cloud projects, and the optional online helper. If Pro ends the account returns to Basic; nothing made is ever locked.
+- **Basic vs Pro (cloud runs, owner 1 Dec 2026; defaults the owner can change in /admin, `src/core/credits.ts`).** Basic is free for good and needs no account: import, choose, edit, share and every on-device model. Signed in, Basic also gets a cloud taster of **50 runs a month**. Pro, monthly or annual, has **1,000 runs each month**. Unused runs roll over briefly: monthly Pro up to 200 for 7 days, annual Pro up to 500 for 30 days. A £5 top-up adds 2,000 runs that never expire. A run is one photo through one light cloud job; heavier jobs count as several. Running out never blocks local work: cloud work runs on the device instead. Pro-only features built but switched off: account sync, send to a client for picks, and sharing a project on your own Google Drive. If Pro ends the account returns to Basic; nothing made is ever locked.
 - **Refunds and chargebacks.** A full refund or chargeback of a Pro order removes Pro automatically; each Paddle event is handled once (`paddleRefundRevocation`, `server.ts`).
 - **Not built yet:** Apple and Google in-app purchase (the entitlement model is ready for them).
 
@@ -227,17 +229,19 @@ How a session works:
 
 InFlight writes **only inside its own `kestrel` folder** (backups, sync files) and, if chosen, an `export` folder where each save gets its own dated folder. It never changes or deletes photographs and never touches anything else on the drive.
 
+**In V3**, Settings › Drives offers four drives to add photos from: **Google Drive, a NAS (WebDAV), Dropbox and OneDrive** (`src/v3/ui/DrivesSection.tsx`), and **Copy to** can write copies to a folder, a NAS or those drives. The S3, SFTP and SharePoint connectors below are V2 code that V3 does not offer.
+
 | Connection | How | Platforms | Status |
 | --- | --- | --- | --- |
 | Local folder or external drive | Native file access (desktop) or the browser's folder picker | All | Built |
 | NAS as a mounted drive (SMB) | Mount it in Finder or as a mapped drive, then add it as a folder | Desktop, browser | Built. UNC paths without a drive letter not verified |
 | WebDAV (Synology, QNAP, Nextcloud, ownCloud) | Direct, with a dedicated user | Desktop; browser over https only | Built |
-| S3-compatible (MinIO, Synology, any S3) | Direct, access key and secret, SigV4 signed | All | Built |
-| SFTP | `crates/kestrel-sftp`; the server's host key is shown and pinned on first use, and a changed key is refused | Desktop only | Built |
+| S3-compatible (MinIO, Synology, any S3) | Direct, access key and secret, SigV4 signed | All | Built in V2; **not offered in V3** |
+| SFTP | `crates/kestrel-sftp`; the server's host key is shown and pinned on first use, and a changed key is refused | Desktop only | Built in V2; **not offered in V3** |
 | Dropbox | OAuth with PKCE, "App folder" access only | All | Built, **not verified**; app key not confirmed |
-| Google Drive | OAuth, `drive.file` scope (only files InFlight created) | Desktop only (the client type cannot sign in from a web page) | Built, **not verified**; consent screen still in Testing |
+| Google Drive | OAuth, `drive.file` scope (only files InFlight created or the person picked with Google's Picker) | Desktop, and the web through Google's Picker page (`public/drive-picker.html`) | Built, **not verified** with a real account; consent screen still in Testing |
 | OneDrive | OAuth with PKCE, `Files.ReadWrite.AppFolder` | All | Built, **not verified** |
-| SharePoint and Teams libraries | Same Entra app, `Sites.Selected`; only sites an organisation's IT admin grants | All | Built, **not verified** on a real Microsoft 365 tenant |
+| SharePoint and Teams libraries | Same Entra app, `Sites.Selected`; only sites an organisation's IT admin grants | All | Built in V2, **not verified**; **not offered in V3** |
 
 Rules that apply to every connection:
 
@@ -255,11 +259,14 @@ All optional, all opt-in. Several are built but held back until the owner approv
 | Feature | What it does | Status |
 | --- | --- | --- |
 | Cloud runner | Runs heavy jobs on a JPEG preview (2,560 px) for a busy or small device; the result is a few KB of edit settings | Built; gated by consent, kill switch, plan and quota |
-| Shared projects | Members, roles, comments, photo leases, revisions, live cursors, cloud photos | Built; behind switches |
+| Collaboration on the person's own drive | Share › Share this project on your Google Drive (Pro): previews (2,048 px, no camera details or location), picks and stars go to a folder on the person's own Drive; Google sends the invitations; permissions are the drive's own (writer: edit and pick; commenter: pick and comment; reader: view). InFlight keeps no copy. Live cursors use the relay (section 7.1) | Built (#2257, #2258, #2313); **off** (`collaboration` switch); **not verified** with a real Google account. Opening on another device, OneDrive and on-screen cursors are not built yet |
+| Older shared projects | Members, roles, comments, photo leases, revisions, live cursors, cloud photos on InFlight's servers | Built; behind the same switch |
+| Account sync | Pro: drives, projects and per-photo choices (stars, pick, subject, plain sliders) follow the person to their other devices; no photos, previews or secrets | Built; **off** (`account-sync` switch); not verified on two real machines |
+| Send to a client for picks | Pro: previews (2,048 px, no camera details or location) behind a link; the client's favourites come back to Choose | Built; **off** (`client-picks` switch) |
 | Client galleries | A link for clients to view previews and leave feedback; links stored as one-way hashes | Built; behind switches |
-| Safe copy (managed backup) | Recipes, previews or originals, each its own switch, all off by default | **Not deployed**: answers "not configured" until a bucket is approved |
+| Safe copy (managed backup) | Recipes, previews or originals, each its own switch, all off by default | **Not deployed**, and **no app screen offers it**: the server routes exist, but nothing in V3 calls them |
 | Help improve suggestions | Numbers and fixed words about how a person corrected a suggestion, under a pseudonym; Vertex AI trains in batches | **Off by default**; separate opt-in; opting out deletes everything stored |
-| Online helper (InFlight's own Gemini) | A second opinion on a downscaled, metadata-free preview | Pro or invited plan, plus its own consent |
+| Online helper (InFlight's own Gemini) | A second opinion on a downscaled, metadata-free preview | Server built (Pro or invited plan, plus consent); **V3 does not offer it** (`src/v3/ui/AiSection.tsx`) |
 | Bring your own AI | The person's own Gemini, Anthropic, OpenAI-compatible key, or a local Ollama or LM Studio | Built; nothing is sent until they choose a provider and agree |
 
 ---
@@ -270,7 +277,7 @@ All optional, all opt-in. Several are built but held back until the owner approv
 
 - Originals, catalogues, previews and edits stay on the person's device or their own storage. The control plane never receives originals, catalogues or EXIF (`services/control-plane/README.md`).
 - No telemetry, tracking or account by default. Each of backup, learning statistics, diagnostics and cloud AI previews needs its own opt-in. Consent is versioned, so a change of destination asks again.
-- When an image does leave the device (online helper, cloud runner), it is a **downscaled JPEG with metadata removed**. The server refuses images over 512 KB or 1,024 px, or that carry EXIF or XMP (`jpegInspect.ts`). Upstream calls have a 12-second deadline and failures are refunded.
+- When an image does leave the device for InFlight's servers (cloud runner, or the server's online helper, which V3 does not offer), it is a **downscaled JPEG with metadata removed**. The server refuses images over 512 KB or 1,024 px, or that carry EXIF or XMP (`jpegInspect.ts`). Upstream calls have a 12-second deadline and failures are refunded.
 
 ### 12.2 Integrity and signing
 
@@ -317,6 +324,12 @@ All optional, all opt-in. Several are built but held back until the owner approv
 6. **The admin page asked with `confirm()`**, which embedded browsers cancel silently; fixed by #1880 (questions in the page).
 7. **Cloud connectors and SharePoint** have not been tested against real accounts.
 8. **Policies are drafts.** `LICENSE`, `NOTICE.md` and the privacy pages say they need legal review before public release.
+9. **Built but not wired into V3** (wiring audit, 3 Dec 2026: 146 modules, about 12,000 lines, reached by no app). Most are V2 work that V3 replaced. Four need the owner's decision before anything is said about them:
+   - Photo Check and the SmolVLM runner (the local vision-model P0, #703).
+   - The fail-closed 16-bit RAW export provenance checks.
+   - The model-pack signature and digest checks in `trustedModelDelivery` and its neighbours. V3 loads packs through `v3ModelPacks` and the pack door. Whether that path checks the same things has not been confirmed.
+   - Byte-level verification of an original before Relink re-attaches it. Whether V3's Relink checks the bytes has not been confirmed.
+10. **Server routes with no caller.** 19 control-plane routes are called by nothing in the repository, including all of safe copy, `auth/google` and `auth/apple` (V3 signs in through `auth/firebase`), and eight admin routes with no button in /admin. 15 more are called only by V2 code.
 
 ---
 
@@ -332,7 +345,7 @@ All optional, all opt-in. Several are built but held back until the owner approv
 | Payments and tax | Paddle is merchant of record and handles VAT and sales tax worldwide. Admin → Advanced → Tax tracks turnover against UK thresholds. |
 | Online Safety Act | Illegal-content and children's-access risk assessments are in `docs/safety/`; signed copies are kept in the private compliance bucket and downloadable from /admin. Acceptable-use and reporting routes exist for galleries. |
 | Cookies | Policy at `/cookies`. The admin console and web app use no tracking cookies; the /V2Proto preview sets one secure, HTTP-only session cookie. |
-| Third-party licences | All bundled models are Apache-2.0 or MIT, listed with checksums; notices in `docs/notices/` and `NOTICE.md`. Nikon HE support carries a patent note. |
+| Third-party licences | Model code and weights carry open licences (mostly Apache-2.0 or MIT), but the owner's licence audit (`models/licences.json`, shown in /admin › Model features) also judges the training data. Several older models are **red** there and V3 never runs them; the five packs V3 uses are amber (section 5). Notices are in `docs/notices/` and `NOTICE.md`. Nikon HE support carries a patent note. |
 | Accessibility | Built to avoid colour-only cues, with keyboard access, reduced motion and scalable text. No formal WCAG audit is recorded in the repository. |
 | Certifications | **None.** No SOC 2, ISO 27001 or penetration test report is in the repository. |
 
@@ -348,6 +361,8 @@ All optional, all opt-in. Several are built but held back until the owner approv
 - The sending account and data location for email, and the Realtime Database region.
 - Physical-device parity for phones and tablets.
 - Measured RAW colour against Nikon NX Studio, and any parity with Lightroom or DxO.
+- Collaboration on the person's own drive, account sync and client picks with real accounts: all built and switched off, none tried end to end.
+- Whether V3 covers the four unwired safety checks in 12.6 item 9 another way.
 
 ---
 
@@ -376,13 +391,13 @@ No. InFlight does not generate image content. Its models find subjects, make mas
 RAW from Canon, Nikon (including High Efficiency), Sony, Fujifilm, Panasonic, OM System, Pentax and DNG, with newer support for Samsung, Hasselblad, Phase One, Leica and Leaf. Support for a specific body is confirmed only once real files from it pass.
 
 **What does Pro cost and what do I get?**
-£2.99 a month or £29.99 a year in the UK, including VAT. Pro adds 5,000 cloud-runner photos a month, 2.5 GB of cloud storage for cloud projects and the optional online helper. Every on-device tool is free in Basic.
+£2.99 a month or £29.99 a year in the UK, including VAT. Pro has 1,000 cloud runs each month (Basic, signed in, has 50), with short rollover and £5 top-ups of 2,000 runs. Pro-only features that are built but not yet switched on: account sync, send to a client for picks, and sharing a project on your own Google Drive. Every on-device tool and model stays free.
 
 **Who takes my payment?**
 Paddle, our reseller and merchant of record. Paddle handles the card, the tax and the receipt. InFlight never sees your card details.
 
 **Can I use my NAS, Dropbox, OneDrive or Google Drive?**
-Yes. A NAS works as a mounted drive, over WebDAV, S3 or SFTP. Dropbox, OneDrive and Google Drive connect through their own sign-in pages and InFlight can only reach its own folder there.
+Yes. In InFlight V3 you connect Google Drive, Dropbox, OneDrive or a NAS (over WebDAV, or as a mounted drive) under Settings › Drives. Each connects through its own sign-in page, and InFlight can only reach what you pick or what it created.
 
 **How do I get my data or delete my account?**
 In the app, choose Download my data, or Delete my account. Deletion happens 30 days later, and you can cancel by signing in before then.
@@ -396,13 +411,13 @@ Not yet. Desktop (Windows and macOS) comes first; phone and tablet apps are in d
 The control plane has a documented HTTP API (OpenAPI generated from its schemas), but it serves InFlight's own apps and is not offered as a public partner API.
 
 **Can InFlight work with our storage or tethering?**
-It speaks WebDAV, S3, SFTP, SMB (as a mounted drive), Dropbox, Google Drive, OneDrive and SharePoint, and it receives photos from tether apps' folders, camera Wi-Fi FTP transfer and USB (PTP) in the desktop app.
+InFlight V3 speaks WebDAV, SMB (as a mounted drive), Dropbox, Google Drive and OneDrive (earlier code for S3, SFTP and SharePoint is not offered in V3), and it receives photos from tether apps' folders, camera Wi-Fi FTP transfer and USB (PTP) in the desktop app.
 
 **How does SharePoint access work for a business?**
-Your IT admin grants InFlight access to a specific site using Microsoft's `Sites.Selected` permission. InFlight can reach only the sites you grant, never the rest of the tenant.
+InFlight V3 does not offer SharePoint yet; it offers OneDrive. The earlier SharePoint connector used Microsoft's `Sites.Selected` permission, so an IT admin granted access to one specific site and InFlight could reach only that site, never the rest of the tenant.
 
 **Which models do you use and are they licensed for commercial use?**
-YOLOX-Tiny, U2-Netp, BioCLIP, CLIP, DINOv2, RF-DETR, EfficientSAM, NAFNet, BiRefNet, PP-OCRv5 and SmolVLM2. The bundled ones are Apache-2.0 or MIT, each pinned by checksum with its notice shipped.
+InFlight V3 uses at most five, each optional and each with a fallback that works without it: SigLIP 2 (subject kinds), RF-DETR Nano (finding the subject), SAM 2.1 Tiny (outlines), BioCLIP 2 (species, on the best photos only) and RTMPose-m (eyes). Their code and weights are Apache-2.0 or MIT; InFlight's own licence audit also looks at the training data and rates all five amber, which the owner has accepted. Models whose training data cannot be shown fit for commercial use (U2-Netp, EfficientSAM, BiRefNet, BioCLIP v1) are never run by V3. Every file is pinned by checksum with its notice shipped.
 
 ### Investors
 
