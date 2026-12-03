@@ -7,7 +7,7 @@ import { colourText } from '../../i18n/areas/colour';
 import { updateSettings, useV3Settings } from './settings';
 import { useEffect, useRef, useState } from 'react';
 import { CHECK_STATUS_MARK, type CheckLine, type PhotoCheck } from '../../core/photoChecks';
-import { planSkyFix, type SkyClipReport } from '../../core/clippedSky';
+import { planSkyFix, type SkyClipReport, type SkyFixPlan } from '../../core/clippedSky';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { shareSaid } from './Histogram';
 import type { OverlayId } from './overlays';
@@ -55,6 +55,7 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
 }) {
   const [fixOpen, setFixOpen] = useState(false);
   const { mainColours } = useV3Settings();
+  const plan = sky && recipe ? planSkyFix(sky, recipe) : null;
   return (
     <section className="v3-checks" aria-labelledby="v3-checks-title" data-testid="v3-checks">
       <h3 id="v3-checks-title" className="v3-small-heading">{T.checksTitle}</h3>
@@ -63,7 +64,7 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
           const mark = CHECK_STATUS_MARK[check.status];
           const showable = Boolean(check.evidence);
           const showing = overlay === check.id;
-          const canFix = check.action === 'skyFix' && sky && recipe;
+          const skyPlan = check.action === 'skyFix' && sky ? plan : null;
           return (
             <li key={check.id} className={`v3-check-line is-${check.status}`} data-check={check.id}>
               <span className="v3-check-mark" aria-hidden="true">{mark.icon}</span>
@@ -98,15 +99,15 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
                     {showing ? T.checkHide : T.checkShow}
                   </button>
                 )}
-                {canFix && (
+                {skyPlan && (
                   <button type="button" className="v3-chip is-strong" aria-expanded={fixOpen} aria-haspopup="dialog" onClick={() => setFixOpen((open) => !open)}
                     data-testid="v3-sky-fix-open">
-                    {T.skyFix}
+                    {skyPlan.empty ? T.filterReview : T.skyFix}
                   </button>
                 )}
               </div>
-              {canFix && fixOpen && (
-                <SkyFix report={sky} recipe={recipe} showing={overlay === 'sky'} onShow={() => onOverlay('sky')}
+              {sky && skyPlan && fixOpen && (
+                <SkyFix report={sky} plan={skyPlan} showing={overlay === 'sky'} onShow={() => onOverlay('sky')}
                   onApply={(patch) => { onFix(patch); setFixOpen(false); }} onClose={() => setFixOpen(false)} />
               )}
             </li>
@@ -118,34 +119,39 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
 }
 
 /** "Sky clipped · Fix": what was measured, what the fix does and does not do, Apply as one Undo, Show the blown part. */
-export function SkyFix({ report, recipe, showing, onShow, onApply, onClose }: {
+export function SkyFix({ report, plan, showing, onShow, onApply, onClose }: {
   report: SkyClipReport;
-  recipe: PhotoEdit;
+  plan: SkyFixPlan;
   showing: boolean;
   onShow: () => void;
   onApply: (patch: Partial<PhotoEdit>) => void;
   onClose: () => void;
 }) {
-  const plan = planSkyFix(report, recipe, { canRebuild: false, canEaseWhite: false });
+  const actions = plan.steps.filter((step) => step.applied);
+  const notes = plan.steps.filter((step) => !step.applied && step.id !== 'recover');
+  const darkenOnly = actions.length === 1 && actions[0].id === 'darken';
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   const share = (value: number) => shareSaid(value);
   const head = report.scope === 'frame' ? 'frameLooksWhite' : report.scope === 'sky-approximate' ? 'skyLooksWhiteApprox' : 'skyLooksWhite';
   return (
-    <div className="v3-popover v3-sky-fix" role="dialog" aria-label={T.skyClippedTitle} ref={box} data-testid="v3-sky-fix"
+    <div className="v3-popover v3-sky-fix" role="dialog" aria-label={say(head, { share: share(report.shares.looksWhite) })} ref={box} data-testid="v3-sky-fix"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <p><strong>{say(head, { share: share(report.shares.looksWhite) })}</strong></p>
-      <ol>
-        {plan.steps.map((step) => (
-          <li key={step.id} data-applied={step.applied ? 'yes' : 'no'}>
-            <span aria-hidden="true">{step.applied ? '✓' : '–'}</span> {say(step.key as TextKey, { share: share(step.share) })}
-          </li>
-        ))}
-      </ol>
+      {actions.length > 0 && (
+        <ul>{actions.map((step) => (
+          <li key={step.id} data-applied="yes">{say(step.key as TextKey, { share: share(step.share) })}</li>
+        ))}</ul>
+      )}
+      {notes.map((step) => (
+        <p key={step.id} className="v3-muted" data-applied="no">{say(step.key as TextKey, { share: share(step.share) })}</p>
+      ))}
       {plan.empty && <p className="v3-muted">{T.skyFixNothing}</p>}
       <div className="v3-row">
-        <button type="button" className="v3-primary" disabled={plan.empty} data-testid="v3-sky-fix-apply"
-          onClick={() => onApply(plan.masks ? { ...plan.patch, masks: plan.masks } : plan.patch)}>{T.skyFixApply}</button>
+        {!plan.empty && (
+          <button type="button" className="v3-primary" data-testid="v3-sky-fix-apply"
+            onClick={() => onApply(plan.masks ? { ...plan.patch, masks: plan.masks } : plan.patch)}>{darkenOnly ? T.skyFixApplyDarken : T.skyFixApply}</button>
+        )}
         {report.shares.blown > 0 && (
           <button type="button" className="v3-button" aria-pressed={showing} onClick={onShow}>{say('skyFixShow', { share: share(report.shares.blown) })}</button>
         )}

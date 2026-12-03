@@ -200,6 +200,6 @@ test('Edit: a sky blown to white is reported as clipped with a Fix, never as "no
   await expect(checks).not.toContainText(/Nothing clipped/);
   await page.getByTestId('v3-sky-fix-open').click();
   await expect(page.getByTestId('v3-sky-fix')).toBeVisible();
-  await expect(page.getByTestId('v3-sky-fix')).not.toContainText(/RAW|camera JPEG/);
+  await expect(page.getByTestId('v3-sky-fix')).not.toContainText(/RAW|camera JPEG|not available yet/);
   await page.keyboard.press('Escape');
 });
