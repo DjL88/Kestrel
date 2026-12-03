@@ -359,7 +359,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <section className="v3-share-save" aria-label={T.saveHeading}>
       {mode !== 'formats' && <h3 className="v3-small-heading">{T.saveHeading}</h3>}
       {mode === 'carousel' && saveDelivery}
-      {mode !== 'formats' && saveQuality}
+      {mode === 'carousel' && saveQuality}
       {mode === 'formats' && savePhotos.length > 0 && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
       {mode === 'formats' && againIds.length > 0 && !jobRunning && !running && (
         <button type="button" className="v3-button" onClick={() => saveFormats(againIds)} data-testid="v3-share-save-again"
