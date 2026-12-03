@@ -202,6 +202,7 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   await expect(firstRename).toBeFocused();
   await expect(page.getByTestId('v3-group-current')).toHaveText('Ceremony');
   await expect(groups.first()).toHaveAttribute('aria-label', /^Ceremony,/);
+  await expect(groups.first().locator('.v3-group-head')).toHaveText(/^Ceremony/);
   // Split at the last photo of the first group, then merge back.
   const lastOfFirst = groups.first().getByTestId('v3-tile').last();
   await lastOfFirst.click();
@@ -209,7 +210,7 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   const firstCount = await groups.first().getByTestId('v3-tile').count();
   test.skip(firstCount < 2, 'the drawn pictures fell into one-photo parts; split needs two');
   await grid.evaluate(element => { element.scrollTop = 0; });
-  const ceremony = headers.filter({ hasText: 'Ceremony' });
+  const ceremony = headers.and(page.getByRole('group', { name: /^Ceremony,/ }));
   const localSplit = ceremony.getByRole('button', { name: 'Split here' });
   await expect(localSplit).toBeEnabled();
   if (info.project.name === 'phone') await localSplit.tap(); else await localSplit.click();

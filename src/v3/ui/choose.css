@@ -47,19 +47,22 @@
   border: 2px solid var(--border-default); border-radius: var(--radius-md);
 }
 
-/* Aligned with the virtual rows, but not owned by the listbox. The controls are separate keyboard stops. */
+/* Group titles travel with the virtual rows. Controls align with them but sit outside the photo listbox. */
 .v3-grid-group { position: absolute; left: 0; right: 0; }
-.v3-group-headers {
-  position: absolute; inset: 0 0 auto; overflow: hidden; pointer-events: none;
-}
 .v3-group-head {
-  position: absolute; display: flex; align-items: center; gap: 6px; padding-inline: 2px;
+  display: flex; flex-direction: column; justify-content: center; min-width: 0;
+  padding-inline: 2px min(calc(60% + 10px), calc(14.5rem + 10px));
 }
-.v3-group-heading { display: grid; flex: 1; min-width: 0; }
 .v3-group-name, .v3-group-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v3-group-name { font-weight: 800; font-size: 15px; }
 .v3-group-meta { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.v3-group-head .v3-button { flex: none; min-height: 44px; pointer-events: auto; }
+.v3-group-headers { position: absolute; inset: 0 0 auto; overflow: hidden; pointer-events: none; }
+.v3-group-controls {
+  position: absolute; display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding-inline: 2px;
+}
+.v3-group-controls .v3-button {
+  flex: none; min-height: 44px; max-width: min(30%, 7.25rem); pointer-events: auto; justify-content: center;
+}
 .v3-grid-group .v3-tile { position: absolute; }
 
 /* Tiles: ticks in Select mode, "Your choice" and the source mark in words */
