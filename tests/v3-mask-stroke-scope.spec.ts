@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 test('Masks does not finish a mouse stroke on a different brush mask', async ({ page }, info) => {
   test.skip(info.project.name === 'phone', 'A finger moves the photo; painting uses mouse or pen.');
   await openEdit(page, 1);
   await page.getByRole('tab', { name: /^Masks/ }).click();
   const add = page.getByTestId('v3-mask-add-brush');
+  await openMaskAdd(page);
   await add.click();
+  await openMaskAdd(page);
   await add.click();
   const rows = page.getByTestId('v3-mask-row');
   await expect(rows).toHaveCount(2);

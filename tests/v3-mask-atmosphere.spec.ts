@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 const points = [[0.48, 0.48], [0.86, 0.37], [0.94, 0.9]];
 const measureOnce = (page: Page, exported?: string) => page.evaluate(async ({ points, exported }) => {
@@ -35,6 +35,7 @@ test('Soft light and Haze are editable masks with visible pixels, history and JP
   const original = await measure(page);
   await page.getByRole('tab', { name: /^Masks/ }).click();
 
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-atmosphere-light').click();
   await expect(page.getByTestId('v3-mask-row')).toContainText('Soft light');
   const amount = page.getByTestId('v3-mask-atmosphere-amount').getByRole('slider');
@@ -50,6 +51,7 @@ test('Soft light and Haze are editable masks with visible pixels, history and JP
   await expect(amount).toHaveValue('38');
   await expect.poll(async () => (await measure(page))[0]).toBeGreaterThan(original[0] + 3);
 
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-atmosphere-haze').click();
   await expect(page.getByTestId('v3-mask-row').last()).toContainText('Haze');
   await expect(amount).toHaveValue('38');

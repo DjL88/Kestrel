@@ -1,3 +1,4 @@
+import { openMaskAdd } from './v3-edit-helpers';
 import { expect, test } from '@playwright/test';
 
 test('Colour Pop samples the photo with keyboard and pointer, widens the range, and undoes the pixel change', async ({ page }, t) => {
@@ -41,6 +42,7 @@ test('Colour Pop samples the photo with keyboard and pointer, widens the range, 
   };
   expect(await chroma(0.85)).toBeGreaterThan(80);
   await page.getByRole('tab', { name: /^Masks/ }).click();
+  await openMaskAdd(page);
   await page.getByRole('button', { name: 'Whole photo', exact: true }).click();
   await page.waitForTimeout(800);
   const selector = page.getByRole('combobox', { name: /^Colour Pop/ });

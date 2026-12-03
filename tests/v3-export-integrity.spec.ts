@@ -1,3 +1,4 @@
+import { openMaskAdd } from './v3-edit-helpers';
 import { createHash } from 'node:crypto';
 import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -227,6 +228,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await tab(page, 'Masks');
   // An Oval mask: it needs no subject finder, which this build honestly does not offer on this photo ("Not sure where
   // the subject is"), so the check does not depend on a model being present.
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
   const exposure = page.getByTestId('v3-mask-detail').getByRole('slider', { name: /^Exposure/ });
   await exposure.focus();

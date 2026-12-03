@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 test('Masks returns the canvas to the selected tool when Tap an area ends', async ({ page }, info) => {
   await openEdit(page, 1);
@@ -8,9 +8,11 @@ test('Masks returns the canvas to the selected tool when Tap an area ends', asyn
   const tap = page.getByTestId('v3-mask-add-tap');
   const done = page.getByTestId('v3-tap-done');
   const layers = page.getByTestId('v3-mask-row');
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
   await expect(hint).toContainText('Drag on the photo from the centre out.');
 
+  await openMaskAdd(page);
   await tap.click();
   await expect(done).toBeVisible();
   await layers.first().click();
@@ -30,16 +32,20 @@ test('Masks returns the canvas to the selected tool when Tap an area ends', asyn
     await expect(layers).toHaveCount(1);
   }
 
+  await openMaskAdd(page);
   await tap.click();
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-brush').click();
   await expect(tap).toHaveAttribute('aria-pressed', 'false');
   await expect(layers).toHaveCount(2);
   await expect(layers.last()).toContainText('Brush');
   await expect(hint).toContainText('Paint on the photo');
 
+  await openMaskAdd(page);
   await tap.click();
   await done.click();
   await expect(hint).toContainText('Paint on the photo');
+  await openMaskAdd(page);
   await tap.click();
   await page.keyboard.press('Escape');
   await expect(tap).toHaveAttribute('aria-pressed', 'false');

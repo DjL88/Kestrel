@@ -89,6 +89,11 @@
   font: inherit; cursor: pointer;
 }
 .v3-mask-row[aria-pressed="true"], .v3-history-step[aria-current="step"] { border: 2px solid var(--brand-accent); font-weight: 700; }
+.v3-mask-add-button { font-weight: 700; }
+.v3-mask-add-button > [aria-hidden] { font-size: 1.25em; line-height: 1; }
+.v3-mask-add-options { padding: 8px 0 0; }
+.v3-mask-add-options > section { margin-block-start: 8px; }
+.v3-mask-add-options .v3-chip { min-height: var(--v3-target, 44px); }
 .v3-mask-name { flex: 1; }
 .v3-mask-detail { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border-default); }
 .v3-studio-place { font-weight: 700; }

@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { openEdit } from './v3-edit-helpers';
+import { openEdit, openMaskAdd } from './v3-edit-helpers';
 
 test('Masks draw an interpolated contour at Fit and 100%, while Grey remains coverage only', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'compares desktop Fit with full-pixel zoom');
   await openEdit(page, 1);
   await page.getByRole('tab', { name: /^Masks/ }).click();
+  await openMaskAdd(page);
   await page.getByTestId('v3-mask-add-oval').click();
   const vector = page.getByTestId('v3-mask-contour');
   const style = page.getByTestId('v3-mask-style');

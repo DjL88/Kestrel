@@ -1,3 +1,4 @@
+import { openMaskAdd } from './v3-edit-helpers';
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { openV3Settings } from './v3-menu-helpers';
 import { join } from 'node:path';
@@ -142,6 +143,7 @@ for (const sample of CASES) {
     const subjectButton = page.getByTestId('v3-mask-add-subject');
     let subject: Record<string, unknown> = { offered: false };
     if (await subjectButton.isEnabled()) {
+      await openMaskAdd(page);
       await subjectButton.click();
       const drawnBy = await page.getByTestId('v3-mask-drawn-by').getAttribute('data-drawn-by');
       subject = { offered: true, drawnBy, said: await page.getByTestId('v3-mask-drawn-by').textContent(), ...(await maskStats(page, sample.box)) };
@@ -150,6 +152,7 @@ for (const sample of CASES) {
     }
 
     // Tap an area: the photo is read once when it is turned on, then each tap runs only the decoder.
+    await openMaskAdd(page);
     await page.getByTestId('v3-mask-add-tap').click();
     await expect.poll(async () => (await measures(page, 'v3-tap-read')).length, { timeout: 300_000 }).toBe(1);
     await expect(page.getByTestId('v3-mask-hint')).toHaveText('Tap to add. Alt-click or long-press to take away.');

@@ -1,3 +1,4 @@
+import { openMaskAdd } from './v3-edit-helpers';
 import { expect, test, type Page } from '@playwright/test';
 
 // InFlight V3 with the optional model packs answered by stand-ins (src/v3/engine/modelStubs.ts): no weights exist in CI,
@@ -130,6 +131,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
 
   if (testInfo.project.name !== 'phone') {
     // Tap an area answered by the outline pack (stand-in): a tap adds, Alt-click takes a part away, each one step.
+    await openMaskAdd(page);
     await page.getByTestId('v3-mask-add-tap').click();
     await expect(page.getByTestId('v3-mask-hint')).toHaveText('Tap to add. Alt-click or long-press to take away.');
     const canvas = page.getByTestId('v3-edit-canvas');
@@ -150,6 +152,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
 
     // From the keyboard: arrows move the tap point (a crosshair with its place in words), Enter adds a new area there,
     // Shift+Enter takes a part away from it; each tap is marked by shape (+ or −), not colour.
+    await openMaskAdd(page);
     await page.getByTestId('v3-mask-add-tap').click();
     await expect(page.getByTestId('v3-tap-point')).toHaveAttribute('aria-label', 'Tap point: 50% across, 50% down');
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
@@ -167,6 +170,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     await expect(page.getByTestId('v3-tap-point')).toHaveCount(0);
 
     // One-click Subject from the pipeline's outline: says the outline pack drew it. Undo and Redo take it out and back.
+    await openMaskAdd(page);
     await page.getByTestId('v3-mask-add-subject').click();
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
     await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack on this device/);
