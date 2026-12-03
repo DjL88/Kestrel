@@ -543,17 +543,21 @@ export function createV3Engine(): V3Engine {
     if (machine.freeMemoryBytes !== null) freeMemoryMB = machine.freeMemoryBytes / (1024 * 1024);
     pipeline.scheduler.replan(poolPlan());
     syncLanes();
-    // Available memory changes as other apps open and close: while photos are being developed or saved, it is measured
-    // again every MEMORY_RESAMPLE_MS and the develop pool follows it (fewer at once when it is short: slower, never out of
-    // memory). Desktop app only; a browser cannot measure it.
+    // Available memory changes as other apps open and close. While developing, saving or analysing, both pools follow
+    // fresh samples: running work finishes, but subsequent admission uses the new budget. Desktop app only.
     if (machine.freeMemoryBytes !== null) {
+      let sampling = false;
       memoryTimer = setInterval(() => {
-        if (disposed || (heavy.taken() === 0 && editQueue.length === 0 && exportStops.size === 0)) return;
+        if (disposed || sampling || (heavy.taken() === 0 && editQueue.length === 0 && exportStops.size === 0 && pipeline.scheduler.pending() === 0)) return;
+        // A slow bridge must not accumulate requests or let an older response overwrite a newer budget.
+        sampling = true;
         void nativeMachine().then((again) => {
           if (disposed || !again || again.freeMemoryBytes === null) return;
           freeMemoryMB = again.freeMemoryBytes / (1024 * 1024);
           sizeDevelops();
-        }).catch(() => undefined);
+          // syncLanes normally replans only when the worker count changes. Memory alone can change during a long run.
+          pipeline.scheduler.replan(poolPlan());
+        }).catch(() => undefined).finally(() => { sampling = false; });
       }, MEMORY_RESAMPLE_MS);
       // Never what keeps a process alive (Node runs the engine in tests): a no-op in a browser.
       (memoryTimer as unknown as { unref?: () => void }).unref?.();

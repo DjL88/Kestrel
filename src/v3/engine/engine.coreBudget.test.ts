@@ -6,10 +6,10 @@
  * running are never stopped, no new one starts until they are within that quarter, and the pipeline keeps one task.
  */
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
 import type { V3Measures } from '../contract';
-import { MAX_PIPELINE_WORKERS } from './pipelineScheduler';
+import { MAX_PIPELINE_WORKERS, PipelineScheduler, planPool, type PoolPlan } from './pipelineScheduler';
 
 /** Measure jobs sent and not answered yet: the measure workers busy now. */
 const held: (() => void)[] = [];
@@ -74,6 +74,111 @@ const settle = async (until: () => boolean, ms = 4000) => {
 };
 
 const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(80).fill(1)])], name, { type: 'image/jpeg', lastModified: 1 });
+
+/** Drive the real engine's resource timer without waiting three seconds between each pressure change. */
+async function sampledEngine(t: TestContext, read: () => Promise<number>) {
+  let sample!: () => void;
+  let scheduler!: PipelineScheduler;
+  const replan = PipelineScheduler.prototype.replan;
+  t.mock.method(PipelineScheduler.prototype, 'replan', function (this: PipelineScheduler, plan: PoolPlan) {
+    scheduler = this;
+    replan.call(this, plan);
+  });
+  const interval = globalThis.setInterval;
+  t.mock.method(globalThis, 'setInterval', (callback: () => void, ms?: number) => {
+    if (ms !== 3000) return interval(callback, ms);
+    sample = callback;
+    return interval(() => {}, 60_000); // engine disposal still clears a real timer
+  });
+  const previousWindow = g.window;
+  g.window = { __TAURI_INTERNALS__: { invoke: async (cmd: string) => {
+    if (cmd === 'resource_sample') return { cpu: null, availableMemoryBytes: await read(), cores: 16 };
+    throw new Error(`no ${cmd} here`);
+  } } };
+  const { createV3Engine } = await import('./engine');
+  const engine = createV3Engine();
+  t.after(() => { engine.dispose(); if (previousWindow === undefined) delete g.window; else g.window = previousWindow; held.length = 0; });
+  await settle(() => !!sample && !!scheduler);
+  return { engine, sample: () => sample(), scheduler: () => scheduler };
+}
+
+test('native memory resampling replans analysis admission even when the worker count is unchanged', async (t) => {
+  let available = 20e9;
+  let samples = 0;
+  const h = await sampledEngine(t, async () => { samples++; return available; });
+  let finish!: () => void;
+  h.engine.startTask({ kind: 'video', name: 'Video', total: 1, run: () => new Promise((resolve) => { finish = () => resolve({ failed: [] }); }) });
+  await settle(() => !!finish);
+  const workers = h.scheduler().pool.workers;
+  for (const bytes of [0, 4e9, 12e9]) {
+    available = bytes;
+    const before = samples;
+    h.sample();
+    await settle(() => samples > before);
+    await new Promise((resolve) => realSetTimeout(resolve, 5));
+    assert.equal(h.scheduler().pool.workers, workers);
+    assert.deepEqual(h.scheduler().pool, planPool({ cores: 16, workers, freeMemoryMB: bytes / 1024 ** 2 }), 'pressure and recovery reach both queues');
+  }
+  finish();
+});
+
+test('native memory sampling includes analysis-only work but skips an idle engine', async (t) => {
+  let samples = 0;
+  let available = 20e9;
+  const h = await sampledEngine(t, async () => { samples++; return available; });
+  h.sample();
+  await new Promise((resolve) => realSetTimeout(resolve, 5));
+  assert.equal(samples, 1, 'idle engine does not poll');
+  h.engine.addFiles([jpeg('analysis-only.jpg')]);
+  await settle(() => held.length > 0);
+  held.shift()!();
+  await settle(() => h.engine.snapshot().counts.measured === 1 && h.scheduler().pending() > 0);
+  assert.equal(h.engine.snapshot().photos[0].edit.status, 'none', 'no edit or export is keeping sampling alive');
+  available = 0;
+  h.sample();
+  await new Promise((resolve) => realSetTimeout(resolve, 10));
+  assert.equal(samples, 2, 'analysis-only activity still measures changing memory');
+  assert.equal(h.scheduler().pool.memoryBudgetMB, 256);
+  h.scheduler().cancelAll();
+});
+
+test('slow native memory reads do not overlap and late samples cannot replan a disposed engine', async (t) => {
+  let samples = 0;
+  let answer!: (bytes: number) => void;
+  const h = await sampledEngine(t, async () => {
+    samples++;
+    return samples === 1 ? 20e9 : new Promise<number>((resolve) => { answer = resolve; });
+  });
+  h.engine.startTask({ kind: 'video', name: 'Video', total: 1, run: () => new Promise(() => {}) });
+  h.sample();
+  await settle(() => samples === 2);
+  h.sample();
+  await new Promise((resolve) => realSetTimeout(resolve, 5));
+  assert.equal(samples, 2, 'only one bridge request may be in flight');
+  const plan = h.scheduler().pool;
+  h.engine.dispose();
+  answer(0);
+  await new Promise((resolve) => realSetTimeout(resolve, 5));
+  assert.equal(h.scheduler().pool, plan, 'a late sample cannot change the disposed scheduler');
+});
+
+test('a failed native memory read does not block the next sample or discard the previous budget', async (t) => {
+  let samples = 0;
+  const h = await sampledEngine(t, async () => {
+    samples++;
+    if (samples === 2) throw new Error('bridge temporarily unavailable');
+    return samples === 1 ? 20e9 : 0;
+  });
+  h.engine.startTask({ kind: 'video', name: 'Video', total: 1, run: () => new Promise(() => {}) });
+  const previous = h.scheduler().pool;
+  h.sample();
+  await settle(() => samples === 2);
+  await new Promise((resolve) => realSetTimeout(resolve, 5));
+  assert.equal(h.scheduler().pool, previous);
+  h.sample();
+  await settle(() => h.scheduler().pool.memoryBudgetMB === 256);
+  assert.equal(samples, 3, 'sampling recovers after the failed request');
+});
 
 interface Readout {
   cores: number; reserve: number; foreground: number; import: number; measuring: number; pipeline: number; pipelineRunning: number;
