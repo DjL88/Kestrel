@@ -3,6 +3,8 @@
  * one plain line, up to two notes, and "Show" for its evidence on the photo (one overlay at a time). When the sky looks
  * clipped the Light line offers "Fix": a popover with the measured shares and one Apply (one Undo step).
  */
+import { colourText } from '../../i18n/areas/colour';
+import { updateSettings, useV3Settings } from './settings';
 import { useEffect, useRef, useState } from 'react';
 import { CHECK_STATUS_MARK, type CheckLine, type PhotoCheck } from '../../core/photoChecks';
 import { planSkyFix, type SkyClipReport } from '../../core/clippedSky';
@@ -52,6 +54,7 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
   onFix: (patch: Partial<PhotoEdit>) => void;
 }) {
   const [fixOpen, setFixOpen] = useState(false);
+  const { mainColours } = useV3Settings();
   return (
     <section className="v3-checks" aria-labelledby="v3-checks-title" data-testid="v3-checks">
       <h3 id="v3-checks-title" className="v3-small-heading">{T.checksTitle}</h3>
@@ -68,6 +71,26 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
                 <p><strong>{T[TITLE[check.id]]}</strong> · <span className="v3-check-word">{known(mark.wordKey)}</span></p>
                 <p>{lineText(check.line)}</p>
                 {check.notes.map((note, index) => <p key={index} className="v3-muted">{lineText(note)}</p>)}
+                {check.id === 'colour' && (
+                  <>
+                    <label className="v3-switch-row">
+                      <input type="checkbox" role="switch" checked={mainColours} data-testid="v3-edit-main-colours"
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          updateSettings((now) => ({ ...now, mainColours: checked }));
+                        }} />
+                      <span>{colourText.mainColours}</span>
+                      <span className="v3-switch-word" aria-hidden="true">{mainColours ? '✓' : ''}</span>
+                    </label>
+                    {mainColours && (check.palette?.length ? (
+                      <ul role="list" aria-label={colourText.mainColours} data-testid="v3-main-colour-list">
+                        {check.palette.map(({ family, strength, share }) => (
+                          <li key={family}>{colourText.paletteItem(colourText.family[family], colourText.strength[strength], colourText.share(100 * share))}</li>
+                        ))}
+                      </ul>
+                    ) : <p className="v3-muted">{colourText.unavailable}</p>)}
+                  </>
+                )}
               </div>
               <div className="v3-check-actions">
                 {showable && (

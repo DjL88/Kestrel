@@ -10,6 +10,7 @@
  * On a computer and a tablet (either way up) Settings is a full page with the tabs down the left; on a phone the tabs are
  * a list you tap into, with ‹ back. Every change applies at once and is kept on this device only.
  */
+import { colourText } from '../../i18n/areas/colour';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { chordLabel, eventChord } from '../../v2/ui/commands/keymap';
 import { LANGUAGES, type LanguageCode } from '../../core/locale';
@@ -218,6 +219,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
               onChange={(calmMotion) => updateSettings((now) => ({ ...now, calmMotion }))} />
             <Switch label={T.calmReadouts} hint={T.calmReadoutsHint} checked={settings.calmReadouts}
               onChange={(calmReadouts) => updateSettings((now) => ({ ...now, calmReadouts }))} />
+            <Switch label={colourText.mainColours} checked={settings.mainColours} testId="v3-settings-main-colours"
+              onChange={(mainColours) => updateSettings((now) => ({ ...now, mainColours }))} />
             <Switch label={T.leftHanded} hint={T.leftHandedHint} checked={settings.leftHanded} testId="v3-left-handed"
               onChange={(leftHanded) => updateSettings((now) => ({ ...now, leftHanded }))} />
           </section>
