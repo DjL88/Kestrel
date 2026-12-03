@@ -96,7 +96,7 @@
 .v3-share-preset-shape { display: inline-block; height: 20px; border: 2px solid currentColor; border-radius: 2px; }
 
 /* Carousel */
-.v3-share-carousel { display: flex; flex-direction: column; gap: 12px; padding: 16px; align-items: flex-start; }
+.v3-share-carousel { width: 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 16px; align-items: flex-start; }
 .v3-share-strip { display: flex; gap: 0; position: relative; }
 .v3-share-strip-panel { position: relative; border-right: 2px dashed var(--text-primary); }
 .v3-share-strip-panel:last-child { border-right: 0; }
@@ -106,6 +106,8 @@
 .v3-share-panel-img { display: block; }
 .v3-share-panel-number { position: absolute; top: 6px; left: 6px; min-width: 24px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; font-size: 13px; text-align: center; }
 .v3-share-joins li { display: flex; align-items: center; gap: 6px; }
+.v3-share-swipe { max-width: 100%; }
+.v3-share-swipe > summary { cursor: pointer; }
 .v3-share-swipe-stage { display: flex; align-items: center; gap: 6px; touch-action: pan-y; }
 .v3-share-count span { min-width: 9ch; text-align: center; font-weight: 700; }
 .v3-share-order li { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
