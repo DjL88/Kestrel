@@ -287,3 +287,27 @@ test('camera and lens from the file: make and model joined once, nothing guessed
   assert.deepEqual(at({ make: 'Canon', model: 'Canon EOS R5' }), { camera: 'Canon EOS R5' });
   assert.deepEqual(at({}), {});
 });
+
+
+test('folded bursts keep the best matching subject or client pick, even when the selected cover does not match', () => {
+  const photos = [
+    p('cover', { groupId: 'burst', groupSize: 4, groupRank: 0 }),
+    p('bird', { groupId: 'burst', groupSize: 4, groupRank: 1 }),
+    p('client-bird', { groupId: 'burst', groupSize: 4, groupRank: 2, picked: true }),
+    p('other-client-bird', { groupId: 'burst', groupSize: 4, groupRank: 3 }),
+    p('single'),
+  ];
+  const birds = new Set(['bird', 'client-bird', 'other-client-bird']);
+  const client = new Set(['client-bird', 'other-client-bird', 'single']);
+  const ids = (list: FP[]) => list.map((photo) => photo.id);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, null, 'cover', (p) => birds.has(p.id))), ['bird']);
+  const both = (p: FP) => birds.has(p.id) && client.has(p.id);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, null, 'cover', both)), ['client-bird']);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, null, 'other-client-bird', both)), ['other-client-bird'],
+    'a matching selected frame remains the representative');
+  assert.deepEqual(ids(visiblePhotos(photos, 'picks', true, null, 'cover', both)), ['client-bird']);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, 'burst', 'cover', both)), ['client-bird', 'other-client-bird']);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', false, null, 'cover', both)), ['client-bird', 'other-client-bird']);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, null, null, () => false)), []);
+  assert.deepEqual(ids(visiblePhotos(photos, 'all', true, null)), ['cover', 'single'], 'clearing filters restores every burst');
+});
