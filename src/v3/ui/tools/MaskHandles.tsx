@@ -14,12 +14,12 @@ import type { Mask } from '../../../core/maskTypes';
 import type { Rgba } from '../checksInput';
 import { OVERLAY_HEX, type OverlayColour, type OverlayStyle } from '../settings';
 import { CanvasLayer } from './CanvasLayer';
+import { maskContourPath } from '../maskContour';
 
 /**
- * The mask's strength as overlay pixels: striped colour with its edge drawn solid, an outline where it crosses half, or
- * grey. Pure.
+ * The filled mask guide in striped colour or greyscale. The 50% contour is a separate vector above it.
  */
-export function overlayPixels(alpha: Float32Array, width: number, height: number, style: OverlayStyle, rgb: [number, number, number]): Uint8ClampedArray {
+function overlayPixels(alpha: Float32Array, width: number, height: number, style: Exclude<OverlayStyle, 'outline'>, rgb: [number, number, number]): Uint8ClampedArray {
   const out = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -28,16 +28,10 @@ export function overlayPixels(alpha: Float32Array, width: number, height: number
       if (style === 'grey') {
         const v = Math.round(a * 255);
         out[o] = v; out[o + 1] = v; out[o + 2] = v; out[o + 3] = 230;
-      } else if (style === 'outline') {
-        const inside = a >= 0.5;
-        const edge = (x > 0 && (alpha[i - 1] >= 0.5) !== inside) || (y > 0 && (alpha[i - width] >= 0.5) !== inside);
-        if (edge) { out[o] = rgb[0]; out[o + 1] = rgb[1]; out[o + 2] = rgb[2]; out[o + 3] = 255; }
       } else if (a > 0.02) {
-        const inside = a >= 0.5;
-        const edge = (x > 0 && (alpha[i - 1] >= 0.5) !== inside) || (y > 0 && (alpha[i - width] >= 0.5) !== inside);
         const stripe = ((x + y) >> 2) % 2 === 0;
         out[o] = rgb[0]; out[o + 1] = rgb[1]; out[o + 2] = rgb[2];
-        out[o + 3] = edge ? 255 : Math.round(a * (stripe ? 200 : 90));
+        out[o + 3] = Math.round(a * (stripe ? 200 : 90));
       }
     }
   }
@@ -70,20 +64,25 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
     return { width, height: picture?.height ?? Math.max(1, Math.round(width * aspect)) };
   }, [picture, aspect]);
   const luma = useMemo(() => (picture ? lumaFromRgba8(picture.data as Uint8ClampedArray) : undefined), [picture]);
+  const alpha = useMemo(() => {
+    if (!show || !selected) return null;
+    const { width, height } = size;
+    return effectiveAlpha({ ...selected, hidden: undefined } as Mask, masks, width, height, {
+      aspect: height / width, view: { x: 0, y: 0, w: 1, h: 1 }, ...(luma && luma.length === width * height ? { luma } : {}),
+    });
+  }, [show, selected, masks, size, luma]);
   useEffect(() => {
     const element = canvas.current;
-    if (!element || !show || !selected) return;
+    if (!element || !alpha || style === 'outline') return;
     const { width, height } = size;
     element.width = width;
     element.height = height;
-    const alpha = effectiveAlpha({ ...selected, hidden: undefined } as Mask, masks, width, height, {
-      aspect: height / width, view: { x: 0, y: 0, w: 1, h: 1 }, ...(luma && luma.length === width * height ? { luma } : {}),
-    });
     const pixels = overlayPixels(alpha, width, height, style, hex(OVERLAY_HEX[colour]));
     element.getContext('2d')?.putImageData(new ImageData(pixels as unknown as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
-  }, [show, selected, masks, size, luma, style, colour]);
+  }, [alpha, size, style, colour]);
 
   const W = 1000, H = 1000 * aspect;
+  const contour = useMemo(() => alpha && style !== 'grey' ? maskContourPath(alpha, size.width, size.height, W, H) : '', [alpha, size, style, W, H]);
   const outline = selected && selected.kind === 'radial' ? (
     <ellipse cx={selected.cx * W} cy={selected.cy * H} rx={selected.rx * W} ry={selected.ry * W}
       transform={`rotate(${selected.angle ?? 0} ${selected.cx * W} ${selected.cy * H})`} className="v3-mask-line is-dashed" />
@@ -102,8 +101,15 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
 
   return (
     <CanvasLayer testId="v3-mask-layer">
-      {show && selected && <canvas ref={canvas} className="v3-mask-overlay" data-style={style} data-testid="v3-mask-overlay" />}
+      {show && selected && style !== 'outline' && <canvas ref={canvas} className="v3-mask-overlay" data-style={style} data-testid="v3-mask-overlay" />}
       <svg className="v3-mask-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height="100%">
+        {contour && (
+          <g data-testid="v3-mask-contour" data-style={style} fill="none" strokeLinecap="round">
+            <path d={contour} vectorEffect="non-scaling-stroke" stroke="rgba(0,0,0,0.75)" strokeWidth="3" />
+            <path d={contour} vectorEffect="non-scaling-stroke" stroke={OVERLAY_HEX[colour]} strokeWidth="1.5"
+              data-testid={style === 'outline' ? 'v3-mask-overlay' : undefined} />
+          </g>
+        )}
         {outline}
         {stroke && stroke.points.length > 0 && (
           <polyline points={stroke.points.map((p) => `${p.x * W},${p.y * H}`).join(' ')} fill="none"
