@@ -23,20 +23,17 @@ export const SECTION_TAB: Readonly<Record<string, SettingsTab>> = {
   'v3-set-appearance': 'appearance', 'v3-set-overlay': 'appearance', 'v3-set-language': 'appearance',
   'v3-set-shortcuts': 'shortcuts',
   'v3-set-gestures': 'peripherals', 'v3-set-controls': 'peripherals', 'v3-set-tether': 'peripherals',
-  'v3-set-own-ai': 'own', 'v3-set-drives': 'own', 'v3-set-packs': 'own', 'v3-set-prewarm': 'own',
-  'v3-set-copy-to': 'files',
+  'v3-set-own-ai': 'own', 'v3-set-drives': 'own', 'v3-set-packs': 'own',
+  'v3-set-copy-to': 'files', 'v3-set-combine': 'files', 'v3-set-prewarm': 'files', 'v3-set-place-names': 'files',
 };
 
 /** The tabs this device shows, in order (owner's table "What goes in each tab, and who sees it"). */
-export function settingsTabsFor({ layout, keyboard, autoCorrect, files = false, asked }: {
+export function settingsTabsFor({ layout, keyboard, autoCorrect, asked }: {
   layout: ShellLayout; keyboard: boolean; autoCorrect: boolean;
-  /** Settings › Files (where originals and finished edits go): shown once its section is given. */
-  files?: boolean;
   asked: SettingsTab | null;
 }): SettingsTab[] {
   return TABS.map(({ tab }) => tab).filter((tab) => {
     if (tab === 'autoCorrect') return autoCorrect;
-    if (tab === 'files') return files;
     if (tab === 'shortcuts') return layout === 'desktop' || layout === 'wide' || keyboard || asked === 'shortcuts';
     return true;
   });
