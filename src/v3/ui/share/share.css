@@ -244,3 +244,9 @@
 .v3-share-card-head .v3-check { min-width: 0; flex: 1 1 auto; }
 .v3-share-card-head .v3-share-card-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .v3-share-tablist { display: contents; }
+
+/* Pick finishing targets without ticking them for Save. The shape and pressed state change, not only the colour. */
+.v3-share-edit-target { flex: none; width: var(--v3-target, 44px); height: var(--v3-target, 44px); }
+.v3-share-edit-target[aria-pressed="true"] { border: 2px solid var(--text-primary); }
+.v3-share-card-head:has(.v3-share-edit-target) .v3-share-tick { flex: 1; min-width: 0; }
+.v3-share-card-head:has(.v3-share-edit-target) .v3-share-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -88,6 +88,8 @@ export interface CanvasProps {
   /** "At each platform's size" is on: a social format's words say the size it is saved at. */
   platformSize?: boolean;
   onFocus: (shapeId: string) => void;
+  editingTargets: readonly string[];
+  onToggleEditingTarget: (shapeId: string) => void;
   onOverride: (shapeId: string, override: ShapeOverride | null) => void;
   onTick: (shapeId: string, on: boolean) => void;
   onVersion: (shapeId: string, version: ShareVersion) => void;
@@ -189,6 +191,7 @@ function ShapeCard({ props, layout, width, height, grip }: { props: CanvasProps;
   const { shape } = layout;
   const name = nameOnPhoto(shape, props.share.shapes);
   const ticked = props.share.selected.includes(shape.id);
+  const editingTarget = props.editingTargets.includes(shape.id);
   const version: ShareVersion = props.share.version[shape.id] === 'overlay' ? 'overlay' : 'clean';
   const finish = useMemo(() => finishOf(props.share, shape.id), [props.share, shape.id]);
   const saved = props.share.overrides[shape.id] ?? null;
@@ -442,6 +445,13 @@ function ShapeCard({ props, layout, width, height, grip }: { props: CanvasProps;
           <PlatformLogo shape={shape} />
           <span className="v3-share-card-name">{name}</span>
         </label>
+        {props.share.shapes.length > 1 && (
+          <button type="button" className="v3-icon-button v3-share-edit-target"
+            aria-label={say('shapeEditTarget', { name })} title={say('shapeEditTarget', { name })}
+            aria-pressed={editingTarget} onClick={() => props.onToggleEditingTarget(shape.id)} data-testid="v3-share-edit-target">
+            <Icon name="edit" />
+          </button>
+        )}
         {shape.id !== 'frame' && (
           <button type="button" className="v3-icon-button v3-share-remove" aria-label={say('shapeRemove', { name })} title={say('shapeRemove', { name })}
             onClick={() => props.onRemove(shape.id)}>✕</button>

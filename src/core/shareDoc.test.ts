@@ -20,13 +20,18 @@ const with45 = () => addShape(newShareDoc(), 'a', 'ig45', undefined, true, ['a',
 
 test('Apply to: selected shapes, all shapes of this photo, or every photo including ones not opened yet', () => {
   let doc = addShape(with45(), 'a', 'ig11', undefined, false);
-  doc = setSelected(doc, 'a', 'frame', false);
-  doc = applyFinish(doc, 'a', null, 'selected', white);
+  doc = setSelected(doc, 'a', 'ig45', false);
+  doc = applyFinish(doc, 'a', 'frame', 'selected', white, [], ['ig45', 'ig11', 'ig11', 'unknown']);
   let p = photoShare(doc, 'a');
   assert.equal(finishOf(p, 'ig45').border.kind, 'warmWhite');
   assert.equal(finishOf(p, 'ig11').border.kind, 'warmWhite');
-  assert.equal(finishOf(p, 'frame').border.kind, 'none', 'an unticked shape is not touched');
-  assert.equal(scopeCount(doc, 'a', 'selected', ['a', 'b']), 2);
+  assert.equal(finishOf(p, 'frame').border.kind, 'none', 'a Save tick does not make an edit target');
+  assert.deepEqual(p.selected, ['frame', 'ig11'], 'an unticked frame can be edited without re-ticking it');
+  assert.equal(scopeCount(doc, 'a', 'selected', ['a', 'b'], ['ig45', 'ig11', 'ig11', 'unknown'], 'frame'), 2);
+  assert.equal(scopeCount(doc, 'a', 'selected', ['a', 'b'], ['deleted'], 'frame'), 1);
+  const fallback = photoShare(applyFinish(doc, 'a', 'frame', 'selected', white, [], ['deleted']), 'a');
+  assert.equal(finishOf(fallback, 'frame').border.kind, 'warmWhite', 'with no selected format, the focused format is edited');
+  assert.equal(scopeCount(doc, 'a', 'selected', [], [], null), 0);
 
   doc = applyFinish(with45(), 'a', null, 'all-shapes', white);
   p = photoShare(doc, 'a');
