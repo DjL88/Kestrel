@@ -59,13 +59,14 @@ function remember(key: string, on: boolean) {
 
 interface Draft { id: string; recipe: PhotoEdit; since: number }
 
-export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport, onCurrent }: {
+export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport, onCurrent, onRemovePhoto }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   /** The pick to open on (Choose's Enter, or the photo you were on in another place); null or a photo that is no longer a pick opens the first pick. */
   startId?: string | null;
   onChoose: () => void;
   onExport: () => void;
+  onRemovePhoto?: (id: string) => void;
   /** The photo on screen, told to the shell so Choose and Share open on it too (owner: "switching windows should maintain the current photo"). */
   onCurrent?: (id: string) => void;
 }) {
@@ -451,7 +452,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <button type="button" className="v3-shell-button" aria-expanded={grid} aria-keyshortcuts="G" onClick={() => setGrid((open) => !open)} data-testid="v3-picks-open">
             <span aria-hidden="true">▦</span><span>{T.picksGrid}</span><kbd className="v3-wide-only">G</kbd>
           </button>
-          <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'} />
+          <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'}
+            onRemovePhoto={onRemovePhoto && engine.projectPhotoRemoval?.(current.id) ? () => onRemovePhoto(current.id) : undefined} />
         </div>
       </PlaceTitle>
       {!phone && !fullScreen && <PlaceTools><FullScreenButton on={fullScreen} onToggle={toggleFullScreen} /></PlaceTools>}

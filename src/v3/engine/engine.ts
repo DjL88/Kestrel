@@ -258,6 +258,10 @@ function keyOf(error: unknown, fallback: string): string {
 
 export function createV3Engine(): V3Engine {
   const recs: Rec[] = [];
+  // Membership is per shoot. Keep records, links and edits intact, but do not expose removed photos as active work.
+  let removedPhotoKeys = new Set<string>();
+  const included = (rec: Rec) => !removedPhotoKeys.has((rec.copyOf ?? rec).key);
+  const activeRecords = () => removedPhotoKeys.size ? recs.filter(included) : recs;
   const byId = new Map<string, Rec>();
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
@@ -306,10 +310,10 @@ export function createV3Engine(): V3Engine {
 
   const snapshot = (): V3Snapshot => {
     if (current) return current;
-    const photos = recs.map((rec) => rec.photo);
+    const photos = activeRecords().map((rec) => rec.photo);
     const counts = countsOf(photos);
     current = {
-      photos, counts, ...(saveState ? { saveState } : {}), importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
+      photos, counts, ...(photos.length !== recs.length ? { removedLoaded: recs.length - photos.length } : {}), ...(saveState ? { saveState } : {}), importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
       jobs: refreshJobs(), detailProgress: detailNow(), editingPaused: editPaused,
       ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
@@ -346,7 +350,7 @@ export function createV3Engine(): V3Engine {
         if (isFinished(next)) delete follow.onStopped; // the saved receipt no longer needs the original selection
       } else {
         // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
-        const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
+        const kept = photos.filter((p) => SETTLED_EDIT.has(p.edit.status) || (p.picked && included(byId.get(p.id)!)));
         if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
         next = editReceipt({ ...job, status: 'running', total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
@@ -489,7 +493,7 @@ export function createV3Engine(): V3Engine {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
-      batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
+      batch: () => activeRecords().filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
     }, serviceAbout))),
   });
   /**
@@ -630,7 +634,7 @@ export function createV3Engine(): V3Engine {
   let likelyOrder: string[] = [];
   const refreshLikely = () => {
     if (disposed) return;
-    const picked = recs.filter((rec) => rec.photo.picked).length;
+    const picked = activeRecords().filter((rec) => rec.photo.picked).length;
     const { limit } = prewarmLimit({
       enabled: readPrewarmEnabled(), picked, memoryBudgetMB: poolPlan().memoryBudgetMB, phone: isPhoneOrTablet(), battery: batteryNow(),
     });
@@ -669,6 +673,10 @@ export function createV3Engine(): V3Engine {
   /** Keep the pipeline's view of a photo current: added once measured with a preview, its role following picks and tiers. */
   function syncPipeline(rec: Rec): void {
     if (disposed) return;
+    if (!included(rec)) {
+      if (inPipeline.delete(rec.id)) pipeline.remove(rec.id);
+      return;
+    }
     const p = rec.photo;
     if (p.stage !== 'measured' || !p.thumbUrl) return;
     if (!inPipeline.has(rec.id)) {
@@ -743,10 +751,36 @@ export function createV3Engine(): V3Engine {
       backupSeed = scope ? loadBackupSeed(scope).catch(() => null) : null;
     }
   };
+  const projectPhotoRemoval = (id: string) => {
+    const root = byId.get(id);
+    // Removing one version must not appear to remove only that version. The action belongs to the original.
+    if (!root || root.copyOf || root.photo.made || !included(root) || snapshot().importing || exportsActive > 0 || !root.photo.restored || saveState === 'failed') return null;
+    return { key: root.key, name: root.file.name };
+  };
+  const setRemovedPhotoKeys = (entries: readonly string[]) => {
+    const next = new Set(entries);
+    const previous = removedPhotoKeys;
+    if (next.size === previous.size && entries.every((key) => previous.has(key))) return;
+    removedPhotoKeys = next;
+    for (const rec of recs) {
+      const key = (rec.copyOf ?? rec).key;
+      if (next.has(key) === previous.has(key)) continue;
+      if (!included(rec)) {
+        unqueue(rec);
+        if (focusId === rec.id) focusId = null;
+      }
+      syncPipeline(rec);
+      if (included(rec)) editRestoredPick(rec);
+    }
+    lastPick = null;
+    scheduleRegroup();
+    changed();
+  };
   const backupProject = async (title: string): Promise<Blob> => {
-    const roots = recs.filter((rec) => !rec.copyOf);
+    const records = activeRecords();
+    const roots = records.filter((rec) => !rec.copyOf);
     if (!roots.length || roots.length > BACKUP_PHOTO_LIMIT || admitHead < admitQueue.length ||
-      recs.some((rec) => rec.photo.stage !== 'measured' || !rec.photo.restored || rec.pendingCopies.length)) {
+      records.some((rec) => rec.photo.stage !== 'measured' || !rec.photo.restored || rec.pendingCopies.length)) {
       throw new Error('Project not ready for backup');
     }
     // Take one consistent collection of the recipes before reading any original.
@@ -995,7 +1029,7 @@ export function createV3Engine(): V3Engine {
 
   /** A pick that came back with its recipe from an earlier session is rendered again once it has been measured. */
   const editRestoredPick = (rec: Rec) => {
-    if (!rec.editRestored || !live(rec) || rec.photo.stage === 'arriving') return;
+    if (!rec.editRestored || !live(rec) || !included(rec) || rec.photo.stage === 'arriving') return;
     if (rec.photo.stage !== 'measured' || rec.touched.edit) { rec.editRestored = false; return; }
     if (!rec.photo.picked) return; // not a pick now: edited if it is picked again by hand
     rec.editRestored = false;
@@ -1402,13 +1436,13 @@ export function createV3Engine(): V3Engine {
    * [cull-real-photos] JPEG id → RAW id for each RAW + JPEG pair (one shot): the RAW is grouped, tiered and picked, its
    * camera JPEG sits beside it untiered. A RAW that could not be read leaves its JPEG a photo of its own.
    */
-  const capturePairs = () => pairCaptures(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).map((rec) => {
+  const capturePairs = () => pairCaptures(activeRecords().filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).map((rec) => {
     return { id: rec.id, name: rec.file.name, folder: folderOf(rec.file), ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
   }));
 
   const regroup = () => {
     const pairs = capturePairs();
-    const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf);
+    const measured = activeRecords().filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf);
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
       const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
@@ -1435,7 +1469,7 @@ export function createV3Engine(): V3Engine {
     // A frame the models found empty while its scene has the subject elsewhere is never Best ("To look at", labelled
     // "No subject found", never set aside), and is not one of the burst tops that set the shoot's Best cut.
     const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0 && !places.get(input.id)?.subjectElsewhere).map((input) => input.score), inputs.length);
-    for (const rec of recs) {
+    for (const rec of activeRecords()) {
       if (rec.copyOf) {
         // A copy sits in its original's place: same burst, scene and tier (it is the same shot).
         const o = rec.copyOf.photo, p = rec.photo;
@@ -1538,7 +1572,7 @@ export function createV3Engine(): V3Engine {
     return count;
   };
 
-  const pickItems = (pairs = capturePairs()): PickItem[] => recs
+  const pickItems = (pairs = capturePairs()): PickItem[] => activeRecords()
       .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf)
       .map((rec) => ({
         // "Your choice": the person's own stars, else the camera's rating from the file, put a photo in first. It never
@@ -1556,7 +1590,7 @@ export function createV3Engine(): V3Engine {
     const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;
     const { ids, summary } = choosePicks(items, { count, spreadBursts: request.spreadBursts !== false, spreadScenes: request.spreadScenes !== false });
     const chosen = new Set(ids);
-    for (const rec of recs) {
+    for (const rec of activeRecords()) {
       if (rec.copyOf) continue; // a copy was made by hand: the suggestion never takes it out
       const picked = chosen.has(rec.id);
       rec.touched.picked = true;
@@ -1584,7 +1618,7 @@ export function createV3Engine(): V3Engine {
     refreshLikely();
   };
 
-  const suggestedCount = () => suggestedPickCount(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).length);
+  const suggestedCount = () => suggestedPickCount(activeRecords().filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).length);
 
   // ---------------------------------------------------------------- edit worker
 
@@ -2284,7 +2318,7 @@ export function createV3Engine(): V3Engine {
     void pumpEdits();
   };
 
-  const editable = (rec: Rec) => rec.photo.stage !== 'unreadable' && rec.photo.kind !== 'unsupported';
+  const editable = (rec: Rec) => included(rec) && rec.photo.stage !== 'unreadable' && rec.photo.kind !== 'unsupported';
   const waitingForEdit = (rec: Rec) => rec.photo.edit.status === 'none' || rec.photo.edit.status === 'failed';
 
   /**
@@ -2756,7 +2790,7 @@ export function createV3Engine(): V3Engine {
   /** Photos found to have no screen preview (a RAW with no mid JPEG inside): never asked again this session. */
   const noScreen = new Set<string>();
 
-  const screenable = (rec: Rec) => live(rec) && rec.photo.stage === 'measured' && !noScreen.has(rec.id);
+  const screenable = (rec: Rec) => live(rec) && included(rec) && rec.photo.stage === 'measured' && !noScreen.has(rec.id);
 
   const stopScreenWorker = () => {
     screenWorker?.terminate();
@@ -3538,7 +3572,7 @@ export function createV3Engine(): V3Engine {
       if (reply.type !== 'exported') throw new Error('msgExportFailed');
       return reply;
     };
-    const exportable = (rec: Rec | undefined): rec is Rec => !!rec && !!saving && rec.photo.stage !== 'unreadable' && rec.kind !== 'unsupported';
+    const exportable = (rec: Rec | undefined): rec is Rec => !!rec && included(rec) && !!saving && rec.photo.stage !== 'unreadable' && rec.kind !== 'unsupported';
     const ahead = new Map<string, Promise<Extract<EditReply, { type: 'exported' }>>>();
     /** Start the next device files (the one about to be saved, then the queue) up to the pool's size. */
     const startAhead = (next: readonly string[]) => {
@@ -3562,7 +3596,7 @@ export function createV3Engine(): V3Engine {
       const rec = byId.get(id);
       progress.current = id;
       report();
-      if (!rec) {
+      if (!rec || !included(rec)) {
         progress.failed.push({ id, message: 'msgPhotoNotFound' });
       } else if (!saving) {
         progress.failed.push({ id, message: 'msgExportFailed' });
@@ -3606,7 +3640,10 @@ export function createV3Engine(): V3Engine {
     // this device). Everything else, and anything the service cannot do, runs here.
     const confirmed = new Set(route?.photoIds ?? []);
     const wholeOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
-    const cloudIds = route && wholeOnly && saving ? ids.filter((id) => confirmed.has(id) && byId.get(id)?.kind === 'raw' && byId.get(id)?.photo.stage !== 'unreadable') : [];
+    const cloudIds = route && wholeOnly && saving ? ids.filter((id) => {
+      const rec = byId.get(id);
+      return rec && included(rec) && confirmed.has(id) && rec.kind === 'raw' && rec.photo.stage !== 'unreadable';
+    }) : [];
     const cloudSet = new Set(cloudIds);
     const deviceQueue = ids.filter((id) => !cloudSet.has(id));
     if (tally) tally.onDevice = deviceQueue.length;
@@ -3804,6 +3841,8 @@ export function createV3Engine(): V3Engine {
     },
     retryPhotoSave: store.flush,
     setBackupProject,
+    projectPhotoRemoval,
+    setRemovedPhotoKeys,
     backupProject,
     addFiles,
     clear,

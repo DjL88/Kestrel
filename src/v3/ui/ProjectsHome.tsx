@@ -19,7 +19,7 @@ const SORT_WORD: Record<V3ProjectSort, 'projectsSortEdited' | 'projectsSortName'
   edited: 'projectsSortEdited', name: 'projectsSortName', created: 'projectsSortCreated',
 };
 
-export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onOpen, onRename, onRemove, onRestore, onPurge, onSort, onSignIn, onDismissHint, onBackUp, onRestoreBackup }: {
+export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onOpen, onRename, onRemove, onRestore, onPurge, onSort, onSignIn, onDismissHint, onBackUp, onRestoreBackup, onRemovedPhotos }: {
   state: V3ProjectsState;
   photosOpen: number;
   /** "Welcome back, Sam" when signed in; null signed out. */
@@ -30,6 +30,7 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
   onRename: (id: string, title: string) => void;
   /** To Recently deleted (30 days). */
   onRemove: (id: string) => void;
+  onRemovedPhotos?: (id: string) => void;
   onRestore: (id: string) => void;
   /** Gone for good from Recently deleted (asked first). */
   onPurge: (id: string) => void;
@@ -99,6 +100,7 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
           <ul className="v3-project-list" aria-labelledby={headingId}>
             {list.map((record) => (
               <ProjectCard key={record.id} record={record} open={record.id === state.activeId && photosOpen > 0}
+                onRemovedPhotos={onRemovedPhotos && record.removedPhotos?.length ? () => onRemovedPhotos(record.id) : undefined}
                 onBackUp={onBackUp && state.activeId === record.id && photosOpen > 0 ? () => onBackUp(record.id) : undefined}
                 onOpen={() => onOpen(record.id)} onRename={(title) => onRename(record.id, title)} onRemove={() => onRemove(record.id)} />
             ))}
@@ -155,13 +157,14 @@ function RecentlyDeleted({ deleted, onRestore, onPurge }: {
   );
 }
 
-function ProjectCard({ record, open, onOpen, onRename, onRemove, onBackUp }: {
+function ProjectCard({ record, open, onOpen, onRename, onRemove, onBackUp, onRemovedPhotos }: {
   record: V3ProjectRecord;
   open: boolean;
   onOpen: () => void;
   onRename: (title: string) => void;
   onRemove: () => void;
   onBackUp?: () => void;
+  onRemovedPhotos?: () => void;
 }) {
   const project = toV2Project(record, editedWhen(record.lastUpdatedAt, Date.now(), language));
   const [menu, setMenu] = useState(false);
@@ -271,6 +274,7 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove, onBackUp }: {
         {menu && (
           <div ref={menuList} role="menu" className="v3-project-menu" onKeyDown={onMenuKey}>
             <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { setMenu(false); setName(record.title); setMode('rename'); }}>{T.projectRename}</button>
+            {onRemovedPhotos && <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { closeMenu(); onRemovedPhotos(); }}>{T.removedPhotosTitle}</button>}
             {onBackUp && <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { closeMenu(); onBackUp(); }}>{T.projectBackupSave}</button>}
             <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { setMenu(false); setMode('remove'); }}>{T.projectRemove}</button>
           </div>

@@ -8,6 +8,7 @@
  * is V2's default hub order (core `sortProjects(…, 'edited')`), written out here because `core/projects.ts` also pulls in
  * the culling engine and its similarity model paths, which V3 must never reach (`src/v3/noModels.test.ts`).
  */
+import type { RemovedProjectPhoto } from '../contract';
 import type { Project } from '../../v2/ui/contract';
 
 export interface V3ProjectRecord {
@@ -20,6 +21,7 @@ export interface V3ProjectRecord {
   edited: number;
   /** A small JPEG data URL (at most COVER_EDGE px), or null. Never the original. */
   cover: string | null;
+  removedPhotos?: RemovedProjectPhoto[];
 }
 
 /** A shoot taken off the list (V2's Recently deleted): kept for RECENTLY_DELETED_DAYS, then gone for good. */
@@ -54,13 +56,38 @@ export const EMPTY_PROJECTS: V3ProjectsState = { projects: [], activeId: null };
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
+// The catalogue already coalesces files by this key; the removal list uses that same identity, only within a shoot.
+const MAX_REMOVED_PHOTOS = 20_000;
+function sanitiseRemovedPhotos(value: unknown): RemovedProjectPhoto[] {
+  if (!Array.isArray(value)) return [];
+  const out = new Map<string, RemovedProjectPhoto>();
+  for (const row of value.slice(0, MAX_REMOVED_PHOTOS)) {
+    if (!row || typeof row !== 'object') continue;
+    const { key, name } = row;
+    if (typeof key === 'string' && key && key.length <= 1024 && typeof name === 'string' && name && name.length <= 512) {
+      out.set(key, { key, name });
+    }
+  }
+  return [...out.values()];
+}
+export function changeRemovedPhotos(state: V3ProjectsState, id: string, added: RemovedProjectPhoto | null, restored: ReadonlySet<string>): V3ProjectsState | null {
+  const project = state.projects.find((p) => p.id === id);
+  if (!project) return null;
+  const rows = (project.removedPhotos ?? []).filter(({ key }) => !restored.has(key));
+  if (added && !rows.some(({ key }) => key === added.key)) rows.unshift(added);
+  if (rows.length > MAX_REMOVED_PHOTOS || sanitiseRemovedPhotos(rows).length !== rows.length) return null;
+  return { ...state, projects: state.projects.map((p) => p.id === id ? { ...p, removedPhotos: rows, ...(added ? { cover: null } : {}) } : p) };
+}
+
 function sanitiseRecord(value: unknown): V3ProjectRecord | null {
   if (!value || typeof value !== 'object') return null;
   const r = value as Record<string, unknown>;
   if (typeof r.id !== 'string' || !r.id || typeof r.title !== 'string') return null;
   if (!isCount(r.createdAt) || !isCount(r.lastUpdatedAt)) return null;
   const cover = typeof r.cover === 'string' && r.cover.startsWith('data:image/') && r.cover.length <= COVER_MAX ? r.cover : null;
+  const removedPhotos = sanitiseRemovedPhotos(r.removedPhotos);
   return {
+    ...(removedPhotos.length ? { removedPhotos } : {}),
     id: r.id, title: r.title.slice(0, 120), createdAt: r.createdAt, lastUpdatedAt: r.lastUpdatedAt,
     photoCount: isCount(r.photoCount) ? Math.floor(r.photoCount) : 0,
     picks: isCount(r.picks) ? Math.floor(r.picks) : 0,
@@ -126,9 +153,9 @@ export interface SessionSummary { photoCount: number; picks: number; edited: num
  * returns the same state object, so nothing is written again. An empty session never wipes a shoot's counts (Forget
  * and New close the photos, they do not undo the work).
  */
-export function recordSession(state: V3ProjectsState, summary: SessionSummary, now: number): V3ProjectsState {
+export function recordSession(state: V3ProjectsState, summary: SessionSummary, now: number, removedLoaded = false): V3ProjectsState {
   const id = state.activeId;
-  if (!id || summary.photoCount <= 0) return state;
+  if (!id || (summary.photoCount <= 0 && !removedLoaded)) return state;
   const at = state.projects.findIndex((p) => p.id === id);
   if (at < 0) return state;
   const before = state.projects[at];

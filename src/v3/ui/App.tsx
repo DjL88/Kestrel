@@ -18,6 +18,7 @@ import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
 import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
 import { EditScreen } from './EditScreen';
+import { RemovedPhotos } from './RemovedPhotos';
 import { ExportScreen } from './ExportScreen';
 import { FilePickers, type FilePickersHandle } from './FilePickers';
 import { commandById, isMacPlatform, type V3CommandId } from './input/commands';
@@ -142,7 +143,29 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
+  const [removedProjectId, setRemovedProjectId] = useState<string | null>(null);
+  const activeRemoved = projects.state.projects.find((project) => project.id === projects.state.activeId)?.removedPhotos;
+  const removedProject = projects.state.projects.find((project) => project.id === removedProjectId);
   useLayoutEffect(() => { engine.setBackupProject?.(projects.state.activeId); }, [engine, projects.state.activeId]);
+  useLayoutEffect(() => { engine.setRemovedPhotoKeys?.(activeRemoved?.map((entry) => entry.key) ?? []); }, [engine, activeRemoved]);
+
+  const removePhoto = (photoId: string) => {
+    const id = projects.state.activeId;
+    const entry = engine.projectPhotoRemoval?.(photoId);
+    if (!id || !entry || !projects.changeRemoved(id, entry, new Set())) { tell('error', T.removedPhotosSaveFailed); return; }
+    engine.setRemovedPhotoKeys?.([entry.key, ...(activeRemoved ?? []).map((row) => row.key)]);
+    tell('info', T.removedPhotosMoved);
+    if (!engine.snapshot().photos.some((photo) => photo.picked)) setPlace('add');
+  };
+  const restoreRemoved = (keys: readonly string[]) => {
+    if (!removedProject) return false;
+    const restored = new Set(keys);
+    if (!projects.changeRemoved(removedProject.id, null, restored)) { tell('error', T.removedPhotosSaveFailed); return false; }
+    const remaining = (removedProject.removedPhotos ?? []).filter(({ key }) => !restored.has(key));
+    if (projects.state.activeId === removedProject.id) engine.setRemovedPhotoKeys?.(remaining.map(({ key }) => key));
+    if (!remaining.length) setRemovedProjectId(null);
+    return true;
+  };
   const backupBusy = useRef(false);
   const restoreInput = useRef<HTMLInputElement>(null);
   const restoreBackup = async (file: File) => {
@@ -325,10 +348,15 @@ export default function App({ engine }: { engine: V3Engine }) {
   const openProject = useCallback((id: string) => {
     const now = engine.snapshot();
     if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
-    if (now.photos.length > 0) engine.clear();
+    if (now.removedLoaded && projects.state.activeId === id && !now.photos.length) {
+      setRemovedProjectId(id);
+      return;
+    }
+    if (now.photos.length > 0 || now.removedLoaded || now.importing) engine.clear();
+    const record = projects.state.projects.find((p) => p.id === id);
+    engine.setRemovedPhotoKeys?.(record?.removedPhotos?.map((row) => row.key) ?? []);
     engine.setBackupProject?.(id);
     projects.activate(id);
-    const record = projects.state.projects.find((p) => p.id === id);
     const name = record?.title ?? '';
     setPlace('add');
     const readd = () => { tell('info', restoredProjectId(id) ? T.projectBackupOriginals : say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
@@ -367,10 +395,10 @@ export default function App({ engine }: { engine: V3Engine }) {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
     relink.cancel(); // an unfinished reopen of another project must not land in this new one
-    if (now.photos.length > 0) {
+    if (now.photos.length > 0 || now.removedLoaded || now.importing) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
-    } else if (open && open.photoCount === 0 && name) {
+    } else if (open && open.photoCount === 0 && !open.removedPhotos?.length && name) {
       // Named before any photos and then named again (the file picker was closed): the empty shoot takes the new name,
       // never a second empty one.
       projects.rename(open.id, name);
@@ -378,6 +406,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       return;
     }
     engine.setBackupProject?.(null);
+    engine.setRemovedPhotoKeys?.([]);
     projects.create(name);
     setPlace('add');
   }, [engine, projects, tell, relink]);
@@ -603,6 +632,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onOpen={openProject}
                       onRename={projects.rename}
                       onBackUp={engine.backupProject && !snapshot.importing && !relink.view?.missing.length ? (id) => { void backUpProject(id); } : undefined}
+                      onRemovedPhotos={setRemovedProjectId}
                       onRestoreBackup={() => restoreInput.current?.click()}
                       onRemove={(id) => {
                         const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
@@ -624,7 +654,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest} clientPicks={clientPicks}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
-                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onRemovePhoto={projects.state.activeId ? removePhoto : undefined} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} projectTitle={projectTitle.current(projects.state.activeId)} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
@@ -661,6 +691,8 @@ export default function App({ engine }: { engine: V3Engine }) {
           <JobsList view={jobs} messages={messages.state} engine={engine} />
           <p><button type="button" className="v3-shell-button" onClick={() => openSettings()}>{T.settingsButton}</button></p>
         </Sheet>
+        {removedProject && <RemovedPhotos name={removedProject.title} rows={removedProject.removedPhotos ?? []}
+          onClose={() => setRemovedProjectId(null)} onRestore={restoreRemoved} />}
         <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}

@@ -656,7 +656,12 @@ export interface V3DetailProgress {
  */
 export const EDITING_ALL_JOB = 'editing-all';
 
+/** A project membership entry; no file path or image data. */
+export interface RemovedProjectPhoto { key: string; name: string }
+
 export interface V3Snapshot {
+  /** Photos already loaded but removed from this shoot, including their versions. */
+  removedLoaded?: number;
   photos: V3Photo[];
   /** Local photo edits and choices only (not export, project locations or account sync). */
   saveState?: 'saved' | 'saving' | 'failed';
@@ -719,6 +724,8 @@ export interface V3Engine {
   retryPhotoSave?(): Promise<void>;
 
   /** Isolate restored-project edits from the existing catalogue. Set before opening any originals in that project. */
+  projectPhotoRemoval?(id: string): RemovedProjectPhoto | null;
+  setRemovedPhotoKeys?(keys: readonly string[]): void;
   setBackupProject?(id: string | null): void;
   /** Metadata-only snapshot of the open shoot, checking the original bytes for later recovery. */
   backupProject?(title: string): Promise<Blob>;
