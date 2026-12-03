@@ -3390,10 +3390,15 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
-  /** Stop all background editing of picks, job or not: what is queued leaves the queue; the photo being edited finishes. */
+  /** A batch can count a pick that was also requested separately. Stop the batch, not that request. */
+  const stopQueuedBatchPick = (rec: Rec) => {
+    if (rec.photo.edit.status === 'queued' && analyseLane(rec) === 'background' && !rec.exportWanted) unqueue(rec);
+  };
+
+  /** Stop queued background editing; a photo already being edited finishes. */
   const stopAllEditing = () => {
     if (editJobId) { const job = jobs.get(editJobId); if (job && !isFinished(job)) { stopJob(editJobId); return; } }
-    for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+    for (const rec of recs) stopQueuedBatchPick(rec);
     editPaused = false;
     changed();
   };
@@ -3441,9 +3446,12 @@ export function createV3Engine(): V3Engine {
       return;
     }
     if (job.kind === 'edit-best') {
-      // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
+      // Only this batch's waiting background picks leave the queue. Their decisions and picks are untouched.
       const follow = jobPhotos.get(jobId);
-      for (const id of follow?.ids ?? []) { const rec = byId.get(id); if (rec && rec.photo.edit.status === 'queued') unqueue(rec); }
+      for (const id of follow?.ids ?? []) {
+        const rec = byId.get(id);
+        if (rec) stopQueuedBatchPick(rec);
+      }
       const photos = (follow?.ids ?? []).map((pid) => byId.get(pid)?.photo).filter((p): p is V3Photo => !!p);
       putJob(editReceipt(job, photos, Date.now(), true));
       if (editJobId === jobId) { editJobId = null; editPaused = false; }
