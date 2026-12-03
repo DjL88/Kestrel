@@ -299,7 +299,8 @@ test('docking (V2 behaviour): the Edit panel docks right, left, floats and colla
   await cycleDock(page);
   await expect(panel).toHaveAttribute('data-dock', 'left');
   expect((await panel.boundingBox())!.x).toBeLessThan((await photo.boundingBox())!.x);
-  await expect(page.getByTestId('v3-message').filter({ hasText: 'Panel docked on the left.' })).toBeVisible();
+  // No message for docking (owner, 3 Dec 2026): the panel moving is the answer.
+  await expect(page.getByTestId('v3-message').filter({ hasText: /^Panel (docked|floating|collapsed)/ })).toHaveCount(0);
 
   // V2: a docked panel's header is not a drag handle; dragging it leaves the panel docked.
   const dockedHead = (await panel.locator('.v3-dock-title').boundingBox())!;

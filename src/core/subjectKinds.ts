@@ -65,8 +65,11 @@ const FINDER_LIVING: ReadonlySet<string> = new Set(['bird', 'cat', 'dog', 'horse
  * "Vehicle", and no species named because the river label made the photo non-living.
  *
  * - The finder boxed a bird or an animal: a background label (landscape, the sea, the sky, a building, a plant or a
- *   flower), a person or a car describes the setting or is wrong, so it is dropped. An aircraft label stands (a distant
- *   aircraft is often boxed as a bird, and `livingSubjectFrom` trusts the labels there), as does any animal label.
+ *   flower), a person, a car or a boat describes the setting or is wrong, so it is dropped (the finder sees boats well,
+ *   so a boat it called a bird is the water around it; owner's Windows test, 3 Dec 2026: birds labelled Boats). An
+ *   aircraft label stands (a distant aircraft is often boxed as a bird, and `livingSubjectFrom` trusts the labels
+ *   there), unless a living label is near-tied with it: then the box and that label agree, and it leads. Any animal
+ *   label stands.
  * - The finder looked and boxed nothing: a person or a car is not claimed, since it sees both well. Background labels
  *   and an aircraft (a speck it missed) stand.
  * - No finder answer on this device (`finderRan` false: switched off, not installed, failed): the labels stand alone.
@@ -77,7 +80,16 @@ export function labelsTheSubjectAllows<L extends KindLabel>(labels: readonly L[]
   const kind = kindOfLabels(labels);
   if (!kind || !finderRan) return [...labels];
   const boxed = subject && (subject.source === 'detector' || subject.source === 'detector-at-focus') ? subject.label?.toLowerCase() ?? null : null;
-  if (boxed && FINDER_LIVING.has(boxed)) return BACKGROUND_KINDS.has(kind) || FINDER_SEES.has(kind) ? [] : [...labels];
+  if (boxed && FINDER_LIVING.has(boxed)) {
+    if (BACKGROUND_KINDS.has(kind) || FINDER_SEES.has(kind) || kind === 'boat') return [];
+    // Owner's Windows test, 3 Dec 2026: birds labelled Aircraft. When a living label is also among the near-tied labels,
+    // the finder's box and that label agree, so it leads; a distant aircraft with no living reading keeps its label.
+    if (kind === 'aircraft' || kind === 'helicopter') {
+      const living = labels.findIndex((label) => { const k = KIND_OF_LABEL[label.label]; return k !== undefined && LIVING.has(k) && !BACKGROUND_KINDS.has(k); });
+      if (living > 0) return [labels[living], ...labels.filter((_, i) => i !== living)];
+    }
+    return [...labels];
+  }
   if (!boxed && FINDER_SEES.has(kind)) return [];
   return [...labels];
 }

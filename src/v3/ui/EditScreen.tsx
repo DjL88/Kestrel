@@ -17,7 +17,7 @@ import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { keptViewOf, nextZoomScale, panForNavigator, scaleForPercent, type KeptView } from './canvasView';
-import { cropMiddle, eyeModelAsk, eyeZoomAim, zoomSubjectBox, zoomTargetOf, type EyeZoomPlace, type EyeZoomWhy, type ModelEyeAnswer, type ZoomTarget } from '../engine/eyeZoomChain';
+import { cropMiddle, eyeModelAsk, eyeZoomAim, zoomSubjectBox, zoomTargetOf, type ModelEyeAnswer, type ZoomTarget } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
 import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu';
@@ -260,7 +260,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     // Exactly what the label said: the same known answer, never a new look on the press.
     const aim = eyeZoomAim(lookAsk, eyeAnswer, photo.exif.focusBox, cropMiddle(photo.edit.framing, width, height), sureSubjectBox);
     zoomToPoint(1, aim.x, aim.y, g, photo.id);
-    tell('info', aim.why ? `${T[EYE_WHY[aim.why]]} ${T[EYE_PLACE[aim.on]]}` : T[EYE_PLACE[aim.on]]);
+    // No message (owner, 3 Dec 2026: "why tell the user?"): the button already names where it goes (Zoom to eye, focus
+    // or subject), and the view moving there is the answer.
     // Where it went and why, for the timing proof (tests/v3-eye-model-real.spec.ts): the file name and the point only.
     try { performance.mark('v3:zoom-eye', { detail: { photo: photo.name, on: aim.on, why: aim.why, x: aim.x, y: aim.y } }); } catch { /* no performance API */ }
   };
@@ -503,13 +504,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   );
 }
 
-/** What Zoom to eye says (eyeZoomChain.ts `eyeZoomAim`): where the view went, and why it is not an eye. */
-const EYE_PLACE = { eye: 'zoomModelEye', focus: 'zoomOnFocus', subject: 'zoomOnSubject', middle: 'zoomOnMiddle', cropMiddle: 'zoomOnCropMiddle' } as const satisfies Record<EyeZoomPlace, string>;
 /** What the Zoom button says it will do for this photo (owner, 2 Dec 2026): eye, focus, subject or centre. */
 const ZOOM_WORD = { eye: 'zoomEye', focus: 'zoomToFocus', subject: 'zoomToSubject', centre: 'zoomToCentre' } as const satisfies Record<ZoomTarget, string>;
 /** How long after a photo opens in Edit the eyes pack looks (low priority: the picture and the sliders come first). */
 const EYE_LOOK_DELAY_MS = 800;
-const EYE_WHY = { noEye: 'zoomWhyNoEye', bird: 'zoomWhyBird', notMammal: 'zoomWhyNotMammal', noPack: 'zoomWhyNoPack', noSubject: 'zoomWhyNoSubject' } as const satisfies Record<EyeZoomWhy, string>;
 
 /** The histogram is open at rest on a computer (any height); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {

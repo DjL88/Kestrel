@@ -18,8 +18,6 @@
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { chordLabel } from '../../../v2/ui/commands/keymap';
-import { isMacPlatform } from '../input/commands';
 import { useShell } from '../shellContext';
 import { ShellIcon, type ShellIconName } from '../ShellIcons';
 import { T, say } from '../text';
@@ -38,9 +36,6 @@ const PLACE_WORDS: readonly { place: DockPlace; icon: ShellIconName; label: 'doc
   { place: 'collapsed', icon: 'collapse', label: 'dockCollapse' },
 ];
 
-const MESSAGE: Record<DockPlace, 'msgDockRight' | 'msgDockLeft' | 'msgDockFloat' | 'msgDockCollapsed'> = {
-  right: 'msgDockRight', left: 'msgDockLeft', float: 'msgDockFloat', collapsed: 'msgDockCollapsed',
-};
 
 function bounds(): FloatBounds {
   const width = typeof window === 'undefined' ? 1280 : window.innerWidth;
@@ -78,7 +73,7 @@ export function DockLayout({ panelId, title, panel, children, className = '', em
   children: ReactNode;
   className?: string;
 }) {
-  const { layout, docks, say: tell } = useShell();
+  const { layout, docks } = useShell();
   const [state, update] = useDockState(panelId, layout);
   const shown = shownDock(state, layout, sheet ?? layout === 'phone');
   const panelRef = useRef<HTMLElement>(null);
@@ -92,8 +87,9 @@ export function DockLayout({ panelId, title, panel, children, className = '', em
       const start = firstFloatPosition(bounds());
       return { place: next, x: start.x, y: start.y };
     });
-    tell('info', next === 'collapsed' ? say(MESSAGE[next], { keys: chordLabel('Mod+Shift+KeyD', isMacPlatform()) }) : T[MESSAGE[next]]);
-  }, [update, tell]);
+    // No message (owner, 3 Dec 2026: "we don't need messages for docking/undocking"): the panel moving is the answer, and
+    // its dock buttons say where it is (aria-pressed) for screen readers.
+  }, [update]);
 
   // Ctrl/Cmd+Shift+D reaches this panel through the shell's dock registry.
   const latest = useRef({ state, place });

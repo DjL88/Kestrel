@@ -254,6 +254,14 @@ export function EditPicture({
           </div>
         </PictureFrame>
         <PixelDebug source={source} size={sourcePx} upscale={upscale} status={edit.status} timing={edit.timing} pool={engine.developPool?.()} />
+        {/* While the picture's quality is still being made (owner, 3 Dec 2026: "a spinner or something to show a photo's
+            quality is rendering"): a small chip in the photo's corner with a turning ring and the same short words as the
+            row below; calm motion shows a still "…". Not for a failure, which keeps its warning and Try again below. */}
+        {!before && (after || draft) && ((alert && !alert.failed) || (!alert && render.state !== 'exact')) && (
+          <p className="v3-canvas-busy" data-testid="v3-canvas-busy" aria-hidden="true">
+            <span className="v3-busy">{alert ? alert.short : T.renderRefining}</span>
+          </p>
+        )}
         {/* V2's frame label, just above the photo's top edge in the canvas's margin; never over the picture (it is left
             out when the photo meets the top, and while zoomed). */}
         {frameLabel && (
