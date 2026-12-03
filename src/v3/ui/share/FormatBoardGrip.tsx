@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { say } from '../text';
-import './formatBoard.css';
 
 export interface BoardOffset { x: number; y: number }
 export const ZERO_BOARD_OFFSET: BoardOffset = { x: 0, y: 0 };

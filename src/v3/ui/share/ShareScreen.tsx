@@ -53,6 +53,8 @@ import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
 import { startVideoJob, videoSupport } from './videoSave';
 import { useCloudSave } from './CloudConfirm';
+import './formatBoard.css';
+import './formatActions.css';
 import './share.css';
 import './formatPicker.css';
 // V2's favourite fonts for overlay rows and signatures, bundled (SIL OFL) so a font looks the same offline and in every
