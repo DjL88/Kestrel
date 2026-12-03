@@ -194,13 +194,23 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     setView(null);
   }, []);
 
-  const attach = useCallback((projectId: string, pairs: { missing: V3FileLocation; file: V3FileLocation }[]) => {
+  const attach = useCallback(async (projectId: string, pairs: { missing: V3FileLocation; file: V3FileLocation }[]) => {
     if (!pairs.length) return;
+    const mine = generation.current;
     engine.addFiles(pairs.map(({ missing, file }) => fileAt(relinkedLocation(missing, file))));
-    chain.current = chain.current.then(async () => store.write(projectId, rememberRelinked(await store.read(projectId), pairs))).catch(() => undefined);
     const keys = new Set(pairs.map(({ missing }) => photoKey(missing)));
     setView((now) => (now?.projectId === projectId ? { ...now, missing: now.missing.filter((file) => !keys.has(photoKey(file))) } : now));
-  }, [engine, store]);
+    const committed = chain.current.then(async () => {
+      const prior = await store.read(projectId);
+      if (generation.current !== mine) return false;
+      return store.writeConfirmed(projectId, rememberRelinked(prior, pairs));
+    }).catch(() => false);
+    chain.current = committed;
+    const saved = await committed;
+    if (generation.current !== mine) return;
+    if (saved) tell('done', say('msgRelinked', { count: pairs.length }));
+    else tell('error', T.msgRelinkNotSaved);
+  }, [engine, store, tell]);
 
   /** Choose a folder; attach the sure matches, ask about the rest. Answers how many photos it attached. */
   const relink = useCallback(async (): Promise<number> => {
@@ -216,9 +226,9 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
       if (generation.current !== mine) return 0;
       // Only the photos that are here hold their paths: a missing photo's own path (a disk plugged back in) is offered.
       const result = matchRelink(now.missing, found, pathsInUse(list, now.missing));
-      attach(now.projectId, result.attach);
-      if (result.attach.length) tell('done', say('msgRelinked', { count: result.attach.length }));
-      else if (!result.ask.length) tell('info', T.msgRelinkNone);
+      await attach(now.projectId, result.attach);
+      if (generation.current !== mine) return 0;
+      if (!result.attach.length && !result.ask.length) tell('info', T.msgRelinkNone);
       setView((v) => (v && v.projectId === now.projectId ? { ...v, questions: result.ask } : v));
       return result.attach.length;
     } catch {
@@ -251,10 +261,10 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   /** The person's answer to one question: a file to use, or null to skip (the photo stays not found). */
   const answer = useCallback((question: RelinkQuestion, file: V3FileLocation | null) => {
     const projectId = latest.current?.projectId;
-    if (file && projectId) { attach(projectId, [{ missing: question.missing, file }]); tell('done', say('msgRelinked', { count: 1 })); }
+    if (file && projectId) void attach(projectId, [{ missing: question.missing, file }]);
     // The chosen file is taken away from every other question, so two photos never read one original.
     setView((v) => (v ? { ...v, questions: answerRelink(v.questions, question, file) } : v));
-  }, [attach, tell]);
+  }, [attach]);
 
   const hide = useCallback(() => setView(null), []);
   /**

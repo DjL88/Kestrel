@@ -18,6 +18,7 @@ export const relink = {
   relinkUseThis: "Use this file",
   relinkSkip: "Skip",
   msgRelinked: "Relinked: {count}.",
+  msgRelinkNotSaved: "Photo locations could not be saved. You may need to find them again.",
   msgRelinkNone: "No file there has the same name and size.",
   msgReopenMissing: "{name}: {count} not found where they were. Find them on Add, or carry on without them.",
   msgReopenDropped: "{count} photos dropped in earlier could not be remembered. Add them again to see them.",
