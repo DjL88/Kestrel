@@ -74,7 +74,7 @@ async function addFrames(page: Page, names: string[], data: string[]) {
 
 /** Settings › Combine photos: the preview switch, off until turned on. */
 async function turnOnCombine(page: Page) {
-  await openV3SettingsTab(page, 'own'); // the Combine photos switch is under Bring your own
+  await openV3SettingsTab(page, 'files');
   const sheet = page.getByTestId('v3-settings');
   await expect(sheet).toBeVisible();
   const toggle = sheet.getByTestId('v3-combine-switch');

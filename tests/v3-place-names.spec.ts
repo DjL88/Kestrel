@@ -103,8 +103,7 @@ test('Share overlay {Place}: the GPS place is offered, the person\'s words win, 
 
 test('Settings › Place names: putting the place in saved files is off until turned on', async ({ page }) => {
   const { errors } = await open(page);
-  // Settings lives in the account menu on every layout (#2221); Place names is on its Appearance tab (#2223).
-  await openV3SettingsTab(page, 'appearance');
+  await openV3SettingsTab(page, 'files');
   const sw = page.getByTestId('v3-place-in-files');
   await sw.scrollIntoViewIfNeeded();
   await expect(sw).not.toBeChecked();

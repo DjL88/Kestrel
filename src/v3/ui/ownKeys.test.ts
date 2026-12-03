@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chordsFor, resolveV3Command, type V3CommandId } from './input/commands';
 import { assignKeys, canChoose, editableCommands, isChanged, keyConflicts, sanitiseKeyOverrides, usualKeys } from './input/ownKeys';
-import { settingsTabsFor } from './settingsTabs';
+import { SECTION_TAB, settingsTabsFor } from './settingsTabs';
 
 const none = new Set<V3CommandId>();
 
@@ -55,17 +55,16 @@ test('Shortcuts: keys a place or the browser keeps cannot be chosen, and saved j
 
 test('Settings tabs: each device shows what it can use, in the wireframe order', () => {
   assert.deepEqual(settingsTabsFor({ layout: 'desktop', keyboard: false, autoCorrect: false, asked: null }),
-    ['account', 'appearance', 'shortcuts', 'peripherals', 'own']);
+    ['account', 'appearance', 'files', 'shortcuts', 'peripherals', 'own']);
   assert.deepEqual(settingsTabsFor({ layout: 'wide', keyboard: false, autoCorrect: true, asked: null }),
-    ['account', 'appearance', 'autoCorrect', 'shortcuts', 'peripherals', 'own']);
+    ['account', 'appearance', 'files', 'autoCorrect', 'shortcuts', 'peripherals', 'own']);
   // Tablet and phone: Shortcuts only with a keyboard (or when asked for by name, from the menu or ?).
-  assert.deepEqual(settingsTabsFor({ layout: 'phone', keyboard: false, autoCorrect: false, asked: null }), ['account', 'appearance', 'peripherals', 'own']);
+  assert.deepEqual(settingsTabsFor({ layout: 'phone', keyboard: false, autoCorrect: false, asked: null }), ['account', 'appearance', 'files', 'peripherals', 'own']);
   assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: true, autoCorrect: false, asked: null }).includes('shortcuts'));
   assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: false, autoCorrect: false, asked: 'shortcuts' }).includes('shortcuts'));
 });
 
-test('Settings tabs: Files shows (after Appearance) only once its section is given', () => {
-  assert.ok(!settingsTabsFor({ layout: 'desktop', keyboard: false, autoCorrect: false, asked: null }).includes('files'));
-  assert.deepEqual(settingsTabsFor({ layout: 'phone', keyboard: false, autoCorrect: false, files: true, asked: null }),
-    ['account', 'appearance', 'files', 'peripherals', 'own']);
+test('Settings section links route workflow preferences to Files and providers to Bring your own', () => {
+  for (const section of ['copy-to', 'combine', 'prewarm', 'place-names']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'files');
+  for (const section of ['own-ai', 'drives', 'packs']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'own');
 });

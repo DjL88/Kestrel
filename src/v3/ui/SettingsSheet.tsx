@@ -6,7 +6,8 @@
  * - Shortcuts: every key, editable (ShortcutsSection.tsx). On a computer always; on a tablet or phone only with a keyboard.
  * - Peripherals: only what this device can use. Computer: macro keys and dials, game controllers, pen tablets (and
  *   gestures on a touch screen). Tablet: gestures, pencil, and the keyboard's pads when one is seen. Phone: gestures.
- * - Bring your own: Your own AI, the built-in model downloads, Getting ready.
+ * - Files: copying, combining and preparing photos, and place names in saved files.
+ * - Bring your own: Your own AI, connected drives and built-in model downloads.
  * On a computer and a tablet (either way up) Settings is a full page with the tabs down the left; on a phone the tabs are
  * a list you tap into, with ‹ back. Every change applies at once and is kept on this device only.
  */
@@ -104,7 +105,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   usage?: ReactNode;
   /** Settings › Auto Correct (AutoCorrectSection.tsx); the tab shows only when it is given. */
   autoCorrect?: ReactNode;
-  /** Settings › Files: where originals and finished edits go (the tethering lane's CopyToSection); the tab shows only when given. */
+  /** Optional Copy to section in Settings › Files, where copies of originals and finished edits go. */
   files?: ReactNode;
   onClose: () => void;
   isMac: boolean;
@@ -124,7 +125,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const tabList = useRef<HTMLDivElement>(null);
   const phone = layout === 'phone';
-  const shown = settingsTabsFor({ layout, keyboard, autoCorrect: autoCorrect !== null, files: files !== null, asked: tab });
+  const shown = settingsTabsFor({ layout, keyboard, autoCorrect: autoCorrect !== null, asked: tab });
   const current: SettingsTab | null = tab && shown.includes(tab) ? tab : phone ? null : 'account';
 
   // Opened at About (Help › Build information… on the desktop app): bring it into view, calmly.
@@ -243,12 +244,6 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
               options={OVERLAY_STYLES.map((style) => ({ value: style, label: T[STYLE_WORDS[style]] }))}
               onChange={(style) => updateSettings((now) => ({ ...now, overlay: { ...now.overlay, style } }))} />
           </section>
-          <section className="v3-settings-section" aria-labelledby="v3-set-place-names">
-            <h3 id="v3-set-place-names">{T.placeNamesHeading}</h3>
-            <p className="v3-muted">{T.placeNamesNote}</p>
-            <Switch label={T.placeInFilesSwitch} hint={T.placeInFilesNote} checked={placeInFiles} testId="v3-place-in-files"
-              onChange={(on) => setPlaceInFiles(savePlaceInFiles(on))} />
-          </section>
           {/* Only behind the 'gpu-finish' flag (off by default): until the engine wiring lands, the choice reaches nothing
               the edit picture uses, so showing it to everyone would promise behaviour that does not exist yet. */}
           {gpuFinishFlagOn() && (
@@ -263,7 +258,27 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         </>
       );
       case 'autoCorrect': return autoCorrect;
-      case 'files': return files;
+      case 'files': return (
+        <>
+          {files}
+          <section className="v3-settings-section" aria-labelledby="v3-set-combine">
+            <h3 id="v3-set-combine">{T.combineJob}</h3>
+            <Switch label={T.combineSettingsSwitch} hint={T.combineSettingsNote} checked={settings.combinePhotos} testId="v3-combine-switch"
+              onChange={(combinePhotos) => updateSettings((now) => ({ ...now, combinePhotos }))} />
+          </section>
+          <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">
+            <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
+            <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
+              onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
+          </section>
+          <section className="v3-settings-section" aria-labelledby="v3-set-place-names">
+            <h3 id="v3-set-place-names">{T.placeNamesHeading}</h3>
+            <p className="v3-muted">{T.placeNamesNote}</p>
+            <Switch label={T.placeInFilesSwitch} hint={T.placeInFilesNote} checked={placeInFiles} testId="v3-place-in-files"
+              onChange={(on) => setPlaceInFiles(savePlaceInFiles(on))} />
+          </section>
+        </>
+      );
       case 'shortcuts': return <ShortcutsSection isMac={isMac} onDone={onLearnt} />;
       case 'peripherals': return (
         <>
@@ -319,18 +334,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       case 'own': return (
         <>
           <AiSection />
-          <section className="v3-settings-section" aria-labelledby="v3-set-combine">
-            <h3 id="v3-set-combine">{T.combineJob}</h3>
-            <Switch label={T.combineSettingsSwitch} hint={T.combineSettingsNote} checked={settings.combinePhotos} testId="v3-combine-switch"
-              onChange={(combinePhotos) => updateSettings((now) => ({ ...now, combinePhotos }))} />
-          </section>
           <DrivesSection />
           <PacksSection open={open} />
-          <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">
-            <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
-            <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
-              onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
-          </section>
         </>
       );
       default: return null;
@@ -364,7 +369,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
                 <li key={which}>
                   <button type="button" className="v3-settings-list-item" onClick={() => onTab(which)} data-testid={`v3-settings-tab-${which}`}>
                     <ShellIcon name={words.icon} />
-                    <span className="v3-settings-list-text"><span>{T[words.label]}</span><span className="v3-muted">{T[words.note]}</span></span>
+                    <span className="v3-settings-list-text"><span>{T[words.label]}</span>{(which !== 'files' || files !== null) && <span className="v3-muted">{T[words.note]}</span>}</span>
                     <ShellIcon name="next" size={18} />
                   </button>
                 </li>
