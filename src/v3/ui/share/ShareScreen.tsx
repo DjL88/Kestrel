@@ -19,7 +19,7 @@ import { drawnRows } from '../../../core/overlayRows';
 import { nameWordOptions, useNameRulesVersion } from '../../../v2/ui/utils/nameRules';
 import { alignPlace, changeShapeFinish, copyOverlay, overtypeRows, pasteOverlay, safeAreaFor, type HAlign, type OverlayClip, type VAlign } from '../../../core/overlayPlace';
 import {
-  addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setSharePlace, setVersion, withMarkLock,
+  addShape, applyFinish, duplicateShape, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setSharePlace, setVersion, withMarkLock,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
 import { usePlanState } from '../plans';
@@ -524,6 +524,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         onVersion={(shapeId, version) => { setFocus(shapeId); change((d) => setVersion(d, current.id, shapeId, version)); }}
         onRemove={(shapeId) => { change((d) => removeShape(d, current.id, shapeId)); if (focus === shapeId) setFocus('frame'); }}
         onAdd={() => setAdding(true)}
+        onDuplicate={(shapeId) => {
+          const copy = duplicateShape(storedDoc, current.id, shapeId);
+          if (!copy) return;
+          change(() => copy.doc);
+          setFocus(copy.shapeId);
+        }}
         onPlace={(shapeId, what, place) => { setFocus(shapeId); change((d) => applyFinish(d, current.id, shapeId, scope, (f) => (what === 'text'
           ? { ...f, overlay: { ...f.overlay, at: place.at, free: place.free } }
           : { ...f, watermark: { ...f.watermark, at: place.at, free: place.free } }), allIds)); }}

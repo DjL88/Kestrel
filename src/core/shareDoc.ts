@@ -58,6 +58,8 @@ export interface ShareFinish {
 
 export type ShareVersion = 'clean' | 'overlay';
 
+export const MAX_SHARE_SHAPES = 80;
+
 export interface PhotoShare {
   shapes: ShareShape[];
   /** Ticked shapes: saved, and the "Selected shapes" for Apply to. */
@@ -238,6 +240,24 @@ export function addShape(doc: ShareDoc, photoId: string, preset: SharePresetId, 
   return { template: add(doc.template), photos };
 }
 
+/** Copy this photo's shape, not its source photo or the shared template. */
+export function duplicateShape(doc: ShareDoc, photoId: string, shapeId: string): { doc: ShareDoc; shapeId: string } | null {
+  const photo = photoShare(doc, photoId);
+  const at = photo.shapes.findIndex((shape) => shape.id === shapeId);
+  // Kept share setups read up to 80 shapes. A copy must not disappear on reopening.
+  if (at < 0 || photo.shapes.length >= MAX_SHARE_SHAPES) return null;
+  const original = photo.shapes[at];
+  const id = newShapeId(original.preset, photo.shapes.map((shape) => shape.id));
+  photo.shapes.splice(at + 1, 0, { ...original, id });
+  if (photo.selected.includes(shapeId)) photo.selected = photo.shapes.map((shape) => shape.id)
+    .filter((candidate) => candidate === id || photo.selected.includes(candidate));
+  const override = photo.overrides[shapeId];
+  if (override) photo.overrides[id] = { ...override };
+  if (photo.finish[shapeId]) photo.finish[id] = finishOf(photo, shapeId);
+  if (photo.version[shapeId]) photo.version[id] = photo.version[shapeId];
+  return { doc: { ...doc, photos: { ...doc.photos, [photoId]: photo } }, shapeId: id };
+}
+
 /** Remove a shape from this photo. Your frame always stays. */
 export function removeShape(doc: ShareDoc, photoId: string, shapeId: string): ShareDoc {
   if (shapeId === 'frame') return doc;
@@ -323,7 +343,7 @@ export function cleanPhotoShare(value: unknown): PhotoShare | null {
   const v = value as Partial<Record<keyof PhotoShare, unknown>>;
   if (!Array.isArray(v.shapes)) return null;
   const shapes: ShareShape[] = [];
-  for (const raw of v.shapes.slice(0, 80)) {
+  for (const raw of v.shapes.slice(0, MAX_SHARE_SHAPES)) {
     const s = raw as Partial<ShareShape> | null;
     if (!s || typeof s.id !== 'string' || !s.id || s.id.length > 40 || shapes.some((x) => x.id === s.id)) continue;
     if (s.preset === 'custom') {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addShape, applyFinish, commit, finishOf, hasOverlay, newShareDoc, photoShare, redo, removeShape, scopeCount, setOverride, setSelected,
+  addShape, applyFinish, cleanPhotoShare, commit, duplicateShape, finishOf, hasOverlay, newShareDoc, photoShare, redo, removeShape, scopeCount, setOverride, setSelected,
   setVersion, shareOutputs, startHistory, undo, DEFAULT_FINISH, type ShareFinish,
 } from './shareDoc';
 
@@ -91,4 +91,28 @@ test('files: each ticked shape in its shown version, plus the overlay copy when 
   assert.equal(shareOutputs(bare, ['a'], true).length, 2);
   const none = setSelected(setSelected(doc, 'a', 'frame', false), 'a', 'ig45', false);
   assert.equal(shareOutputs(none, ['a'], true).length, 0);
+});
+
+test('duplicating one format preserves its recipe under an independent stored ID', () => {
+  let doc = with45();
+  doc = setOverride(doc, 'a', 'ig45', { cx: 0.6, cy: 0.4, zoom: 2 });
+  doc = applyFinish(doc, 'a', null, 'selected', white);
+  doc = setVersion(doc, 'a', 'ig45', 'overlay');
+  const copy = duplicateShape(doc, 'a', 'ig45');
+  assert.ok(copy);
+  assert.equal(copy.shapeId, 'ig45-2');
+  const kept = cleanPhotoShare(JSON.parse(JSON.stringify(photoShare(copy.doc, 'a'))))!;
+  assert.deepEqual(kept.shapes.map(({ id }) => id), ['frame', 'ig45', 'ig45-2']);
+  assert.deepEqual(kept.overrides['ig45-2'], kept.overrides.ig45);
+  assert.deepEqual(kept.finish['ig45-2'], kept.finish.ig45);
+  assert.equal(kept.version['ig45-2'], 'overlay');
+  assert.deepEqual(kept.selected, ['frame', 'ig45', 'ig45-2']);
+  assert.deepEqual(photoShare(copy.doc, 'b'), photoShare(doc, 'b'));
+  const moved = setOverride(copy.doc, 'a', 'ig45-2', { cx: 0.4, cy: 0.5, zoom: 3 });
+  assert.equal(photoShare(moved, 'a').overrides.ig45.zoom, 2);
+  assert.equal(photoShare(moved, 'a').overrides['ig45-2'].zoom, 3);
+  assert.equal(undo(commit(startHistory(doc), copy.doc)).present, doc);
+  assert.equal(duplicateShape(doc, 'a', 'not-there'), null);
+  const unchecked = duplicateShape(setSelected(doc, 'a', 'ig45', false), 'a', 'ig45')!;
+  assert.ok(!photoShare(unchecked.doc, 'a').selected.includes(unchecked.shapeId));
 });

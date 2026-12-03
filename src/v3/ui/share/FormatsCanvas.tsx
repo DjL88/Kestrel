@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { nudgePlace, safeAreaFor, shownLines, snapPlace, type FracBox, type GuideKind, type SnapGuide } from '../../../core/overlayPlace';
 import { placeDrop, type NinePoint, type OverlayFacts } from '../../../core/overlayRows';
-import { finishOf, type PhotoShare, type ShareFinish, type ShareVersion } from '../../../core/shareDoc';
+import { finishOf, MAX_SHARE_SHAPES, type PhotoShare, type ShareFinish, type ShareVersion } from '../../../core/shareDoc';
 import { dragOverride, PLATFORM_NAMES, platformFit, platformPixels, presetById, printSizeName, ratioLabel, type ShareShape } from '../../../core/shareShapes';
 import type { ShapeOverride } from '../../../core/v3Framing';
 import { Icon } from '../Icons';
@@ -18,6 +18,7 @@ import { T, num, say, type TextKey } from '../text';
 import { PlatformLogo } from './PlatformLogo';
 import { FormatBoardGrip, ZERO_BOARD_OFFSET, type BoardOffset } from './FormatBoardGrip';
 import { drawShape, fontsReady, type Box, type DrawnParts, type DrawSource } from './shareDraw';
+import './formatActions.css';
 
 const PRESET_WORDS: Record<string, TextKey> = { frame: 'presetFrame', wide169: 'presetWide169', r32: 'presetR32' };
 
@@ -31,6 +32,14 @@ export function shapeName(shape: ShareShape): string {
   const print = printSizeName(shape.preset);
   if (print) return say('shapePrint', { size: print });
   return T[PRESET_WORDS[shape.preset] ?? 'presetFrame'];
+}
+
+/** Give identical-looking copies distinct labels without changing the preset or its export dimensions. */
+function nameOnPhoto(shape: ShareShape, shapes: readonly ShareShape[]): string {
+  const before = shapes.slice(0, shapes.findIndex((item) => item.id === shape.id));
+  const n = 1 + before.filter((item) => item.preset === shape.preset && item.aspect === shape.aspect).length;
+  const name = shapeName(shape);
+  return n > 1 ? `${name} · ${num(n)}` : name;
 }
 
 const FIT_WORDS: Record<string, TextKey> = {
@@ -84,6 +93,7 @@ export interface CanvasProps {
   onVersion: (shapeId: string, version: ShareVersion) => void;
   onRemove: (shapeId: string) => void;
   onAdd: () => void;
+  onDuplicate: (shapeId: string) => void;
   /** Text or mark dragged on the photo: snapped to a nine point, or placed freely. */
   onPlace: (shapeId: string, what: 'text' | 'mark', place: { at: NinePoint; free: { x: number; y: number } | null }) => void;
   /** Snap while dragging (Share › Snap). Alt held while dragging places freely either way. */
@@ -177,7 +187,7 @@ type Gesture =
 /** A shape card: tick, name and remove above; the preview (drag to reframe, pinch or Ctrl+scroll to zoom, drag text); size, framing words, zoom and versions below. */
 function ShapeCard({ props, layout, width, height, grip }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number; grip?: ReactNode }) {
   const { shape } = layout;
-  const name = shapeName(shape);
+  const name = nameOnPhoto(shape, props.share.shapes);
   const ticked = props.share.selected.includes(shape.id);
   const version: ShareVersion = props.share.version[shape.id] === 'overlay' ? 'overlay' : 'clean';
   const finish = useMemo(() => finishOf(props.share, shape.id), [props.share, shape.id]);
@@ -515,6 +525,23 @@ function ShapeCard({ props, layout, width, height, grip }: { props: CanvasProps;
   );
 }
 
+/** Actions for the preview in focus, kept outside the pannable and zoomable surface. */
+function FormatActions({ props, shape }: { props: CanvasProps; shape?: ShareShape }) {
+  const name = shape ? nameOnPhoto(shape, props.share.shapes) : null;
+  return (
+    <div className="v3-format-actions" data-testid="v3-format-actions" role="group" aria-label={T.shareCanvasLabel}>
+      <button type="button" className="v3-button v3-small" onClick={props.onAdd} data-testid="v3-share-add">
+        <Icon name="add" /><span>{T.shareAddShape}</span>
+      </button>
+      <button type="button" className="v3-button v3-small" onClick={() => shape && props.onDuplicate(shape.id)}
+        disabled={!shape || props.share.shapes.length >= MAX_SHARE_SHAPES} aria-label={name ? `${T.shareDuplicateShape} · ${name}` : T.shareDuplicateShape}
+        data-testid="v3-share-duplicate">
+        <Icon name="copy" /><span>{T.shareDuplicateShape}</span>
+      </button>
+    </div>
+  );
+}
+
 const ROW_HEIGHT = 230;
 /** A card's words and buttons under or over its photo (name, tick, size, fit, versions), in screen pixels. */
 const CARD_CHROME = 168;
@@ -691,7 +718,7 @@ function BoardFormats(props: CanvasProps) {
         <button type="button" className="v3-button v3-small" aria-label={T.shareZoomIn} title={T.shareZoomIn} onClick={() => zoomAt(1.25)}><Icon name="zoomIn" /></button>
         <button type="button" className="v3-button v3-small" onClick={() => fitAll()}><Icon name="fit" /><span>{T.shareFitAll}</span></button>
         {moved && <button type="button" className="v3-button v3-small" onClick={tidy} data-testid="v3-share-tidy-board">{T.shareTidyFormatBoard}</button>}
-        <button type="button" className="v3-button v3-small" onClick={props.onAdd} data-testid="v3-share-add"><Icon name="add" /><span>{T.shareAddShape}</span></button>
+        <FormatActions props={props} shape={(props.layouts.find(({ shape }) => shape.id === props.focus) ?? props.layouts[0])?.shape} />
       </div>
     </div>
   );
@@ -714,18 +741,18 @@ function PhoneFormats(props: CanvasProps) {
   return (
     <div className="v3-share-phone" ref={box}>
       <div className="v3-share-chips">
-        {/* Only the tabs are in the tablist (axe: aria-required-children); + Add and the extras sit beside it. */}
+        {/* Only the tabs are in the tablist (axe: aria-required-children). */}
         <div role="tablist" aria-label={T.shareCanvasLabel} className="v3-share-tablist">
         {props.layouts.map((l) => (
           <button key={l.shape.id} type="button" role="tab" aria-selected={l.shape.id === layout.shape.id} className="v3-share-chip"
             onClick={() => props.onFocus(l.shape.id)}>
-            {props.share.selected.includes(l.shape.id) ? '✓ ' : ''}{shapeName(l.shape)}
+            {props.share.selected.includes(l.shape.id) ? '✓ ' : ''}{nameOnPhoto(l.shape, props.share.shapes)}
           </button>
         ))}
         </div>
-        <button type="button" className="v3-share-chip" onClick={props.onAdd} data-testid="v3-share-add">+ {T.shareCustomAdd}</button>
         {props.extra}
       </div>
+      <FormatActions props={props} shape={layout.shape} />
       <div className="v3-share-phone-stage"
         onPointerDown={(event) => { swipe.current = { x: event.clientX, y: event.clientY }; }}
         onPointerUp={(event) => {

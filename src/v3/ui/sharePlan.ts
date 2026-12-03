@@ -119,7 +119,7 @@ export function photoFacts(photo: Pick<V3Photo, 'name' | 'exif' | 'rating'>, pla
 
 /** The one file the engine's export job makes for a photo: Your frame, clean, unmoved and with no border (full size, JPEG or 16-bit TIFF). */
 export function isEngineFile(shape: ShareShape, share: PhotoShare, overlay: boolean): boolean {
-  if (shape.preset !== 'frame' || overlay) return false;
+  if (shape.id !== 'frame' || shape.preset !== 'frame' || overlay) return false;
   const finish = finishOf(share, shape.id);
   return !share.overrides[shape.id] && (finish.border.kind === 'none' || finish.border.width <= 0);
 }
