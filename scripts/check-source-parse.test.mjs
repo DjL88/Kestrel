@@ -45,3 +45,21 @@ test('TypeScript 7-safe check does not require the removed JavaScript compiler A
     'export const Another = (): JSX.Element => <span>Works</span>;');
   assert.deepEqual(issues, []);
 });
+
+test('source stems must not collide in a case-insensitive extensionless import', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kestrel-module-stem-'));
+  try {
+    // Extensions differ, so both fixture files can coexist even on Windows.
+    writeFileSync(join(root, 'PrintPhoto.tsx'), 'export const PrintPhoto = () => <div />;');
+    writeFileSync(join(root, 'printPhoto.ts'), 'export const prepare = () => {};');
+    mkdirSync(join(root, 'other'));
+    writeFileSync(join(root, 'other', 'PrintPhoto.tsx'), 'export const Other = () => <div />;');
+    const { failures } = await inspectSource(root);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].code, 'AMBIGUOUS_MODULE_STEM');
+    assert.match(failures[0].message, /PrintPhoto\.tsx/);
+    assert.match(failures[0].message, /printPhoto\.ts/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

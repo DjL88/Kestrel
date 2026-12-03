@@ -3,7 +3,7 @@ import { PRINT_PAPERS, printLayout, type PrintPaper } from '../../../core/printL
 import { language } from '../../../i18n/messages';
 import { Sheet } from '../Sheet';
 import { T, say } from '../text';
-import { preparePrintPage, type PrintPhotoPage } from './printPhoto';
+import { preparePrintPage, type PrintPhotoPage } from './printPhotoPage';
 
 const centimetres = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 
