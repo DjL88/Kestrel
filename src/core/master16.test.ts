@@ -614,3 +614,13 @@ test('threaded stage: no helpers means one thread, and no own denoise never asks
   assert.equal(asked, 0, 'helpers are not started for a recipe without the own denoise');
   assert.deepEqual(plain.data, plainRef.data);
 });
+
+test('full-precision preview and export accept valid lens colour edits and reject malformed strengths', () => {
+  const lateralCa = { red: -1, blue: 0.5 };
+  const defringe = { purple: 1, green: 0 };
+  assert.equal(master16Blocker({ ...DEFAULT_EDIT, lateralCa }, undefined), null);
+  assert.equal(master16Blocker({ ...DEFAULT_EDIT, defringe }, undefined), null);
+  assert.equal(master16Blocker({ ...DEFAULT_EDIT, lateralCa, defringe }, DEFAULT_FRAMING), null);
+  assert.match(master16Blocker({ ...DEFAULT_EDIT, lateralCa: { ...lateralCa, red: -1.01 } }, undefined) ?? '', /colour edge correction is invalid/);
+  assert.match(master16Blocker({ ...DEFAULT_EDIT, defringe: { ...defringe, green: Number.NaN } }, undefined) ?? '', /fringe removal is invalid/);
+});

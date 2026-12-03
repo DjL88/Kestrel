@@ -10,13 +10,15 @@ import type { EditTabSlotProps } from '../editTabSlots';
 import { useSnapshot } from '../useEngine';
 import { T } from '../text';
 import { detailWords } from '../editStatus';
+import { LensFringeControls } from './LensFringeControls';
 import { ToolFrame } from './toolKit';
 
 export function showSubjectAt100(): void {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD', bubbles: true }));
 }
 
-export function DetailTool({ engine, id, photo, onBack }: EditTabSlotProps & { onBack: () => void }) {
+export function DetailTool(props: EditTabSlotProps & { onBack: () => void }) {
+  const { engine, id, photo, onBack } = props;
   const snapshot = useSnapshot(engine);
   const ready = photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot';
   const progress = snapshot.detailProgress && snapshot.detailProgress.id === id ? snapshot.detailProgress : null;
@@ -30,6 +32,7 @@ export function DetailTool({ engine, id, photo, onBack }: EditTabSlotProps & { o
       <p className="v3-muted v3-tool-hint">{ready ? T.detailWhat : T.detailNotReady}</p>
       {ready && <p className="v3-muted v3-tool-hint">{T.detailFirst}</p>}
       {said && <p className="v3-tool-note" role="status" data-testid="v3-detail-busy">{said.word}</p>}
+      {ready && <LensFringeControls key={id} {...props} />}
     </ToolFrame>
   );
 }

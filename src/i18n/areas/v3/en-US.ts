@@ -3,6 +3,12 @@ import type { source } from './source';
 
 /** US English: only the words that differ from British English. */
 export const enUS: AreaTranslation<typeof source> = {
+  fringeHeading: "Color fringes",
+  fringeHelp: "Lenses can leave thin colored outlines on edges: red, cyan, blue or yellow towards the corners, and purple or green on dark edges against a bright sky. These controls take them away. The photo itself is never changed.",
+  fringePurpleHelp: "Takes the color out of purple and violet outlines beside strong edges, such as branches against a bright sky. Purple areas away from strong edges keep their color.",
+  fringeGreenHelp: "Takes the color out of green outlines beside strong edges. Green areas away from strong edges keep their color.",
+  fringeRedHelp: "Moves the red channel in or out from the centre.",
+  fringeBlueHelp: "Moves the blue channel in or out from the centre.",
   maskPopPick: "Pick color from photo",
   maskPopPickHint: "Click or tap a color. With the keyboard, use the arrows, then press Enter.",
   maskPopPickPoint: "Keep color at this point",
