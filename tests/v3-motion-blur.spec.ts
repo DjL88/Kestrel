@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 import { openEdit } from './v3-edit-helpers';
 
@@ -47,8 +48,10 @@ test('Masks: Motion blur changes visible pixels after a keyboard commit and Undo
   await page.keyboard.press('Control+Shift+z');
   await expect.poll(snapshot, { timeout: 30_000 }).toBe(blurred);
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click();
   await page.getByRole('radio', { name: 'JPEG', exact: true }).click();
+  await closeSaveSettings(page);
   const download = page.waitForEvent('download');
   await page.getByTestId('v3-share-save').click();
   const path = await (await download).path();

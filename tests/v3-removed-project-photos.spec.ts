@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectExportReady } from './v3-share-helpers';
 
 const place = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name });
 const editPicks = (page: Page, n: number) => page.getByRole('button', { name: new RegExp(`^Edit ${n} picks?\\b`) }).click({ timeout: 60_000 });
@@ -89,7 +90,7 @@ test('removed photos stay out of a shoot after restart and restore one or all wi
   await remove();
   await expect(page.getByTestId('v3-edit-position')).toContainText('of 1');
   await place(page, /^Export/).click();
-  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 60_000 });
+  await expectExportReady(page, 1, 60_000);
   await place(page, /^Edit/).click();
   await exact(page);
   await remove(); // Removing the last available photo lands on Add, not a stale Edit canvas.

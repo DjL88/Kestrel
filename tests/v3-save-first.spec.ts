@@ -1,4 +1,5 @@
 import { expect, test, type Download } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { addEditPhotos } from './v3-edit-helpers';
 
 // A save the person asks for goes ahead of the background "Editing your best" batch (release-candidate walkthrough,
@@ -13,7 +14,9 @@ const COUNT = 10;
 /** Start a one-photo save on Share and wait for its download: the time from the press to the file. */
 async function timeSave(page: import('@playwright/test').Page, downloads: Download[]): Promise<number> {
   const before = downloads.length;
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click();
+  await closeSaveSettings(page);
   const started = Date.now();
   const t0 = await page.evaluate(() => performance.now());
   await page.getByTestId('v3-share-save').click();
@@ -47,7 +50,7 @@ test('a save goes ahead of the background batch edit', async ({ page }, testInfo
   const duringMs = await timeSave(page, downloads);
 
   // Then again once every pick is edited: nothing in the background.
-  await expect(page.getByRole('radio', { name: `All ${COUNT} ready` })).toBeVisible({ timeout: 300_000 });
+  await expectExportReady(page, COUNT, 300_000);
   const afterMs = await timeSave(page, downloads);
 
   const lockWaits = await page.evaluate(() => performance.getEntriesByName('v3:lock-wait')

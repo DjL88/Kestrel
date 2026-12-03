@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 
 // InFlight V3 Share, V2's saving refinements back, simpler (owner, 1 Dec 2026: "no backward steps"):
@@ -73,7 +74,7 @@ async function addAndShare(page: Page, photo: Buffer) {
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
-  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeAttached({ timeout: 180_000 });
+  await expectExportReady(page, 1, 180_000);
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });
 }
 
@@ -160,11 +161,12 @@ test("Save as ZIP holds every file; At each platform's size makes Instagram 1,08
   await expect(card).toContainText('1,600 × 2,000 · full size', { timeout: 180_000 });
   await expect(card).toContainText('Instagram shows about 1,080 × 1,350');
 
-  await openPanel(page);
+  await openSaveSettings(page);
   await page.getByTestId('v3-share-platform-size').check();
   await expect(card).toContainText('saved at 1,080 × 1,350 for Instagram');
   await page.getByTestId('v3-share-into-zip').click();
   await expect(page.getByTestId('v3-share-into-zip')).toHaveAttribute('aria-checked', 'true');
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 180_000 }).toBe(1);
   expect(downloads[0].suggestedFilename()).toMatch(/^inflight-share-\d{4}-\d{2}-\d{2}\.zip$/);
@@ -178,7 +180,10 @@ test("Save as ZIP holds every file; At each platform's size makes Instagram 1,08
   await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 2 files');
 
   // Save again: the same photo, now as separate files.
+  await openSaveSettings(page);
   await page.getByTestId('v3-share-into-files').click();
+  await closeSaveSettings(page);
+  await openPanel(page);
   const again = page.getByTestId('v3-share-save-again');
   await expect(again).toBeVisible();
   await expect(again).toHaveAttribute('title', /same photo again/);

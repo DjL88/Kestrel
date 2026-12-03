@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { expectExportReady } from './v3-share-helpers';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -70,7 +71,7 @@ async function saveFromShare(page: Page, photo: 'nef' | 'jpeg') {
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
-  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 300_000 });
+  await expectExportReady(page, 1, 300_000);
   await page.getByTestId('v3-share-save').click();
 }
 

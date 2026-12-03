@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -49,7 +50,7 @@ async function toShare(page: Page, count: number) {
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
-  await expect(page.getByRole('radio', { name: `All ${count} ready` })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, count, 180_000);
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });
   return errors;
 }
@@ -203,7 +204,9 @@ test('Watermark library: the kite, a signature in a chosen font and your own PNG
   expect(stored).toBe(2);
 
   // Save both photos: ONE Jobs item with one progress bar, every file at full size (clean + with the kite).
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'All 2 ready' }).click();
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(4);
   const progress = page.getByTestId('v3-share-progress').first();

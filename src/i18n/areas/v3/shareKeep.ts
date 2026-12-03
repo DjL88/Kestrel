@@ -4,6 +4,7 @@
  * source for the drafts in `shareKeepDrafts.ts`. Labels 1–3 words, hints one short line.
  */
 export const shareKeep = {
+  saveSettings: "Save settings",
   saveAsHeading: "Save as",
   saveAsTip: "Each file on its own, or all of them in one ZIP",
   saveAsFiles: "Files",

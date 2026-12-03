@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { expectExportReady } from './v3-share-helpers';
 import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -65,7 +66,7 @@ async function toShareWithRaws(page: Page) {
   await page.getByRole('button', { name: /^Edit 3 picks\b/ }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
-  await expect(page.getByRole('radio', { name: 'All 3 ready' })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, 3, 180_000);
 }
 
 test('cloud processing: off by default, asks per save, sends only RAWs, falls back per file, says where each ran', async ({ page }, testInfo) => {

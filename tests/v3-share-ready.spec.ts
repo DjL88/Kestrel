@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { addEditPhotos } from './v3-edit-helpers';
 
 test('Formats only offers batch Save when photos are ready; This photo can prepare one', async ({ page }) => {
@@ -35,6 +36,7 @@ test('Formats only offers batch Save when photos are ready; This photo can prepa
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
 
   const save = page.getByTestId('v3-share-save');
+  await openSaveSettings(page);
   const batch = page.getByRole('radio', { name: 'No photos ready' });
   const one = page.getByRole('radio', { name: 'This photo' });
   await expect(batch).toBeChecked();
@@ -48,11 +50,13 @@ test('Formats only offers batch Save when photos are ready; This photo can prepa
   await expect(save).toBeDisabled();
 
   await one.click();
+  await closeSaveSettings(page);
   await save.click();
   await expect(page.getByTestId('v3-share-progress')).toBeVisible();
   await page.evaluate(() => (window as Window & { releasePhotoEdits?: () => void }).releasePhotoEdits?.());
   await expect.poll(() => page.evaluate(() => (window as Window & { savedJpeg?: string }).savedJpeg ?? ''), { timeout: 60_000 }).toMatch(/edit-1.*\.jpg$/);
   await expect(page.getByTestId('v3-share-progress')).toContainText(/Saved 1 file from 1 photo/);
+  await openSaveSettings(page);
   const ready = page.getByRole('radio', { name: 'All 1 ready' });
   await ready.click({ timeout: 60_000 });
   await expect(ready).toBeChecked();

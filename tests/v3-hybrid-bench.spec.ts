@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -75,17 +76,19 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   const tMeasured = Date.now();
   await edit.click();
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
-  const ready = page.getByRole('radio', { name: `All ${picks} ready` });
+  const ready = page.getByTestId('v3-share-save-settings');
   const consent = page.getByTestId('v3-stage-consent-send');
   let consented = false;
-  while (!(await ready.isVisible().catch(() => false))) {
+  while ((await ready.getAttribute('data-ready-count').catch(() => null)) !== String(picks)) {
     // Edit previews ask for the batch once Edit starts; the benchmark confirms it as a person would.
     if (await consent.isVisible().catch(() => false)) { await consent.click(); consented = true; console.log(`[${mode}] edit previews batch confirmed`); }
     console.log(`[${mode}] editing ${Math.round((Date.now() - tMeasured) / 1000)} s: ${(await words(page, 'v3-jobs-bar')).slice(0, 160)}`);
     await page.waitForTimeout(15_000);
   }
   const tEdited = Date.now();
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: /JPEG/ }).first().click();
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   let saveConfirmed = false;
   if (cloud && mode !== 'offline') {

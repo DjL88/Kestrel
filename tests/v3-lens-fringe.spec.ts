@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectExportReady } from './v3-share-helpers';
 
 async function openFringe(page: Page, phone: boolean) {
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
@@ -81,7 +82,7 @@ test('lens colour controls undo, reopen and change the exported photo', async ({
 
   const exportJpeg = async (nth: number) => {
     await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
-    await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 60_000 });
+    await expectExportReady(page, 1, 60_000);
     await page.getByTestId(nth === 1 ? 'v3-share-save' : 'v3-share-save-again').click();
     await expect(page.getByTestId('v3-share-progress')).toContainText('Saved 1 file from 1 photo', { timeout: 30_000 });
     const read = () => page.evaluate(() => (window as Window & { fringeExports?: number[] }).fringeExports ?? []);

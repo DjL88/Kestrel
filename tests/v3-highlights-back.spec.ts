@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
@@ -56,8 +57,10 @@ async function saveFullSize(page: Page, timeoutMs: number): Promise<{ sha256: st
   page.on('download', listen);
   await page.getByTestId('v3-share-photo').first().click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place'), { timeout: 30_000 }).toBe('share');
+  await openSaveSettings(page);
   const thisPhoto = page.getByRole('radio', { name: 'This photo' });
   if (await thisPhoto.count()) await thisPhoto.first().click();
+  await closeSaveSettings(page);
   const save = page.getByTestId('v3-share-save');
   await expect(save).toBeEnabled({ timeout: timeoutMs });
   const started = Date.now();

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Download, type Page } from '@playwright/test';
@@ -108,7 +109,7 @@ const tab = async (page: Page, name: string) => {
 async function toShare(page: Page) {
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => place(page)).toBe('share');
-  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 600_000 });
+  await expectExportReady(page, 1, 600_000);
 }
 
 async function toEdit(page: Page) {
@@ -118,9 +119,11 @@ async function toEdit(page: Page) {
 
 /** Save this photo full size as `file` and return the file's bytes. */
 async function save(page: Page, file: 'JPEG' | 'TIFF'): Promise<{ bytes: Buffer; name: string }> {
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });
   // The buttons read "JPEG" and "16-bit TIFF".
   await page.getByRole('radio', { name: file === 'JPEG' ? 'JPEG' : /TIFF/ }).click({ timeout: 60_000 });
+  await closeSaveSettings(page);
   const button = page.getByTestId('v3-share-save');
   const enabled = await button.isEnabled({ timeout: 1_000 }).catch(() => false)
     || await expect(button).toBeEnabled({ timeout: 300_000 }).then(() => true, () => false);
@@ -174,11 +177,15 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   expect(jpegHasExif(jpeg.bytes), 'no camera EXIF without an opt-in').toBe(false);
 
   // (c) camera details only when opted in: the same save with "Include camera details" carries the original's own EXIF.
+  await openSaveSettings(page);
   const details = page.getByTestId('v3-share-camera-details');
   await expect(details, 'off unless the person turns it on').not.toBeChecked();
   await details.check();
+  await closeSaveSettings(page);
   const withDetails = await save(page, 'JPEG');
+  await openSaveSettings(page);
   await details.uncheck();
+  await closeSaveSettings(page);
   const nef = await exifr.parse(NEF, { tiff: true, exif: true, translateValues: false, reviveValues: false });
   const got = await exifr.parse(withDetails.bytes, { tiff: true, exif: true, gps: true, translateValues: false, reviveValues: false });
   log(`JPEG with camera details: Model "${got?.Model}", lens "${got?.LensModel}", ${got?.ExposureTime} s f/${got?.FNumber} ISO ${got?.ISO} ${got?.FocalLength} mm, taken ${got?.DateTimeOriginal}${got?.OffsetTimeOriginal ? ` ${got.OffsetTimeOriginal}` : ''} (NEF says ${nef?.DateTimeOriginal}), Orientation ${got?.Orientation}, GPS ${got?.GPSLatitude === undefined ? 'none' : 'PRESENT'}, ICC ${readColourTag(new Uint8Array(withDetails.bytes)).kind}`);
@@ -329,8 +336,10 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   // (d) a save stopped as it starts: no file, and the receipt says so.
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });
   await page.getByRole('radio', { name: 'JPEG' }).click({ timeout: 60_000 });
+  await closeSaveSettings(page);
   await page.getByTestId('v3-share-save').click();
   const stop = page.getByTestId('v3-job-stop').first();
   // Jobs opens from the rail where it is shown, else from the Jobs bar's own toggle (the layout moves it; #2156). While a

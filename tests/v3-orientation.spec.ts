@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { closeSaveSettings, expectExportReady, openSaveSettings } from './v3-share-helpers';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -46,9 +47,11 @@ async function addFlagless(page: Page) {
 async function savedJpegSize(page: Page) {
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => place(page)).toBe('share');
-  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 180_000 });
+  await expectExportReady(page, 1, 180_000);
+  await openSaveSettings(page);
   await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });
   await page.getByRole('radio', { name: 'JPEG' }).click({ timeout: 60_000 });
+  await closeSaveSettings(page);
   const button = page.getByTestId('v3-share-save');
   await expect(button).toBeEnabled({ timeout: 120_000 });
   const download = page.waitForEvent('download', { timeout: 180_000 });
