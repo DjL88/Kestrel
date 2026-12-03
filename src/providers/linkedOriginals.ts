@@ -251,13 +251,24 @@ export function linkedRangeOpener(path: string, expectedSize: number | undefined
 }
 
 /** Ask the desktop app to choose photos. They are linked, not copied. */
-export async function pickPhotosNatively(): Promise<PickedPhoto[] | 'cancelled'> {
+export async function pickPhotosNatively(onUnreadable?: (name: string) => void): Promise<PickedPhoto[] | 'cancelled'> {
   if (!isDesktopApp()) return 'cancelled';
   const { open } = await import('@tauri-apps/plugin-dialog');
   const chosen = await open({ multiple: true, directory: false, title: 'Choose photos', filters: [{ name: 'Photos', extensions }] });
   const paths = Array.isArray(chosen) ? chosen : typeof chosen === 'string' ? [chosen] : [];
   if (!paths.length) return 'cancelled';
-  return Promise.all(paths.map((path) => linkedPhoto(path)));
+  if (!onUnreadable) return Promise.all(paths.map((path) => linkedPhoto(path)));
+  const photos: PickedPhoto[] = [];
+  // An unavailable file (e.g. a card was removed) must not discard the other explicitly selected originals.
+  for (let index = 0; index < paths.length; index += 8) {
+    const batch = paths.slice(index, index + 8);
+    const results = await Promise.allSettled(batch.map((path) => linkedPhoto(path)));
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') photos.push(result.value);
+      else onUnreadable(baseName(batch[i]));
+    });
+  }
+  return photos;
 }
 
 /** Choose a folder and link photographs throughout its nested shoot folders.
