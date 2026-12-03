@@ -121,7 +121,9 @@ test('workingEdgeFor: 2560 px or the screen\'s Fit edge, up to MAX_WORKING_EDGE 
   assert.equal(workingEdgeFor(z8, null), WORKING_EDGE, 'unknown screen: as before');
   assert.equal(workingEdgeFor(z8, { width: 2880, height: 1620 }), WORKING_EDGE, 'the owner\'s screen needs 2430: 2560 already covers it');
   assert.equal(workingEdgeFor(z8, { width: 3840, height: 2160 }), 3240, '4K at Fit full screen: never enlarged');
-  assert.equal(workingEdgeFor(z8, { width: 5120, height: 2880 }), MAX_WORKING_EDGE, '5K: capped');
+  assert.equal(workingEdgeFor(z8, { width: 5120, height: 2880 }), 4320, '5K: enough real pixels for Fit');
+  assert.equal(workingEdgeFor(z8, { width: 6016, height: 3384 }), 5076, '6K');
+  assert.equal(workingEdgeFor(z8, { width: 10000, height: 8000 }), MAX_WORKING_EDGE, 'extreme screens retain a memory bound');
   assert.equal(workingEdgeFor({ width: 3000, height: 2000 }, { width: 3840, height: 2160 }), 3000, 'never past the picture');
   assert.equal(workingEdgeFor({ width: 1200, height: 800 }, null), 1200, 'a small picture stays its size');
 });
@@ -144,20 +146,61 @@ test('a half develop is kept only when it is big enough for this screen at Fit',
   // 16 MP on the owner's 2880 × 1620 screen: Fit shows 2446 px, the half has 2464: kept.
   const owner = develops(picture(4928, 3264), picture(2464, 1632));
   assert.equal((await developRawFor(false, owner.d, null, { width: 2880, height: 1620 })).develop, 'half');
-  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, { width: 2880, height: 1620 }), HALF_MIN_EDGE);
-  // 24 MP on 4K: Fit full screen is 3246 px, the half 3024 (93%): kept, one half develop, never a second full one.
+  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, { width: 2880, height: 1620 }), 2446);
+  // 24 MP on 4K: even a 7% shortfall must use the full develop, never enlarge missing detail.
   const z6 = develops(picture(6048, 4024), picture(3024, 2012));
-  assert.equal((await developRawFor(false, z6.d, null, fourK)).develop, 'half');
-  assert.deepEqual(z6.calls, { full: 0, half: 1 });
+  assert.equal((await developRawFor(false, z6.d, null, fourK)).develop, 'full');
+  assert.deepEqual(z6.calls, { full: 1, half: 1 });
   const z6Known = develops(picture(6048, 4024), picture(3024, 2012));
-  assert.equal((await developRawFor(false, z6Known.d, { width: 6048, height: 4024 }, fourK)).develop, 'half');
-  assert.deepEqual(z6Known.calls, { full: 0, half: 1 });
-  // 45 MP on 5K: capped at 4096, the half 4128 kept.
+  assert.equal((await developRawFor(false, z6Known.d, { width: 6048, height: 4024 }, fourK)).develop, 'full');
+  assert.deepEqual(z6Known.calls, { full: 1, half: 0 });
+  // 45 MP on 5K: Fit needs 4320 real pixels, so 4128 is insufficient.
   const z8 = develops();
-  assert.equal((await developRawFor(false, z8.d, { width: 8256, height: 5504 }, { width: 5120, height: 2880 })).develop, 'half');
-  // 24 MP on 5K: the half 3024 is under four fifths of 4096 (3276): the full develop, so Fit is not enlarged 35%.
+  assert.equal((await developRawFor(false, z8.d, { width: 8256, height: 5504 }, { width: 5120, height: 2880 })).develop, 'full');
+  assert.deepEqual(z8.calls, { full: 1, half: 0 });
+  // 24 MP on 5K: full develop too; export continues to open the full source on every screen.
   const z6On5k = develops(picture(6048, 4024), picture(3024, 2012));
   assert.equal((await developRawFor(false, z6On5k.d, { width: 6048, height: 4024 }, { width: 5120, height: 2880 })).develop, 'full');
   assert.deepEqual(z6On5k.calls, { full: 1, half: 0 });
   assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, null), HALF_MIN_EDGE, 'unknown screen: as before');
+});
+
+
+test('half preview acceptance never falls below display demand within the working bound', () => {
+  for (const full of [{ width: 6048, height: 4024 }, { width: 8256, height: 5504 }, { width: 3000, height: 4000 }]) {
+    for (const screen of [{ width: 2880, height: 1620 }, { width: 3840, height: 2160 }, { width: 5120, height: 2880 }, { width: 6016, height: 3384 }]) {
+      const demand = Math.min(Math.max(full.width, full.height), MAX_WORKING_EDGE, screenFitEdge(full, screen));
+      assert.ok(halfMinEdgeFor(full, screen) >= demand, `${JSON.stringify({ full, screen })} must not upscale a half develop`);
+    }
+  }
+  assert.equal(halfMinEdgeFor({ width: 1200, height: 800 }, { width: 5120, height: 2880 }), 1200, 'never demand more pixels than the original records');
+});
+
+test('a fine-line RGB16 target retains recorded contrast when a half develop cannot cover the display', async () => {
+  const { parseRgb16, shrinkRgb16 } = await import('../../core/master16');
+  const frame = (width: number, height: number, lines: boolean) => {
+    const buffer = new ArrayBuffer(8 + width * height * 6);
+    const header = new DataView(buffer);
+    header.setUint32(0, width, true); header.setUint32(4, height, true);
+    const data = new Uint16Array(buffer, 8);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      // Two sensor columns become one uniform half-size pixel: detail lost there cannot be sharpened back.
+      const value = lines ? (x % 2 ? 50000 : 10000) : 30000;
+      data.fill(value, (y * width + x) * 3, (y * width + x + 1) * 3);
+    }
+    return buffer;
+  };
+  const full = frame(6048, 64, true), half = frame(3024, 32, false);
+  const original = full.slice(0);
+  const screen = { width: 3240, height: 2160 };
+  const { d, calls } = develops(full, half);
+  const opened = await developRawFor(false, d, { width: 6048, height: 64 }, screen);
+  assert.equal(opened.develop, 'full');
+  assert.deepEqual(calls, { full: 1, half: 0 });
+  const fitted = shrinkRgb16(parseRgb16(opened.buffer), workingEdgeFor(opened.pixels, screen));
+  assert.equal(fitted.width, 3240, 'enough measured pixels for the fitted display');
+  let low = 65535, high = 0;
+  for (const value of fitted.data) { low = Math.min(low, value); high = Math.max(high, value); }
+  assert.ok(high - low > 1000, `recorded fine-line contrast survives downsampling: ${high - low}`);
+  assert.deepEqual(new Uint8Array(full), new Uint8Array(original), 'the sensor source is immutable');
 });
