@@ -10,7 +10,7 @@
  * your own layout), Templates (Four seasons, Staggered four, Before and after), Background (colour, from the photos,
  * a photo blurred) and Save as Social JPEG or PDF photobook (300 ppi, 3 mm bleed), each with its pixel check.
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { blurredPhotoBackground, pickBackgroundColour, type CollageBackground, type PixelSample } from '../../../core/collageBackground';
 import { deleteMyLayout, readMyLayouts, saveAsMyLayout, useMyLayout, type MyLayouts, type SnapGuide } from '../../../core/collageCustom';
 import { COLLAGE_TEMPLATE_IDS } from '../../../core/collageTemplates';
@@ -25,9 +25,10 @@ import {
 import { fillFromBest, layoutsFor, pagePixels, PAGE_FORMAT, SHARE_PAGES, sufficiency, sufficiencyWord, windowPixels, type SharePage } from '../../../core/shareCollage';
 import type { V3Photo } from '../../contract';
 import { photoBase } from '../sharePlan';
-import { T, num, say, type TextKey } from '../text';
+import { T, num, percent, say, type TextKey } from '../text';
 import { drawCollageMark, fontsReady, loadImage } from './shareDraw';
 import type { CarouselMark } from './CarouselView';
+import './collagePreview.css';
 
 const PAGE_WORDS: Record<SharePage, TextKey> = { ig45: 'pageIg45', square: 'pageSquare', a4: 'pageA4' };
 export const pageName = (page: SharePage) => T[PAGE_WORDS[page]];
@@ -112,8 +113,40 @@ export function CollageView({ state, onState, picks, phone, mark = null }: { sta
   const chosenCell = state.chosen ?? null;
   const setChosenCell = (next: string | null | ((c: string | null) => string | null)) => onState({ ...state, chosen: typeof next === 'function' ? next(chosenCell) : next });
   const size = pagePixels(state.page);
-  const width = phone ? 320 : 460;
-  const height = Math.round(width * (size.height / size.width));
+  // Preview magnification never enters the CollageState (which also drives JPEG, PDF and print).
+  const viewport = useRef<HTMLDivElement>(null);
+  const panDrag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [available, setAvailable] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [moving, setMoving] = useState(false);
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element) return undefined;
+    const measure = () => {
+      const width = element.offsetWidth;
+      const height = Math.max(120, Math.floor(window.innerHeight * 0.72));
+      setAvailable((last) => last.width === width && last.height === height ? last : { width, height });
+    };
+    measure();
+    const observation = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observation?.observe(element);
+    window.addEventListener('resize', measure);
+    return () => { observation?.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  const aspect = size.width / size.height;
+  const preferred = phone ? 320 : 460;
+  const fitWidth = Math.min(preferred, available.width || preferred, available.height ? available.height * aspect : preferred);
+  const width = fitWidth * zoom;
+  const height = width / aspect;
+  const panning = zoom > 1 && moving;
+  const changeZoom = (value: number) => {
+    const next = Math.min(2.5, Math.max(1, value));
+    setZoom(next);
+    if (next === 1) {
+      setMoving(false);
+      viewport.current?.scrollTo(0, 0);
+    }
+  };
   const setDoc = (doc: CollageDocument) => onState({ ...state, doc });
   const place = (slotId: string, photoId: string) => {
     const from = page.slots.find((s) => s.photoId === photoId && s.id !== slotId);
@@ -133,22 +166,54 @@ export function CollageView({ state, onState, picks, phone, mark = null }: { sta
   const bgBlur = state.bg?.kind === 'blurred-photo' ? state.bg : null;
   return (
     <div className="v3-share-collage" data-testid="v3-share-collage">
-      <div className="v3-share-page" style={{ width, height, background: page.background }} role="group" aria-label={pageName(state.page)} data-testid="v3-collage-page">
-        {bgPhoto && (bgPhoto.edit.afterUrl ?? bgPhoto.thumbUrl) && (
-          <span className="v3-collage-bg-wrap" aria-hidden="true">
-            <img className="v3-collage-bg" src={bgPhoto.edit.afterUrl ?? bgPhoto.thumbUrl ?? ''} alt="" data-testid="v3-collage-bg-photo"
-              style={{ filter: `blur(${Math.max(1, Math.round(Math.max(width, height) * (bgBlur?.blur ?? 4) / 100))}px) brightness(${1 - (bgBlur?.dim ?? 0)})` }} />
-          </span>
-        )}
-        {state.editing ? <FrameEditor state={state} onState={onState} photos={photos} width={width} height={height} onDropPick={(slotId, photoId) => setDoc(place(slotId, photoId))} /> : page.slots.map((slot, i) => (
-          <Cell key={slot.id} n={i + 1} slot={slot} gap={page.gap} photo={slot.photoId ? photos.get(slot.photoId) ?? null : null} pageWidth={width} pageHeight={height}
-            chosen={chosenCell === slot.id}
-            onChoose={() => setChosenCell((c) => (c === slot.id ? null : slot.id))}
-            onDropPick={(photoId) => setDoc(place(slot.id, photoId))}
-            onDropCell={(other) => swap(other, slot.id)}
-            onFrame={(framing) => setDoc(setCollageSlotFraming(state.doc, slot.id, framing))} />
-        ))}
-        {mark && state.mark && state.output !== 'pdf' && <MarkLayer mark={mark} width={width} height={height} />}
+      <div className="v3-collage-preview-tools" role="group" aria-label={T.shareModeCollage} data-testid="v3-collage-preview-tools">
+        <button type="button" className="v3-button" aria-pressed={zoom === 1} onClick={() => changeZoom(1)}>{T.zoomFit}</button>
+        <button type="button" className="v3-button" aria-label={T.zoomOut} title={T.zoomOut} disabled={zoom === 1}
+          onClick={() => changeZoom(zoom - 0.25)}><span aria-hidden="true">−</span></button>
+        <output>{percent(zoom * 100)}</output>
+        <button type="button" className="v3-button" aria-label={T.zoomIn} title={T.zoomIn} disabled={zoom === 2.5}
+          onClick={() => changeZoom(zoom + 0.25)}><span aria-hidden="true">+</span></button>
+        {zoom > 1 && <button type="button" className="v3-button" aria-pressed={panning}
+          onClick={() => setMoving((value) => !value)}>{T.collageMoveView}</button>}
+      </div>
+      <div ref={viewport} className="v3-collage-viewport" data-panning={panning || undefined}
+        style={{ maxHeight: available.height || undefined }} role="region" aria-label={pageName(state.page)}
+        tabIndex={zoom > 1 ? 0 : undefined} data-testid="v3-collage-viewport"
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || zoom === 1) return;
+          const moves: Record<string, [number, number]> = { ArrowLeft: [-48, 0], ArrowRight: [48, 0], ArrowUp: [0, -48], ArrowDown: [0, 48] };
+          const delta = moves[event.key];
+          if (delta) { event.preventDefault(); event.stopPropagation(); event.currentTarget.scrollBy(...delta); }
+        }}
+        onPointerDown={(event) => {
+          if (!panning || event.pointerType !== 'mouse' || event.button !== 0) return;
+          const element = event.currentTarget;
+          element.setPointerCapture(event.pointerId);
+          panDrag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
+        }}
+        onPointerMove={(event) => {
+          const point = panDrag.current;
+          if (!point) return;
+          event.currentTarget.scrollTo(point.left + point.x - event.clientX, point.top + point.y - event.clientY);
+        }}
+        onLostPointerCapture={() => { panDrag.current = null; }}>
+        <div className="v3-share-page" style={{ width, height, background: page.background }} role="group" aria-label={pageName(state.page)} data-testid="v3-collage-page" inert={panning}>
+          {bgPhoto && (bgPhoto.edit.afterUrl ?? bgPhoto.thumbUrl) && (
+            <span className="v3-collage-bg-wrap" aria-hidden="true">
+              <img className="v3-collage-bg" src={bgPhoto.edit.afterUrl ?? bgPhoto.thumbUrl ?? ''} alt="" data-testid="v3-collage-bg-photo"
+                style={{ filter: `blur(${Math.max(1, Math.round(Math.max(width, height) * (bgBlur?.blur ?? 4) / 100))}px) brightness(${1 - (bgBlur?.dim ?? 0)})` }} />
+            </span>
+          )}
+          {state.editing ? <FrameEditor state={state} onState={onState} photos={photos} width={width} height={height} onDropPick={(slotId, photoId) => setDoc(place(slotId, photoId))} /> : page.slots.map((slot, i) => (
+            <Cell key={slot.id} n={i + 1} slot={slot} gap={page.gap} photo={slot.photoId ? photos.get(slot.photoId) ?? null : null} pageWidth={width} pageHeight={height}
+              chosen={chosenCell === slot.id}
+              onChoose={() => setChosenCell((c) => (c === slot.id ? null : slot.id))}
+              onDropPick={(photoId) => setDoc(place(slot.id, photoId))}
+              onDropCell={(other) => swap(other, slot.id)}
+              onFrame={(framing) => setDoc(setCollageSlotFraming(state.doc, slot.id, framing))} />
+          ))}
+          {mark && state.mark && state.output !== 'pdf' && <MarkLayer mark={mark} width={width} height={height} />}
+        </div>
       </div>
       <p className="v3-muted v3-small">{state.editing ? T.collageFrameTip : T.collageHint}</p>
       {state.notes && state.notes.length > 0 && <ul className="v3-plain-list v3-small" role="status">{state.notes.map((n) => <li key={n}>{n}</li>)}</ul>}

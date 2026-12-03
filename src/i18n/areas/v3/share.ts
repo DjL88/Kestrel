@@ -9,6 +9,7 @@ export const share = {
   shareModes: "Export as",
   shareModeFormats: "Formats",
   shareModeCarousel: "Carousel",
+  collageMoveView: "Move view",
   shareModeCollage: "Collage",
   sharePhotoOf: "Photo {index} of {total}",
   sharePrevPhoto: "Previous photo",

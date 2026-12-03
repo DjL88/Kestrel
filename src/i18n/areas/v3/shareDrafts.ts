@@ -7,6 +7,7 @@ import type { share } from './share';
  */
 export const shareDrafts: FragmentDrafts<typeof share> = {
   fr: {
+    collageMoveView: "Déplacer la vue",
     shareModes: "Exporter en", shareModeFormats: "Formats", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
     sharePhotoOf: "Photo {index} sur {total}", sharePrevPhoto: "Photo précédente", shareNextPhoto: "Photo suivante",
     shareNoPicks: "Choisissez d'abord vos meilleures, puis partagez-les ici.", sharePreviewWaiting: "Aperçu en route",
@@ -66,6 +67,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Vos choix", collageCell: "Case {n} : {name}", collageEmptyCell: "Case {n} : vide", collageSave: "Enregistrer le collage · {page}",
   },
   de: {
+    collageMoveView: "Ansicht verschieben",
     shareModes: "Exportieren als", shareModeFormats: "Formate", shareModeCarousel: "Karussell", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} von {total}", sharePrevPhoto: "Vorheriges Foto", shareNextPhoto: "Nächstes Foto",
     shareNoPicks: "Wählen Sie zuerst Ihre besten aus und teilen Sie sie dann hier.", sharePreviewWaiting: "Vorschau kommt",
@@ -125,6 +127,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Ihre Auswahl", collageCell: "Feld {n}: {name}", collageEmptyCell: "Feld {n}: leer", collageSave: "Collage speichern · {page}",
   },
   es: {
+    collageMoveView: "Mover la vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrusel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} de {total}", sharePrevPhoto: "Foto anterior", shareNextPhoto: "Foto siguiente",
     shareNoPicks: "Elige primero tus mejores y luego compártelas aquí.", sharePreviewWaiting: "Vista previa en camino",
@@ -184,6 +187,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Tus elegidas", collageCell: "Celda {n}: {name}", collageEmptyCell: "Celda {n}: vacía", collageSave: "Guardar collage · {page}",
   },
   it: {
+    collageMoveView: "Sposta vista",
     shareModes: "Esporta come", shareModeFormats: "Formati", shareModeCarousel: "Carosello", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} di {total}", sharePrevPhoto: "Foto precedente", shareNextPhoto: "Foto successiva",
     shareNoPicks: "Scegli prima le migliori, poi condividile qui.", sharePreviewWaiting: "Anteprima in arrivo",
@@ -243,6 +247,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Le tue scelte", collageCell: "Cella {n}: {name}", collageEmptyCell: "Cella {n}: vuota", collageSave: "Salva collage · {page}",
   },
   pt: {
+    collageMoveView: "Mover a vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrossel", shareModeCollage: "Colagem",
     sharePhotoOf: "Foto {index} de {total}", sharePrevPhoto: "Foto anterior", shareNextPhoto: "Foto seguinte",
     shareNoPicks: "Escolha primeiro as melhores e depois partilhe-as aqui.", sharePreviewWaiting: "Pré-visualização a caminho",
@@ -302,6 +307,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "As suas escolhas", collageCell: "Célula {n}: {name}", collageEmptyCell: "Célula {n}: vazia", collageSave: "Guardar colagem · {page}",
   },
   nl: {
+    collageMoveView: "Weergave verplaatsen",
     shareModes: "Exporteren als", shareModeFormats: "Formaten", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} van {total}", sharePrevPhoto: "Vorige foto", shareNextPhoto: "Volgende foto",
     shareNoPicks: "Kies eerst je beste en deel ze dan hier.", sharePreviewWaiting: "Voorbeeld onderweg",
@@ -361,6 +367,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Jouw keuzes", collageCell: "Vak {n}: {name}", collageEmptyCell: "Vak {n}: leeg", collageSave: "Collage bewaren · {page}",
   },
   da: {
+    collageMoveView: "Flyt visning",
     shareModes: "Eksportér som", shareModeFormats: "Formater", shareModeCarousel: "Karrusel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} af {total}", sharePrevPhoto: "Forrige foto", shareNextPhoto: "Næste foto",
     shareNoPicks: "Vælg først dine bedste, og del dem så her.", sharePreviewWaiting: "Forhåndsvisning på vej",
@@ -420,6 +427,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Felt {n}: {name}", collageEmptyCell: "Felt {n}: tomt", collageSave: "Gem collage · {page}",
   },
   sv: {
+    collageMoveView: "Flytta vyn",
     shareModes: "Exportera som", shareModeFormats: "Format", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} av {total}", sharePrevPhoto: "Föregående foto", shareNextPhoto: "Nästa foto",
     shareNoPicks: "Välj först dina bästa och dela dem sedan här.", sharePreviewWaiting: "Förhandsvisning på väg",
@@ -479,6 +487,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dina val", collageCell: "Ruta {n}: {name}", collageEmptyCell: "Ruta {n}: tom", collageSave: "Spara collage · {page}",
   },
   nb: {
+    collageMoveView: "Flytt visningen",
     shareModes: "Eksporter som", shareModeFormats: "Formater", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
     sharePhotoOf: "Bilde {index} av {total}", sharePrevPhoto: "Forrige bilde", shareNextPhoto: "Neste bilde",
     shareNoPicks: "Velg de beste først, og del dem så her.", sharePreviewWaiting: "Forhåndsvisning på vei",
@@ -538,6 +547,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Rute {n}: {name}", collageEmptyCell: "Rute {n}: tom", collageSave: "Lagre collage · {page}",
   },
   fi: {
+    collageMoveView: "Siirrä näkymää",
     shareModes: "Vie muodossa", shareModeFormats: "Muodot", shareModeCarousel: "Karuselli", shareModeCollage: "Kollaasi",
     sharePhotoOf: "Kuva {index}/{total}", sharePrevPhoto: "Edellinen kuva", shareNextPhoto: "Seuraava kuva",
     shareNoPicks: "Valitse ensin parhaat ja jaa ne sitten täällä.", sharePreviewWaiting: "Esikatselu tulossa",
@@ -597,6 +607,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Valintasi", collageCell: "Ruutu {n}: {name}", collageEmptyCell: "Ruutu {n}: tyhjä", collageSave: "Tallenna kollaasi · {page}",
   },
   is: {
+    collageMoveView: "Færa sýn",
     shareModes: "Flytja út sem", shareModeFormats: "Snið", shareModeCarousel: "Hringekja", shareModeCollage: "Klippimynd",
     sharePhotoOf: "Mynd {index} af {total}", sharePrevPhoto: "Fyrri mynd", shareNextPhoto: "Næsta mynd",
     shareNoPicks: "Veldu fyrst bestu myndirnar og deildu þeim svo hér.", sharePreviewWaiting: "Forskoðun á leiðinni",
@@ -656,6 +667,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Þitt val", collageCell: "Reitur {n}: {name}", collageEmptyCell: "Reitur {n}: tómur", collageSave: "Vista klippimynd · {page}",
   },
   cy: {
+    collageMoveView: "Symud y golwg",
     shareModes: "Allforio fel", shareModeFormats: "Fformatau", shareModeCarousel: "Carwsél", shareModeCollage: "Collage",
     sharePhotoOf: "Llun {index} o {total}", sharePrevPhoto: "Llun blaenorol", shareNextPhoto: "Llun nesaf",
     shareNoPicks: "Dewiswch eich goreuon yn gyntaf, yna rhannwch nhw yma.", sharePreviewWaiting: "Rhagolwg ar y ffordd",
@@ -715,6 +727,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Eich dewisiadau", collageCell: "Cell {n}: {name}", collageEmptyCell: "Cell {n}: gwag", collageSave: "Cadw collage · {page}",
   },
   ga: {
+    collageMoveView: "Bog an radharc",
     shareModes: "Easpórtáil mar", shareModeFormats: "Formáidí", shareModeCarousel: "Timpealláin", shareModeCollage: "Colláis",
     sharePhotoOf: "Grianghraf {index} de {total}", sharePrevPhoto: "Grianghraf roimhe", shareNextPhoto: "An chéad ghrianghraf eile",
     shareNoPicks: "Roghnaigh do chuid is fearr ar dtús, ansin comhroinn anseo iad.", sharePreviewWaiting: "Réamhamharc ar an mbealach",
@@ -774,6 +787,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Do roghanna", collageCell: "Cill {n}: {name}", collageEmptyCell: "Cill {n}: folamh", collageSave: "Sábháil colláis · {page}",
   },
   gd: {
+    collageMoveView: "Gluais an sealladh",
     shareModes: "Às-phortaich mar", shareModeFormats: "Fòrmatan", shareModeCarousel: "Timcheallan", shareModeCollage: "Co-chruinneachadh",
     sharePhotoOf: "Dealbh {index} à {total}", sharePrevPhoto: "An dealbh roimhe", shareNextPhoto: "An ath-dhealbh",
     shareNoPicks: "Tagh an fheadhainn as fheàrr an toiseach, an uairsin co-roinn an seo iad.", sharePreviewWaiting: "Ro-shealladh air an t-slighe",

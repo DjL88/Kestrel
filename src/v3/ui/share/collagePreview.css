@@ -1,0 +1,15 @@
+.v3-collage-preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: 100%;
+}
+.v3-collage-preview-tools .v3-button { min-inline-size: 44px; min-block-size: 44px; }
+.v3-collage-preview-tools output { min-inline-size: 4ch; text-align: center; }
+.v3-collage-preview-tools [aria-pressed="true"] { font-weight: 800; border-color: var(--brand-accent); }
+.v3-collage-viewport { inline-size: 100%; min-inline-size: 0; overflow: auto; }
+.v3-collage-viewport .v3-share-page { margin-inline: auto; }
+.v3-collage-viewport[data-panning="true"] { cursor: grab; touch-action: pan-x pan-y; }
+.v3-collage-viewport[data-panning="true"]:active { cursor: grabbing; }
+.v3-collage-viewport:focus-visible { outline: 2px solid var(--brand-accent); }
