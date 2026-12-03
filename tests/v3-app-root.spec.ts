@@ -62,13 +62,15 @@ test('in the desktop app the root opens V3 with the native menu wired to V3', as
   await page.goto('/');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
-  // The native menu reaches V3: V3 greys out V2-only items, and Help > Keyboard shortcuts opens V3's key sheet.
+  // Apply each update in order, as the native menu does: unchanged items are not sent again.
   await expect.poll(() => page.evaluate(() => {
-    const call = ((window as any).__invokes as [string, any][]).find(([cmd]) => cmd === 'menu_set_enabled');
-    return call ? Object.fromEntries(call[1].items) : null;
-  })).toMatchObject({ add: true, export: true, 'help-shortcuts': true });
+    const updates = ((window as any).__invokes as [string, { items: [string, boolean][] }][]).filter(([cmd]) => cmd === 'menu_set_enabled');
+    return Object.fromEntries(updates.flatMap(([, args]) => args.items));
+  })).toMatchObject({ add: true, export: true, 'help-shortcuts': true, 'photo-keep': false, filmstrip: false });
   await expect.poll(() => sendMenu(page, 'xmp-save')).toBe(1);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await sendMenu(page, 'add');
+  await expect.poll(() => page.evaluate(() => ((window as any).__invokes as [string, unknown][]).filter(([cmd]) => cmd === 'plugin:dialog|open').length)).toBe(1);
   await sendMenu(page, 'help-shortcuts');
   await expect(page.locator('dialog[open]')).toHaveCount(1);
   await page.keyboard.press('Escape');

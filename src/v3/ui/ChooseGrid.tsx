@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { V3Photo } from '../contract';
-import { firstVisibleIndex, revealTile, sectionLayout, sectionWindow, type SectionLayout } from './chooseLayout';
+import { firstVisibleIndex, revealTile, sectionLayout, sectionWindow, tileAt, type SectionLayout } from './chooseLayout';
 import { gridGeometry } from './gridWindow';
 import { T } from './text';
 import { useSpeciesNames } from './subjectWords';
@@ -29,11 +29,13 @@ export const NAME_LINE = 18;
 /** Owner, 30 Nov: 4 to 6 columns at 1440 px, so each photo is big enough to judge. */
 export const CHOOSE_MAX_COLUMNS = 6;
 
-export function ChooseGrid({ sections, flat, selectedId, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex, openBurst = null, onExpand }: {
+export function ChooseGrid({ sections, flat, selectedId, reveal, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex, openBurst = null, onExpand }: {
   sections: readonly GridSection[];
   /** Every shown photo in screen order (the sections joined). */
   flat: readonly V3Photo[];
   selectedId: string | null;
+  /** One request per deliberate navigation, even when its target is already selected. */
+  reveal: { id: string } | null;
   checked: ReadonlySet<string>;
   selecting: boolean;
   compact: boolean;
@@ -53,6 +55,9 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [scrollTop, setScrollTop] = useState(0);
   const frame = useRef(0);
+  const lastScroll = useRef(0);
+  const previous = useRef<{ layout: SectionLayout; flat: readonly V3Photo[]; height: number } | null>(null);
+  const appliedReveal = useRef<typeof reveal>(null);
 
   useLayoutEffect(() => {
     const element = focusRef.current;
@@ -81,7 +86,7 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
   const geometry = useMemo(() => gridGeometry({ width, count: flat.length, captionHeight, maxColumns: CHOOSE_MAX_COLUMNS }), [width, flat.length, captionHeight]);
   const header = showHeaders ? GROUP_HEADER : 0;
   const layout = useMemo(() => sectionLayout(sections.map((s) => ({ id: s.id, count: s.photos.length })), geometry, header), [sections, geometry, header]);
-  useEffect(() => onLayout(layout, height), [layout, height, onLayout]);
+  useLayoutEffect(() => onLayout(layout, height), [layout, height, onLayout]);
   const sectionsById = useMemo(() => new Map(sections.map((section) => [section.id, section])), [sections]);
   const view = sectionWindow(layout, scrollTop, height);
 
@@ -89,12 +94,44 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
     () => selectedId ? flat.findIndex((photo) => photo.id === selectedId) : -1,
     [flat, selectedId],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = focusRef.current;
-    if (!element || selectedIndex < 0) return;
-    const next = revealTile(layout, selectedIndex, element.scrollTop, element.clientHeight || height);
-    if (next !== null) element.scrollTop = next;
-  }, [selectedIndex, layout, focusRef, height]);
+    if (!element) return;
+    const old = previous.current;
+    previous.current = { layout, flat, height };
+    let next: number | null = null;
+    if (reveal && reveal !== appliedReveal.current) {
+      appliedReveal.current = reveal;
+      const index = flat.findIndex((photo) => photo.id === reveal.id);
+      next = revealTile(layout, index, element.scrollTop, element.clientHeight || height);
+    } else if (old && old.layout !== layout && lastScroll.current > 0) {
+      // Keep the row the person was looking at, not the selected photo (which may be far away).
+      // If filtering removed that photo, try another one from the old viewport before falling back to its scroll position.
+      const from = firstVisibleIndex(old.layout, lastScroll.current);
+      const visible = sectionWindow(old.layout, lastScroll.current, old.height, 0);
+      const end = visible.at(-1)?.endIndex ?? from + 1;
+      const start = Math.max(0, from);
+      let oldIndex = start;
+      let index = flat.findIndex((photo) => photo.id === old.flat[oldIndex]?.id);
+      if (index < 0 && end > start + 1) {
+        const indices = new Map(flat.map((photo, at) => [photo.id, at]));
+        for (oldIndex = start + 1; oldIndex < end; oldIndex += 1) {
+          index = indices.get(old.flat[oldIndex]?.id) ?? -1;
+          if (index >= 0) break;
+        }
+      }
+      const before = tileAt(old.layout, oldIndex), after = tileAt(layout, index);
+      if (before && after) {
+        const offset = lastScroll.current - before.top;
+        next = after.top + Math.min(offset, geometry.rowHeight - geometry.gap - 1);
+      }
+    }
+    if (next !== null && Math.abs(next - element.scrollTop) >= 1) element.scrollTop = next;
+    // Geometry can clamp the DOM scroll position; read it back before windowing or a pending scroll frame writes stale data.
+    cancelAnimationFrame(frame.current);
+    lastScroll.current = element.scrollTop;
+    setScrollTop(lastScroll.current);
+  }, [layout, flat, reveal, focusRef, height, geometry.rowHeight, geometry.gap]);
 
   const top = firstVisibleIndex(layout, scrollTop);
   useEffect(() => { onTopIndex?.(top); }, [top, onTopIndex]);
@@ -136,6 +173,7 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
     <div
       ref={focusRef}
       className="v3-grid"
+      style={{ overflowAnchor: 'none' }}
       role="listbox"
       aria-label={T.gridLabel}
       aria-multiselectable={selecting || undefined}
@@ -143,9 +181,9 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
       tabIndex={0}
       data-testid="v3-grid"
       onScroll={(event) => {
-        const value = event.currentTarget.scrollTop;
+        lastScroll.current = event.currentTarget.scrollTop;
         cancelAnimationFrame(frame.current);
-        frame.current = requestAnimationFrame(() => setScrollTop(value));
+        frame.current = requestAnimationFrame(() => setScrollTop(lastScroll.current));
       }}
     >
       {flat.length === 0
