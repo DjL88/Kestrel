@@ -354,8 +354,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     return () => { window.removeEventListener('keydown', handle); window.removeEventListener('keyup', handle); window.removeEventListener('blur', blur); };
   });
 
-  // What the checks and the histogram read: the picture on screen, and the working stage at the same size.
+  // Checks describe the edited image. When Before is shown, the histogram instead follows that preview.
   const after = usePictureSample(current?.edit.afterUrl ?? null);
+  const beforeSample = usePictureSample(before ? current?.edit.beforeUrl ?? current?.edit.afterUrl ?? null : null);
   const stage = useMemo<Rgba | null>(() => (after && proxy && proxy.id === id ? sampleBitmap(proxy.bitmap, after.width, after.height) : null), [after, proxy, id]);
   const sky = useMemo(() => skyClipFromPreview(after, stage), [after, stage]);
   const checks = useMemo(() => {
@@ -384,7 +385,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const panel = (
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}
-      histogram={after} histogramOpen={histogramOpen} onHistogram={toggleHistogram} setPen={setPen}
+      histogram={before ? beforeSample : after} histogramOpen={histogramOpen} onHistogram={toggleHistogram} setPen={setPen}
       sheet={sheetMode ? sheet : null} onSheet={setSheet} />
   );
 
