@@ -50,3 +50,14 @@ for (const compact of [false, true]) {
 test('Choose card retains explicit star shapes on a compact card', () => {
   assert.match(card({ rating: 3 }, true), /class="v3-stars"/);
 });
+
+test('four in-camera stars are four visible shapes, not a number and a symbol', () => {
+  const html = card({ kind: 'raw', exif: { cameraRating: 4 }, picked: true });
+  const camera = html.match(/<span class="v3-stars v3-camera-stars"[^>]*>(.*?)<\/span>/)?.[1];
+  assert.ok(camera);
+  assert.equal((camera.match(/<svg /g) ?? []).length, 4);
+  assert.match(html, /title="[^"]*4[^"]*in the camera[^"]*"/);
+  assert.doesNotMatch(html, /★4 in camera/);
+  assert.ok(html.indexOf('v3-camera-stars') < html.indexOf('v3-tile-badges'), 'stars sit above the crowded status row');
+  assert.doesNotMatch(card({ exif: { cameraRating: 4 }, rating: 2 }), /v3-camera-stars/, 'the InFlight rating takes precedence');
+});
