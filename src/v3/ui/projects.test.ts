@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COVER_MAX, EMPTY_PROJECTS, PROJECTS_KEY, carryOnTarget, createProject, daysLeft, editedWhen, openAction, orderedProjects, purgeExpired,
+  COVER_MAX, EMPTY_PROJECTS, PROJECTS_KEY, changeRemovedPhotos, carryOnTarget, createProject, daysLeft, editedWhen, openAction, orderedProjects, purgeExpired,
   purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject, sanitiseProjects, setActive, setCover, setSort,
   toV2Project, writeProjects,
 } from './projects';
@@ -195,4 +195,24 @@ test('Search projects: case and accents ignored, every word in any order, empty 
   assert.deepEqual(searchProjects(list, 'nov').map((p) => p.title), ['Estuary waders 9 Nov']);
   assert.deepEqual(searchProjects(list, 'owls'), []);
   assert.equal(searchProjects(list, '').length, 3);
+});
+
+test('removed membership is durable, scoped per project, and recoverable without changing active project', () => {
+  const store = memory();
+  const initial = createProject(createProject(EMPTY_PROJECTS, 'a', 'First shoot', 1), 'b', 'Second shoot', 2);
+  const one = { key: 'one.jpg|102|10', name: 'one.jpg' };
+  const two = { key: 'two.jpg|95|20', name: 'two.jpg' };
+  let state = changeRemovedPhotos(initial, 'a', one, new Set())!;
+  state = changeRemovedPhotos(state, 'a', two, new Set())!;
+  assert.equal(state.activeId, 'b');
+  assert.equal(state.projects.find((p) => p.id === 'b')?.removedPhotos, undefined);
+  assert.equal(writeProjects(state, store), true);
+  state = readProjects(store);
+  assert.deepEqual(state.projects.find((p) => p.id === 'a')?.removedPhotos, [two, one]);
+  state = changeRemovedPhotos(state, 'a', null, new Set([one.key]))!;
+  assert.deepEqual(state.projects.find((p) => p.id === 'a')?.removedPhotos, [two]);
+  state = changeRemovedPhotos(state, 'a', null, new Set([two.key]))!;
+  assert.deepEqual(state.projects.find((p) => p.id === 'a')?.removedPhotos, []);
+  assert.equal(changeRemovedPhotos(state, 'unknown', one, new Set()), null);
+  assert.equal(changeRemovedPhotos(state, 'a', { key: '', name: 'Bad' }, new Set()), null);
 });

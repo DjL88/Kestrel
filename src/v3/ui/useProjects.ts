@@ -5,9 +5,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { language } from '../../i18n/messages';
-import type { V3Snapshot } from '../contract';
+import type { RemovedProjectPhoto, V3Snapshot } from '../contract';
 import {
-  COVER_EDGE, createProject, newProjectId, purgeExpired, purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject,
+  changeRemovedPhotos, COVER_EDGE, createProject, newProjectId, purgeExpired, purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject,
   setActive, setCover, setSort, shortDate, writeProjects, type V3ProjectSort, type V3ProjectsState,
 } from './projects';
 import { say } from './text';
@@ -59,7 +59,8 @@ export function useProjects(snapshot: V3Snapshot) {
   }, [photoCount, update]);
 
   // Keep the active shoot's counts as the person works.
-  useEffect(() => { update((s) => recordSession(s, { photoCount, picks, edited }, Date.now())); }, [photoCount, picks, edited, update]);
+  const removedLoaded = Boolean(snapshot.removedLoaded);
+  useEffect(() => { update((s) => recordSession(s, { photoCount, picks, edited }, Date.now(), removedLoaded)); }, [photoCount, picks, edited, removedLoaded, update]);
 
   // A cover once there is a preview: the first pick, else the first photo.
   const coverSource = useMemo(() => {
@@ -94,8 +95,17 @@ export function useProjects(snapshot: V3Snapshot) {
     return true;
   }, []);
 
+  const changeRemoved = useCallback((id: string, added: RemovedProjectPhoto | null, restored: ReadonlySet<string>) => {
+    const next = changeRemovedPhotos(latest.current, id, added, restored);
+    // Leave the list and engine exactly as they were if device storage refuses the operation.
+    if (!next || !writeProjects(next)) return false;
+    latest.current = next;
+    setState(next);
+    return true;
+  }, []);
+
   return {
-    state,
+    state, changeRemoved,
     create,
     addRestored,
     /** The open shoot's id, starting one now when none is open (photos linked on the desktop are kept in it). */

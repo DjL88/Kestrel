@@ -6,6 +6,13 @@ import { projectBackup } from "./projectBackup";
  */
 export const projectsMore = {
   ...projectBackup,
+  removePhotoFromShoot: "Remove from project",
+  removedPhotosMoved: "Moved to Removed photos. The original is unchanged.",
+  removedPhotosSaveFailed: "Could not save this change. Nothing was removed or restored.",
+  removedPhotosTitle: "Removed photos",
+  removedPhotosIntro: "Taken out of this project. The original file on disk was never touched, moved or deleted.",
+  removedPhotosRestore: "Restore",
+  removedPhotosRestoreAll: "Restore all",
   projectsSort: "Sort",
   projectsSortEdited: "Last edited",
   projectsSortName: "Name",
