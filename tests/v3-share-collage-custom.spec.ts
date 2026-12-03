@@ -22,6 +22,8 @@ test('Share › Collage: custom layout, templates, backgrounds and a 300 ppi PDF
   await expect(page.getByTestId('v3-share-collage')).toBeVisible();
   await expect(page.getByTestId('v3-share-cell')).toHaveCount(3);
   if (phone) await expectThumbReach(page);
+  // Collage JPEG and PDF use fixed encoder settings; neither should offer the shared Formats/Carousel slider.
+  await expect(page.locator('.v3-share-save input[type=range]')).toHaveCount(0);
 
   // ✎ Custom layout: the cells become frames that move and resize, with tooltips on every control.
   await page.getByTestId('v3-collage-custom').click();
@@ -92,6 +94,7 @@ test('Share › Collage: custom layout, templates, backgrounds and a 300 ppi PDF
 
   // PDF photobook: Before and after needs taller frames than these photos have at 300 ppi on A4: warned, not saved.
   await page.getByTestId('v3-collage-save-as').getByRole('radio', { name: 'PDF photobook' }).click();
+  await expect(page.locator('.v3-share-save input[type=range]')).toHaveCount(0);
   await page.getByTestId('v3-collage-template-before-after').click();
   await expect(page.getByTestId('v3-collage-pdf-check')).toContainText('⚠ 2 frames below 300 ppi');
   await expect(page.getByTestId('v3-share-save')).toBeDisabled();
