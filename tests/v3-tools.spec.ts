@@ -272,6 +272,51 @@ test('Spot heal: a spot placed by keyboard covers the dust in the exact picture;
   await expect(page.getByTestId('v3-heal-none')).toBeVisible();
 });
 
+test('Spot heal: select an existing repair without duplicating it and show only its actions', async ({ page }, info) => {
+  await openTools(page);
+  await openMore(page);
+  await page.getByTestId('v3-more-heal').click();
+  const add = page.getByTestId('v3-heal-add');
+  const rows = page.getByTestId('v3-heal-spot');
+  const guides = page.getByTestId('v3-heal-spot-guide');
+  const first = rows.first().getByRole('button');
+  const second = rows.last().getByRole('button');
+  await add.click();
+  const x = page.getByTestId('v3-heal-x');
+  await x.fill('32');
+  await x.press('Enter');
+  await add.click();
+  await expect(rows).toHaveCount(2);
+  await expect(guides).toHaveCount(2);
+  await expect(guides.last()).toHaveAttribute('data-current', 'yes');
+  await expect(page.getByTestId('v3-heal-source-guide')).toBeVisible();
+  await expect(page.getByTestId('v3-heal-remove')).toHaveCount(1);
+  await expect(page.getByTestId('v3-heal-next')).toHaveCount(1);
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+
+  await page.waitForTimeout(SEPARATE); // Avoid grouping the nudge with creation in history.
+  await first.press('ArrowRight');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(x).not.toHaveValue('32');
+  await expect(second).toContainText('50% across, 50% down');
+  await expect(guides.first()).toHaveAttribute('data-current', 'yes');
+  await page.getByTestId('v3-tool-back').focus();
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('32');
+
+  if (info.project.name === 'desktop') {
+    await second.click();
+    const canvas = page.locator('[data-testid="v3-edit-canvas"] .v3-canvas-content[role="img"]');
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.32, box.y + box.height * 0.5);
+    await expect(first).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows).toHaveCount(2);
+  }
+
+  await page.getByTestId('v3-tool-back').click();
+  await expect(page.getByTestId('v3-heal-guides')).toHaveCount(0);
+});
+
 test('Copy to similar: same camera within 15 minutes, asks first, then the similar photo has the edit and the other not', async ({ page }) => {
   test.setTimeout(300_000);
   await openTools(page);
