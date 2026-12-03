@@ -133,3 +133,12 @@ test('always Focus, Light, Colour; every status has an icon and a word; no word 
     .flatMap((c) => [c.line.key, ...c.notes.map((n) => n.key), c.evidence?.legendKey ?? 'checkStatusOk']);
   for (const key of used) assert.ok(PHOTO_CHECK_WORDS_EN[key], key);
 });
+
+test('the Colour check names the main measured colours, in area order, including neutrals', () => {
+  const proxy = picture((x) => x < 96 ? [170, 16, 22] : x < 144 ? [24, 151, 32] : [115, 115, 115]);
+  const colour = photoChecks({ proxy })[2];
+  assert.deepEqual(colour.palette?.map(({ family, share }) => [family, share]), [['red', 0.6], ['green', 0.3], ['grey', 0.1]]);
+  const noProxy = photoChecks({})[2];
+  assert.equal(noProxy.palette, undefined);
+  assert.equal(noProxy.status, 'unknown');
+});

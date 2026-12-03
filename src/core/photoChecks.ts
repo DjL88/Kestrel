@@ -12,7 +12,7 @@
  *
  * Pure: no DOM. Unit-tested in photoChecks.test.ts.
  */
-import { checkColour, type ColourFinding } from './colourCheck';
+import { checkColour, type ColourFinding, type PaletteEntry } from './colourCheck';
 import type { SkyClipReport } from './clippedSky';
 import { shareWords } from './clippedSky';
 
@@ -41,6 +41,8 @@ export interface PhotoCheck {
   /** Up to two further plain lines. */
   notes: CheckLine[];
   evidence: EvidenceGrid | null;
+  /** Main colour families of the displayed sample, in area order. Only provided by the Colour check. */
+  palette?: readonly PaletteEntry[];
   /** An action the line offers: the clipped-sky Fix. */
   action?: 'skyFix';
 }
@@ -259,19 +261,20 @@ function colourCheck(input: PhotoChecksInput): PhotoCheck {
   const report = checkColour({ after: proxy, subject: weights, blackAndWhite: input.blackAndWhite });
   const find = <T extends ColourFinding['id']>(id: T) => report.findings.find((f): f is Extract<ColourFinding, { id: T }> => f.id === id);
   const notes: CheckLine[] = [];
+  const palette = report.palette;
   const alike = find('redGreenAlike');
   if (alike) notes.push({ key: 'checkColourRedGreenAlike', values: { first: alike.families[0], second: alike.families[1] } });
   if (report.monochrome && !input.blackAndWhite) notes.push({ key: 'checkColourMuted' });
   const clipped = find('clippedColour');
   if (clipped) {
-    return { id: 'colour', status: 'look', line: { key: 'checkColourClipped', values: { share: shareWords(clipped.share), colours: clipped.families.join(', ') } }, notes, evidence: null };
+    return { id: 'colour', status: 'look', line: { key: 'checkColourClipped', values: { share: shareWords(clipped.share), colours: clipped.families.join(', ') } }, notes, palette, evidence: null };
   }
   const cast = find('cast');
   if (cast && cast.amount === 'clear' && cast.status !== 'natural' && cast.status !== 'left') {
-    return { id: 'colour', status: 'look', line: { key: 'checkColourCast', values: { direction: cast.direction } }, notes, evidence: null };
+    return { id: 'colour', status: 'look', line: { key: 'checkColourCast', values: { direction: cast.direction } }, notes, palette, evidence: null };
   }
   if (cast && cast.amount === 'slight') notes.unshift({ key: 'checkColourSlightCast', values: { direction: cast.direction } });
-  return { id: 'colour', status: 'ok', line: { key: 'checkColourNatural' }, notes: notes.slice(0, 2), evidence: null };
+  return { id: 'colour', status: 'ok', line: { key: 'checkColourNatural' }, notes: notes.slice(0, 2), palette, evidence: null };
 }
 
 /** The three checks, always in the order Focus, Light, Colour. */

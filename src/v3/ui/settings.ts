@@ -34,6 +34,7 @@ export interface V3Settings {
   textScale: TextScale;
   calmMotion: boolean;
   calmReadouts: boolean;
+  mainColours: boolean;
   leftHanded: boolean;
   overlay: { colour: OverlayColour; style: OverlayStyle };
   gestures: GestureSwitches;
@@ -56,6 +57,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   textScale: 1,
   calmMotion: false,
   calmReadouts: false,
+  mainColours: false,
   leftHanded: false,
   overlay: { colour: 'copper', style: 'tint' },
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
@@ -82,6 +84,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     textScale: oneOf<TextScale>(TEXT_SCALES, value.textScale, d.textScale),
     calmMotion: bool(value.calmMotion, d.calmMotion),
     calmReadouts: bool(value.calmReadouts, d.calmReadouts),
+    mainColours: bool(value.mainColours, d.mainColours),
     leftHanded: bool(value.leftHanded, d.leftHanded),
     overlay: { colour: oneOf(OVERLAY_COLOURS, overlay.colour, d.overlay.colour), style: oneOf(OVERLAY_STYLES, overlay.style, d.overlay.style) },
     gestures: {
