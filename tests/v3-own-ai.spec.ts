@@ -19,6 +19,24 @@ async function openSettings(page: Page) {
   await openV3SettingsTab(page, 'own');
 }
 
+test('Your own AI: each provider has a decorative icon and a readable name', async ({ page }) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openSettings(page);
+  const section = page.getByTestId('v3-own-ai');
+  await section.getByTestId('v3-own-ai-set-up').click();
+  for (const [id, name] of [
+    ['gemini', 'Google Gemini'], ['anthropic', 'Anthropic Claude'], ['openai', 'OpenAI'],
+    ['mistral', 'Mistral AI'], ['openrouter', 'OpenRouter'], ['custom', 'Ollama, LM Studio or another address'],
+  ]) {
+    const row = section.getByTestId(`v3-own-ai-provider-${id}`);
+    await expect(row).toHaveAccessibleName(name);
+    const icon = row.locator('.v3-source-icon[aria-hidden="true"] svg');
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute('focusable', 'false');
+  }
+});
+
 test('Your own AI: off by default, set up, tested without a photo, preview switch separate, key never in plain storage', async ({ page }) => {
   await page.route('**/*.onnx*', (route) => route.abort());
   const asked: { method: string; path: string; body: string | null; auth?: string }[] = [];

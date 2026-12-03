@@ -16,6 +16,7 @@
  */
 import { useId, useState } from 'react';
 import { BrandIcon } from '../../components/BrandIcon';
+import { ShellIcon } from './ShellIcons';
 import { AI_REVIEW_CONSENT_VERSION } from '../../core/aiReview';
 import { BYO_PROVIDERS, defaultModel, modelChoices, PROVIDER_FACTS, type ByoEntry, type ByoProvider, type ModelChoice } from '../../core/byoAi';
 import { ownerSwitchOff } from '../../core/featureSwitches';
@@ -39,7 +40,7 @@ function ProviderName({ provider }: { provider: ByoProvider }) {
   const facts = PROVIDER_FACTS[provider];
   return (
     <span className="v3-byo-name">
-      <span className="v3-source-icon" aria-hidden="true">{facts.logo && <BrandIcon id={facts.logo} className="v3-source-mark" />}</span>
+      <span className="v3-source-icon" aria-hidden="true">{facts.logo ? <BrandIcon id={facts.logo} className="v3-source-mark" /> : <ShellIcon name="plug" size={16} />}</span>
       <span>{facts.name}</span>
     </span>
   );
