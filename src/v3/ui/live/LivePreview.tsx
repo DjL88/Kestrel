@@ -7,7 +7,7 @@
  * The proxy is asked for once the photo is edited (so the first drag already has it) and again for a new photo. Without
  * WebGL2 nothing is faked: `onAvailable(false)` lets the caller say so in words, and the exact render follows.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PhotoEdit } from '../../../core/photoEdits';
 import type { V3Engine, V3Proxy } from '../../contract';
 import { draftHasExactOnlyMasks, drawDraft, gpuAvailable } from './gpuPreview';
@@ -26,47 +26,50 @@ export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, o
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scratch = useRef<{ canvas: HTMLCanvasElement | null }>({ canvas: null });
-  const [proxy, setProxy] = useState<V3Proxy | null>(null);
-  const [drawn, setDrawn] = useState(0);
+  // A replacement source cannot expose pixels from an earlier photo or processing stage, even before its first draw.
+  const generation = useMemo(() => ({}), [engine, id, ready, stageKey]);
+  const [held, setHeld] = useState<{ generation: object; proxy: V3Proxy } | null>(null);
+  const proxy = ready && held?.generation === generation ? held.proxy : null;
+  const [drawn, setDrawn] = useState<{ generation: object; source: V3Proxy; draft: PhotoEdit; count: number } | null>(null);
   const latest = useRef(onAvailable);
   latest.current = onAvailable;
   const tellProxy = useRef(onProxy);
   tellProxy.current = onProxy;
-  useEffect(() => { tellProxy.current?.(proxy && proxy.id === id ? proxy : null); }, [proxy, id]);
+  useEffect(() => { tellProxy.current?.(proxy); }, [proxy]);
 
   useEffect(() => {
     if (!ready) return undefined;
     let live = true;
+    let owned: V3Proxy | null = null;
     void engine.proxy(id).then((next) => {
-      if (!live) { next?.bitmap.close?.(); return; }
-      setProxy((old) => { if (old && old !== next) old.bitmap.close?.(); return next; });
+      if (!live || (next && (next.id !== id || next.stageKey !== stageKey))) {
+        next?.bitmap.close?.();
+        return;
+      }
+      owned = next;
+      setHeld(next ? { generation, proxy: next } : null);
     }).catch(() => undefined);
-    return () => { live = false; };
-  }, [engine, id, ready, stageKey]);
-
-  useEffect(() => () => setProxy((old) => { old?.bitmap.close?.(); return null; }), [id]);
+    // The request owns its bitmap until replacement/unmount. State updaters must not close resources.
+    return () => { live = false; owned?.bitmap.close?.(); };
+  }, [engine, id, ready, stageKey, generation]);
 
   useEffect(() => {
-    if (!draft) return undefined;
-    if (!gpuAvailable()) { latest.current?.(false); return undefined; }
-    const source = proxy && proxy.id === id ? proxy : null;
-    if (!source || !canvas.current) return undefined;
+    if (!draft || !proxy || !canvas.current || !gpuAvailable() || draftHasExactOnlyMasks(draft)) return undefined;
     const frame = requestAnimationFrame(() => {
       const target = canvas.current;
       if (!target) return;
-      const ms = drawDraft(target, { bitmap: source.bitmap, width: source.width, height: source.height, alphas: source.maskAlphas }, draft, scratch.current);
-      latest.current?.(ms !== null);
-      if (ms !== null) {
-        try { performance.mark('v3:draft', { detail: { id, ms: Math.round(ms) } }); } catch { /* marks are optional */ }
-        setDrawn((n) => n + 1);
-      }
+      const ms = drawDraft(target, { bitmap: proxy.bitmap, width: proxy.width, height: proxy.height, alphas: proxy.maskAlphas }, draft, scratch.current);
+      if (ms === null) { setDrawn(null); return; }
+      try { performance.mark('v3:draft', { detail: { id, ms: Math.round(ms) } }); } catch { /* marks are optional */ }
+      setDrawn((old) => ({ generation, source: proxy, draft, count: (old?.count ?? 0) + 1 }));
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft, proxy, id]);
+  }, [draft, proxy, id, generation]);
 
-  const showing = Boolean(draft && !draftHasExactOnlyMasks(draft) && proxy && proxy.id === id && drawn > 0);
+  const showing = Boolean(draft && !draftHasExactOnlyMasks(draft) && proxy && drawn?.generation === generation && drawn.source === proxy && drawn.draft === draft);
+  useEffect(() => { latest.current?.(showing); }, [showing]);
   return (
     <canvas ref={canvas} className={`v3-live-preview${showing ? ' is-showing' : ''}`} aria-hidden="true"
-      data-testid="v3-live-preview" data-drawn={drawn} data-proxy={proxy && proxy.id === id ? 'yes' : 'no'} />
+      data-testid="v3-live-preview" data-drawn={drawn?.count ?? 0} data-proxy={proxy ? 'yes' : 'no'} />
   );
 }
