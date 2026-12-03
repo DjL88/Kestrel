@@ -1,0 +1,11 @@
+/* Keep the browser's disclosure marker and keyboard behaviour, with a full touch target. */
+.v3-home-photographed > summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.v3-home-photographed > ul {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}

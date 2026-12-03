@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test';
+import { mockDesktopBridge } from './desktopBridgeMock';
+import { addEditPhotos } from './v3-edit-helpers';
+
+test('the open project shows original-photo counts offline but does not carry them into the next project', async ({ page, context }, info) => {
+  test.skip(info.project.name === 'phone', 'Uses desktop Choose to name a subject.');
+  await mockDesktopBridge(page, []);
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible();
+  const summary = page.getByTestId('v3-home-photographed');
+  await expect(summary).toHaveCount(0);
+  await addEditPhotos(page, 2);
+  await expect(page.getByTestId('v3-choose-summary')).toContainText('All 2 measured', { timeout: 60_000 });
+  await page.getByTestId('v3-tile').first().click();
+  const name = page.getByTestId('v3-subject').first().getByTestId('v3-subject-input');
+  await name.fill('Barn owl');
+  await name.press('Enter');
+  await expect(page.getByTestId('v3-subject').first()).toHaveAttribute('data-source', 'person');
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Add/ }).click();
+  await expect(summary).toBeVisible();
+  await expect(summary.locator('li')).toHaveCount(0);
+  await context.setOffline(true);
+  await summary.getByText('What you photographed', { exact: true }).press('Enter');
+  await expect(summary).toHaveAttribute('open', '');
+  await expect(summary.getByText('Barn owl · 1 photo', { exact: true })).toBeVisible();
+  await expect(summary).toContainText('not sightings');
+  await page.getByTestId('v3-new-project').click();
+  await page.getByTestId('v3-new-project-name').fill('A different project');
+  await page.getByTestId('v3-new-project-create').click();
+  await expect(summary).toHaveCount(0);
+});

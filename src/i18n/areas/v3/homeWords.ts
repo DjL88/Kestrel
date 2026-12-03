@@ -14,4 +14,8 @@ export const homeWords = {
   homeSeeAllPlaces: "See all places in Choose",
   homeSearchProjects: "Search projects",
   homeSearchNone: "No project name has “{text}” in it.",
+  homePhotographed: "What you photographed",
+  homePhotographedNote: "Counts original photos, not sightings. Suggested names are not confirmed.",
+  homePhotographedUnknown: "Subject not identified",
+  homePhotographedPending: "Waiting for results",
 };
