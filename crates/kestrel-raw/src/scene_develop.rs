@@ -91,7 +91,7 @@ impl Look {
 /// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px;
 /// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's;
 /// 10: roll off partially clipped highlights without lifting all channels to the brightest one.
-pub const LOOK_VERSION: u32 = 10;
+pub const LOOK_VERSION: u32 = 11;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
@@ -312,6 +312,24 @@ fn rebuild_from_neighbours(row: &[[f32; 3]], x: usize, wb: [f32; 3], clip: [f32;
     Some(out)
 }
 
+/// When the frame has both a sizeable fully clipped core and a partially clipped fringe, nearby
+/// ratios can come from a different colour and produce bright contours at the edge of the core.
+/// Fade the ratio estimate out as the existing frame headroom guard comes in. The gradual neutral
+/// estimate then preserves the contribution of the darkest channel across the transition.
+fn highlight_colour(row: &[[f32; 3]], x: usize, wb: [f32; 3], clip: [f32; 3], headroom: f32) -> [f32; 3] {
+    let balanced = [row[x][0] * wb[0], row[x][1] * wb[1], row[x][2] * wb[2]];
+    if headroom >= 1.0 {
+        return reconstruct_highlights(balanced, clip, headroom);
+    }
+    let rebuilt = rebuild_from_neighbours(row, x, wb, clip);
+    if let Some(rebuilt) = rebuilt {
+        if headroom <= 0.0 { return rebuilt; }
+        let safe = reconstruct_highlights(balanced, clip, headroom);
+        return std::array::from_fn(|i| rebuilt[i] + (safe[i] - rebuilt[i]) * headroom);
+    }
+    reconstruct_highlights(balanced, clip, headroom)
+}
+
 /// Hue-preserving filmic shoulder on scene-linear sRGB. Works on the largest channel so ratios (hue) are kept.
 fn tone(rgb: [f32; 3], look: &Look, tables: &SrgbTables) -> [f32; 3] {
     let rgb = rgb.map(|v| v.max(0.0));
@@ -511,12 +529,8 @@ impl PixelTransform {
         let (wb, cam2rgb, gain, look) = (self.wb, self.cam2rgb, self.gain, &self.look);
         // After Rescale each raw channel saturates at 1.0, so after white balance it saturates at wb[i].
         let clip = wb;
-        for (x, (pix, dst)) in row_in.iter().zip(row_out.chunks_exact_mut(3)).enumerate() {
-            let balanced = [pix[0] * wb[0], pix[1] * wb[1], pix[2] * wb[2]];
-            let c = match rebuild_from_neighbours(row_in, x, wb, clip) {
-                Some(rebuilt) => rebuilt,
-                None => reconstruct_highlights(balanced, clip, self.headroom),
-            };
+        for (x, dst) in row_out.chunks_exact_mut(3).take(row_in.len()).enumerate() {
+            let c = highlight_colour(row_in, x, wb, clip, self.headroom);
             let lin = [
                 cam2rgb[0][0] * c[0] + cam2rgb[0][1] * c[1] + cam2rgb[0][2] * c[2],
                 cam2rgb[1][0] * c[0] + cam2rgb[1][1] * c[1] + cam2rgb[1][2] * c[2],
@@ -2298,6 +2312,25 @@ mod tests {
         // A partially clipped pixel with no donor nearby falls back to the existing neutral estimate.
         let lonely = [[0.97f32, 1.0, 0.97]; 30];
         assert_eq!(rebuild_from_neighbours(&lonely, 15, wb, clip), None);
+    }
+
+    #[test]
+    fn mixed_clipped_cores_and_fringes_fade_out_the_neighbour_estimate() {
+        let wb = [2.0, 1.0, 1.5];
+        let mut row = [[0.4, 0.8, 0.8 / 1.5]; 9];
+        row[4] = [1.0, 1.0, 0.60];
+        let balanced = [2.0, 1.0, 0.60 * 1.5];
+        let rebuilt = rebuild_from_neighbours(&row, 4, wb, wb).unwrap();
+        assert_eq!(highlight_colour(&row, 4, wb, wb, 0.0), rebuilt, "isolated clipping keeps the ratio path");
+        let guarded = reconstruct_highlights(balanced, wb, 1.0);
+        assert_ne!(rebuilt, guarded);
+        assert_eq!(highlight_colour(&row, 4, wb, wb, 1.0), guarded, "mixed clipping keeps the smoother transition");
+        let safe_mid = reconstruct_highlights(balanced, wb, 0.5);
+        let mixed = highlight_colour(&row, 4, wb, wb, 0.5);
+        for i in 0..3 {
+            assert!((mixed[i] - (rebuilt[i] + safe_mid[i]) / 2.0).abs() < 1e-6);
+        }
+        assert_eq!(highlight_colour(&row, 0, wb, wb, 1.0), std::array::from_fn(|i| row[0][i] * wb[i]));
     }
 
     #[test]
