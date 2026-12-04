@@ -18,6 +18,7 @@ import { SubjectField } from './SubjectField';
 import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import { shownCamera, useNameRulesVersion } from '../../v2/ui/utils/nameRules';
 import { placeStatus } from './placeWords';
+import { evidenceFor, type EvidenceLevel } from '../../core/evidenceBadges';
 
 /** At most three reasons, in the order the measurements gave them. */
 export const MAX_REASONS = 3;
@@ -76,7 +77,7 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
       <div className="v3-loupe-title">
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
-        {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
+        <EvidenceLines photo={photo} />
         <p className="v3-source-line v3-place-line" title={T.placeTip} data-testid="v3-place-line">{T.placeLabel}: {placeStatus(photo)}</p>
         {(() => {
           // What kind of subject it shows, from the subject labels; the name itself is in the field below.
@@ -134,6 +135,22 @@ export function ExifLine({ photo }: { photo: V3Photo }) {
     <p className="v3-exif">
       <span>{parts.join(' · ')}</span>
       {camera && <span>{camera}</span>}
+    </p>
+  );
+}
+
+const LEVEL: Record<EvidenceLevel, string> = { measured: T.evMeasured, estimated: T.evEstimated, yours: T.evYours, unknown: T.evUnknown };
+const PICTURE = { 'raw-decoded': T.evPictureRaw, 'embedded-preview': T.evPictureEmbedded, 'picture-file': T.evPictureFile, unknown: T.evPictureUnknown } as const;
+
+/** X5: how each claim in this panel is known, in words (no colour cue). Never upgrades a claim. */
+export function EvidenceLines({ photo }: { photo: V3Photo }) {
+  const ev = evidenceFor({
+    kind: photo.kind, fromSensor: photo.edit?.fromSensor, measured: Boolean(photo.measures), focusSharpness: photo.measures?.focusSharpness,
+    subjectSource: photo.found?.subject?.source ?? null, speciesSource: photo.subjectName?.source ?? null,
+  });
+  return (
+    <p className="v3-source-line" aria-label={T.evHeading} data-testid="v3-evidence">
+      {PICTURE[ev.picture]} · {T.evSubject}: {LEVEL[ev.subject]} · {T.evSpecies}: {LEVEL[ev.species]} · {T.evFocus}: {LEVEL[ev.focus]}
     </p>
   );
 }

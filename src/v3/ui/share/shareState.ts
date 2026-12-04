@@ -139,6 +139,8 @@ export interface SharePrefs {
   into: 'files' | 'zip';
   /** Social formats at each platform's size (smaller files for posting); off = full size, as always. */
   platformSize: boolean;
+  /** X7: also save a readable edit receipt (recipe, "no generated pixels") beside each photo. Off by default. */
+  editReceipt: boolean;
   /** Snap text and watermark while dragging (on by default; Alt places freely either way). */
   snap: boolean;
 }
@@ -165,7 +167,7 @@ export function cameraDetailsPatch(prefs: SharePrefs, projectId: string | null |
   if (on) next[projectId ?? ''] = true;
   return { cameraDetails: cleanCameraDetails(next) };
 }
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: {}, presets: [], marks: [], into: 'files', platformSize: false, snap: true };
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: {}, presets: [], marks: [], into: 'files', platformSize: false, editReceipt: false, snap: true };
 
 function readPrefs(): SharePrefs {
   try {
@@ -182,6 +184,7 @@ function readPrefs(): SharePrefs {
       marks: cleanLibrary(raw.marks),
       into: raw.into === 'zip' ? 'zip' : 'files',
       platformSize: raw.platformSize === true,
+      editReceipt: raw.editReceipt === true,
       snap: raw.snap !== false,
     };
   } catch {
