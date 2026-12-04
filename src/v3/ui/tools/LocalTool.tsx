@@ -107,6 +107,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const selected = layers.find((m) => m.id === selectedId) ?? null;
   const [pickOwner, setPickOwner] = useState<string | null>(null);
   const sampleButton = useRef<HTMLButtonElement>(null);
+  const effectsHeading = useRef<HTMLHeadingElement>(null);
   const sampleKey = selected ? `${id}|${selected.id}` : null;
   const sampling = pickOwner !== null && pickOwner === sampleKey;
   const closeSampler = () => { setPickOwner(null); sampleButton.current?.focus(); };
@@ -491,7 +492,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
 
       {selected && (
         <section className="v3-mask-detail" aria-label={nameOf(selected)} data-testid="v3-mask-detail">
-          <h3 className="v3-small-heading">{nameOf(selected)}</h3>
+          <div className="v3-row v3-studio-row">
+            <h3 className="v3-small-heading v3-mask-name">{nameOf(selected)}</h3>
+            <button type="button" className="v3-button v3-small" aria-controls="v3-selected-mask-effects"
+              data-testid="v3-mask-effects-jump" onClick={() => effectsHeading.current?.focus()}>{T.toolEffects}</button>
+          </div>
           {drawnByWord(selected) && (
             <p className="v3-hint" data-testid="v3-mask-drawn-by" data-drawn-by={selected.kind === 'subject' ? selected.drawnBy : undefined}>{T[drawnByWord(selected)!]}</p>
           )}
@@ -537,12 +542,58 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             </div>
           ))}
 
-          {overlayOptions}
+          <section id="v3-selected-mask-effects" className="v3-mask-detail" aria-labelledby="v3-selected-mask-effects-title"
+            data-testid="v3-mask-effects">
+            <h4 ref={effectsHeading} id="v3-selected-mask-effects-title" className="v3-small-heading" tabIndex={-1}>{T.toolEffects}</h4>
+            <MaskMotionBlur key={selected.id} value={selected.motionBlur} onChange={(motionBlur, what) => {
+              if (motionBlur) setShow(false);
+              change(updateLayer(masks, selected.id, (layer) => ({ ...layer, motionBlur })), what, false);
+            }} />
 
-          <MaskMotionBlur key={selected.id} value={selected.motionBlur} onChange={(motionBlur, what) => {
-            if (motionBlur) setShow(false);
-            change(updateLayer(masks, selected.id, (layer) => ({ ...layer, motionBlur })), what, false);
-          }} />
+            <label className="v3-select">
+              <span>{T.maskPop}</span>
+              <select value={selected.colourPop ?? ''} data-testid="v3-mask-colour-pop"
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (value === 'sampled') return;
+                  const colourPop = validColourPop(value) ? value : undefined;
+                  if (colourPop) setShow(false);
+                  change(updateLayer(masks, selected.id, (mask) => ({
+                    ...mask, colourPop, colourPopSample: undefined,
+                    colourPopWidth: !colourPop || colourPop === 'monochrome' ? undefined : mask.colourPopWidth,
+                  })),
+                    `${T.maskPop}: ${colourPop ? T[POP_WORDS[colourPop]] : T.maskPopOff}`, false);
+                }}>
+                <option value="">{T.maskPopOff}</option>
+                {selected.colourPop === 'sampled' && <option value="sampled">{say('maskPopSampled', {
+                  colour: T[POP_WORDS[gradeHueFamily(selected.colourPopSample ?? 0)]],
+                })}</option>}
+                {COLOUR_POP_CHOICES.map((choice) => <option key={choice} value={choice}>{T[POP_WORDS[choice]]}</option>)}
+              </select>
+              <span className="v3-muted v3-tool-hint">{T.maskPopHint}</span>
+            </label>
+            <div className="v3-tool-row">
+              <button type="button" ref={sampleButton} className="v3-button v3-small" disabled={!sampleUrl}
+                aria-expanded={sampling} data-testid="v3-pop-pick"
+                onClick={() => sampling ? closeSampler() : setPickOwner(sampleKey)}>{T.maskPopPick}</button>
+            </div>
+            {sampling && sampleUrl && <ColourPopPicker url={sampleUrl} onCancel={closeSampler} onPick={(hue) => {
+              setShow(false);
+              closeSampler();
+              change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPop: 'sampled', colourPopSample: hue })),
+                say('maskPopSampled', { colour: T[POP_WORDS[gradeHueFamily(hue)]] }), false);
+            }} />}
+            {selected.colourPop && selected.colourPop !== 'monochrome' && (
+              <CommitSlider label={T.maskPopWidth} min={COLOUR_POP_WIDTH.min} max={COLOUR_POP_WIDTH.max} step={1}
+                value={selected.colourPopWidth ?? COLOUR_POP_WIDTH.normal} autoValue={COLOUR_POP_WIDTH.normal} format={(v) => `${v}°`}
+                testId="v3-pop-width" onCommit={(width) => {
+                  setShow(false);
+                  change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPopWidth: width })), T.maskPopWidth, false);
+                }} />
+            )}
+          </section>
+
+          {overlayOptions}
 
           <CommitSlider label={T.maskFeather} min={0} max={100} step={1} value={Math.round(selected.feather * 100)} format={(v) => percent(v)}
             hint={T.tipMaskFeather} testId="v3-mask-feather"
@@ -591,48 +642,6 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                 {TONAL_BANDS.map((band) => <option key={band} value={band}>{T[BAND_WORDS[band]]}</option>)}
               </select>
             </label>
-          )}
-
-          <label className="v3-select">
-            <span>{T.maskPop}</span>
-            <select value={selected.colourPop ?? ''} data-testid="v3-mask-colour-pop"
-              onChange={(event) => {
-                const value = event.currentTarget.value;
-                if (value === 'sampled') return;
-                const colourPop = validColourPop(value) ? value : undefined;
-                if (colourPop) setShow(false);
-                change(updateLayer(masks, selected.id, (mask) => ({
-                  ...mask, colourPop, colourPopSample: undefined,
-                  colourPopWidth: !colourPop || colourPop === 'monochrome' ? undefined : mask.colourPopWidth,
-                })),
-                  `${T.maskPop}: ${colourPop ? T[POP_WORDS[colourPop]] : T.maskPopOff}`, false);
-              }}>
-              <option value="">{T.maskPopOff}</option>
-              {selected.colourPop === 'sampled' && <option value="sampled">{say('maskPopSampled', {
-                colour: T[POP_WORDS[gradeHueFamily(selected.colourPopSample ?? 0)]],
-              })}</option>}
-              {COLOUR_POP_CHOICES.map((choice) => <option key={choice} value={choice}>{T[POP_WORDS[choice]]}</option>)}
-            </select>
-            <span className="v3-muted v3-tool-hint">{T.maskPopHint}</span>
-          </label>
-          <div className="v3-tool-row">
-            <button type="button" ref={sampleButton} className="v3-button v3-small" disabled={!sampleUrl}
-              aria-expanded={sampling} data-testid="v3-pop-pick"
-              onClick={() => sampling ? closeSampler() : setPickOwner(sampleKey)}>{T.maskPopPick}</button>
-          </div>
-          {sampling && sampleUrl && <ColourPopPicker url={sampleUrl} onCancel={closeSampler} onPick={(hue) => {
-            setShow(false);
-            closeSampler();
-            change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPop: 'sampled', colourPopSample: hue })),
-              say('maskPopSampled', { colour: T[POP_WORDS[gradeHueFamily(hue)]] }), false);
-          }} />}
-          {selected.colourPop && selected.colourPop !== 'monochrome' && (
-            <CommitSlider label={T.maskPopWidth} min={COLOUR_POP_WIDTH.min} max={COLOUR_POP_WIDTH.max} step={1}
-              value={selected.colourPopWidth ?? COLOUR_POP_WIDTH.normal} autoValue={COLOUR_POP_WIDTH.normal} format={(v) => `${v}°`}
-              testId="v3-pop-width" onCommit={(width) => {
-                setShow(false);
-                change(updateLayer(masks, selected.id, (mask) => ({ ...mask, colourPopWidth: width })), T.maskPopWidth, false);
-              }} />
           )}
 
           {oval && (
