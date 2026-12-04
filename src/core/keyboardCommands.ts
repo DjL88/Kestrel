@@ -332,6 +332,8 @@ export function formatChordLabel(chord: string): string {
     BracketRight: ']',
     Comma: ',',
     Period: '.',
+    Backquote: '`',
+    Quote: "'",
     Backspace: '⌫',
     Enter: 'Enter',
     Tab: 'Tab',

@@ -679,7 +679,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest} clientPicks={clientPicks}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
-                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onRemovePhoto={projects.state.activeId ? removePhoto : undefined} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onRemovePhoto={projects.state.activeId ? removePhoto : undefined} onChoose={() => go('choose')} onExport={() => go('share')} focusMode={focused} onFocusMode={setFocusOn} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} projectTitle={projectTitle.current(projects.state.activeId)} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
