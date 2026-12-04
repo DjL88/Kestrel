@@ -151,7 +151,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
   return (
     <div className="v3-photo-panel is-docked" data-testid="v3-photo-panel">
       {/* Tabs fixed at the top, the tool scrolling between, the histogram fixed at the foot and always shown (owner's
-          vision board, 1 Dec): sticky inside the dock's own scroll, so nothing else about the dock changes. */}
+          vision board, 1 Dec): only the tool body scrolls between them. */}
       {tabs}
       {body}
       <Histogram rgba={props.histogram} open onToggle={props.onHistogram} fixed />

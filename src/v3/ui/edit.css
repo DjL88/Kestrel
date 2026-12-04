@@ -495,15 +495,21 @@
 
 /* ------------------------------------------------------------------------------------------- the Edit panel's frame
    Owner's vision board (1 Dec): the tabs stay at the top and the histogram at the foot, always shown on a computer and
-   tablet; the tool you are using scrolls in between. Both are sticky inside the dock's own scroll (its padding is 16 px). */
+   tablet; only the tool scrolls in between. Sticky siblings in the same scrollport could steal a row's click when
+   focusing it scrolled the dock between pointer down and up. Keep the header/footer outside the tool scrollport. */
+.v3-photo-panel.is-docked {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%;
+}
 .v3-photo-panel.is-docked > .v3-edit-tabs {
-  position: sticky; top: -16px; z-index: 2; margin: -16px -16px 0; padding: 6px 8px 0; background: var(--bg-surface);
+  margin: -16px -16px 0; padding: 6px 8px 0; background: var(--bg-surface);
+}
+.v3-photo-panel.is-docked > .v3-tab-body {
+  min-height: 0; overflow-y: auto; margin-inline: -16px; padding-inline: 16px;
 }
 .v3-photo-panel.is-docked > .v3-histogram.is-fixed {
-  position: sticky; bottom: -16px; z-index: 2; margin: auto -16px -16px; padding: 8px 16px 10px; background: var(--bg-surface);
+  margin: 0 -16px -16px; padding: 8px 16px 10px; background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
 }
-.v3-photo-panel.is-docked { min-height: 100%; }
 .v3-histogram.is-fixed .v3-histogram-head { min-height: 0; }
 .v3-histogram.is-fixed .v3-histogram-key { margin-top: 2px; }
 .v3-histogram.is-slim { padding: 4px 12px 6px; border-top: 1px solid var(--border-subtle); }
