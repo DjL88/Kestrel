@@ -37,36 +37,23 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
 
 /**
  * What the photo shows, for its label: the subject name as a plain name (the person's as typed; a species suggestion in
- * the reader's language, V2's translated names), else the kind; null when nothing is known. Always just the name
- * (owner, 1 Dec 2026): how sure it is is said apart from it (subjectUnsure), never written into the name.
+ * the reader's language), else the kind; null when nothing is known. A tentative species is not a tile label.
  */
 export function subjectLine(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
   const name = shownSubjectName(subjectNameOf(photo), names);
-  if (name) return name.name;
+  if (name?.sure) return name.name;
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
   return kind ? kindWord(kind) : null;
 }
 
-/**
- * The name a tile shows in words, or null when no name is known (never the bare kind, so a shoot of birds is not "Birds" on
- * every tile). A person's own name is plain. A model's name is a suggestion even at a high share (owner's rule: a guessed
- * species is shown as a suggestion to confirm, never as fact): marked "?" (said as "Suggested"), and "Not sure" below the
- * sure share. The title carries the whole name, since the tile cuts a long one short.
- */
+/** Choose shows only confident names. Uncertain suggestions stay in the photo's details for review. */
 export function tileSubject(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()):
-  { name: string; mark: 'suggested' | 'not-sure' | null; title: string } | null {
+  { name: string; mark: 'suggested' | null; title: string } | null {
   const name = shownSubjectName(subjectNameOf(photo), names);
-  if (!name) return null;
-  if (name.source !== 'model') return { name: name.name, mark: null, title: name.name };
-  return name.sure
+  if (!name?.sure) return null;
+  return name.source === 'model'
     ? { name: name.name, mark: 'suggested', title: `${name.name}: ${T.tipSpeciesSure}` }
-    : { name: name.name, mark: 'not-sure', title: `${name.name}: ${T.tipSpeciesMayBe}` };
-}
-
-/** The name shown is a model's suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". A person's name is always sure; unknown stays unknown. */
-export function subjectUnsure(photo: Pick<V3Photo, 'found' | 'subjectName'>): boolean {
-  const name = subjectNameOf(photo);
-  return !!name && !name.sure;
+    : { name: name.name, mark: null, title: name.name };
 }
 
 /**
@@ -100,8 +87,7 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   if (compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
   const what = subjectLine(photo);
   if (what) parts.push(what);
-  if (subjectUnsure(photo)) parts.push(T.foundNotSure);
-  else if (tileSubject(photo)?.mark === 'suggested') parts.push(T.foundSuggested);
+  if (tileSubject(photo)?.mark === 'suggested') parts.push(T.foundSuggested);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
@@ -247,13 +233,6 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             {subject && (
               <span className="v3-tile-subject" title={subject.title} data-testid="v3-tile-subject" data-mark={subject.mark ?? 'none'}>
                 <span className="v3-tile-subject-name">{subject.name}</span>
-                {subject.mark === 'suggested' && <span className="v3-tile-subject-mark" aria-hidden="true">?</span>}
-                {subject.mark === 'not-sure' && (
-                  <span className="v3-tile-subject-mark" title={T.foundNotSure}>
-                    <span className="v3-tile-uncertainty-word">{T.foundNotSure}</span>
-                    <span className="v3-tile-compact-symbol" aria-hidden="true">?</span>
-                  </span>
-                )}
               </span>
             )}
             {source && (
