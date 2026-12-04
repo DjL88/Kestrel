@@ -857,6 +857,8 @@ export interface V3Engine {
   setInteracting(active: boolean): void;
   /** The photo on screen and its neighbours: it goes to the fast lane, neighbours are prepared next. */
   setFocus(id: string | null, neighbours?: readonly string[]): void;
+  /** Culling: these photos (on screen first, then ahead in viewing order) are measured before the rest of the import. */
+  setCullAhead?(ids: readonly string[]): void;
 
   /**
    * Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. Exports

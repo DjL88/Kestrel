@@ -26,6 +26,7 @@ import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
 import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type SubjectSeen } from '../../core/cullGrouping';
+import { frontLoad } from '../../core/cullAhead';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
@@ -2755,6 +2756,12 @@ export function createV3Engine(): V3Engine {
     measureSince('v3:focus-exact', focusShownAt.at, { id: rec.id, editing: editQueue.length, importing: arrivingCount + measureQueue.length });
     focusShownAt = null;
   };
+  /** Cull-first (cullAhead.ts): the frames the person is about to look at are measured before the rest. */
+  const setCullAhead = (ids: readonly string[]) => {
+    if (!ids.length || measureQueue.length < 2) return;
+    const ordered = frontLoad(measureQueue, (rec) => rec.id, ids);
+    measureQueue.splice(0, measureQueue.length, ...ordered);
+  };
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
     const onScreen = id && byId.has(id) ? id : null;
     if (onScreen !== focusId) { leaveUpgrade(); focusShownAt = onScreen ? { id: onScreen, at: now() } : null; }
@@ -3905,6 +3912,7 @@ export function createV3Engine(): V3Engine {
     exactBitmap,
     setInteracting,
     setFocus,
+    setCullAhead,
     startExport,
     prepareForExport,
     exportNow: (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal) => exportPhotosNow(request, onProgress, signal),
