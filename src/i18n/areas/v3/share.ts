@@ -202,4 +202,6 @@ export const share = {
   collageCell: "Cell {n}: {name}",
   collageEmptyCell: "Cell {n}: empty",
   collageSave: "Save collage · {page}",
+  videoNoticesSummary: "{n} notes about this video",
+  videoGuideNote: "Alt places freely · double-click a box resets it",
 };
