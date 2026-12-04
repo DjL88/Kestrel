@@ -33,3 +33,10 @@ test('Canadian French inherits the translated keywords and edit summary', () => 
   assert.equal(ca.shareEditReceipt, fr.shareEditReceipt);
   assert.notEqual(ca.shareEditReceipt, cameraDetails.shareEditReceipt);
 });
+
+test('French keeps the short keyword prompt and plain labels for photo evidence and edit summaries', () => {
+  const fr = v3TextFor('fr');
+  assert.equal(fr.keywordsPlaceholder, 'Ajouter des mots-clés');
+  assert.equal(fr.evPictureFile, 'Source : fichier image');
+  assert.equal(fr.shareEditReceipt, 'Enregistrer le résumé des retouches');
+});
