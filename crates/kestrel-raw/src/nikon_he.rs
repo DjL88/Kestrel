@@ -270,6 +270,160 @@ mod tests {
         assert_eq!(SensorDecoder::NikonHeStar.label(), "nikon-he-star");
     }
 
+    /// Nikon's TicoRAW output transfer curve as the PIH vendor bytes carry it (the bytes of the CC0 Z 8 files; ticoraw's
+    /// own `decodes_vendor_curve_parameters` vector): black 1008, gain 84429/65536, knee 16255.
+    const NIKON_CURVE: [u8; 13] = [0x50, 0x88, 0x70, 0x83, 0xF0, 0x15, 0x23, 0xD1, 0x49, 0xCD, 0x3F, 0x7F, 0x07];
+
+    /// The decoder's last stage (16-bit code to 14-bit raw value) cannot posterise: a smooth ramp of codes reaches every
+    /// raw level from black to 16383, never falling and never skipping a level. Coarse steps here would be exactly the
+    /// flat patches with hard edges of a posterised sky.
+    #[test]
+    fn the_transfer_curve_reaches_every_raw_level_in_single_steps() {
+        let curve = ticoraw::header::TransferCurve::from_extension(&NIKON_CURVE).expect("curve");
+        assert_eq!((curve.black, curve.knee), (1008, 16255));
+        let mut reached = vec![false; 16384];
+        let mut last = curve.apply(-32768);
+        for code in -32768..32768 {
+            let v = curve.apply(code);
+            assert!(v >= last && v - last <= 1, "code {code}: {last} -> {v}");
+            reached[v as usize] = true;
+            last = v;
+        }
+        assert_eq!(last, 16383, "the top code is the sensor's top level");
+        let missing = reached[curve.black as usize..].iter().filter(|r| !**r).count();
+        assert_eq!(missing, 0, "{missing} raw levels between black and 16383 can never be decoded");
+    }
+
+    /// How smooth one CFA colour is in a window of photosites (x, y, w, h, raw coordinates, even origin).
+    #[derive(Debug, Clone, Copy)]
+    struct Smoothness {
+        /// Share of the levels between the window's 1st and 99th percentile that no photosite has (a comb: 0 for smooth data).
+        comb: f64,
+        /// Share of 4 x 4 blocks (of one colour) where every photosite has the same value (flat patches).
+        flat: f64,
+        /// Spread of 8 x 8 block means of the fine residual over the residual's own spread: 0.125 for pixel-to-pixel (white)
+        /// noise, towards 1 when the residual is blotches. Gradients are removed first (49 x 49 box mean).
+        blotch: f64,
+    }
+
+    fn smoothness(samples: &[u16], width: usize, (x0, y0, w, h): (usize, usize, usize, usize), site: (usize, usize)) -> Smoothness {
+        let (pw, ph) = (w / 2, h / 2);
+        let plane: Vec<f64> = (0..ph).flat_map(|y| (0..pw).map(move |x| (y, x)))
+            .map(|(y, x)| samples[(y0 + 2 * y + site.0) * width + x0 + 2 * x + site.1] as f64).collect();
+        // Comb.
+        let mut sorted: Vec<u16> = plane.iter().map(|&v| v as u16).collect();
+        sorted.sort_unstable();
+        let (p1, p99) = (sorted[sorted.len() / 100], sorted[sorted.len() * 99 / 100]);
+        let mut seen = vec![false; (p99 - p1) as usize + 1];
+        for &v in sorted.iter().filter(|&&v| v >= p1 && v <= p99) { seen[(v - p1) as usize] = true; }
+        let comb = seen.iter().filter(|s| !**s).count() as f64 / seen.len() as f64;
+        // Flat 4 x 4 blocks.
+        let (bx, by) = (pw / 4, ph / 4);
+        let flat = (0..by).flat_map(|j| (0..bx).map(move |i| (j, i))).filter(|&(j, i)| {
+            let first = plane[j * 4 * pw + i * 4];
+            (0..4).all(|dy| (0..4).all(|dx| plane[(j * 4 + dy) * pw + i * 4 + dx] == first))
+        }).count() as f64 / (bx * by) as f64;
+        // Blotches: residual after a 49 x 49 box mean, inside the margin, then 8 x 8 block means.
+        const R: usize = 24;
+        let mut sum = vec![0f64; (pw + 1) * (ph + 1)];
+        for y in 0..ph { for x in 0..pw {
+            sum[(y + 1) * (pw + 1) + x + 1] = plane[y * pw + x] + sum[y * (pw + 1) + x + 1] + sum[(y + 1) * (pw + 1) + x] - sum[y * (pw + 1) + x];
+        } }
+        let box_mean = |x: usize, y: usize| {
+            let (l, t, r, b) = (x - R, y - R, x + R + 1, y + R + 1);
+            (sum[b * (pw + 1) + r] - sum[t * (pw + 1) + r] - sum[b * (pw + 1) + l] + sum[t * (pw + 1) + l]) / ((2 * R + 1) * (2 * R + 1)) as f64
+        };
+        let (iw, ih) = ((pw - 2 * R) / 8 * 8, (ph - 2 * R) / 8 * 8);
+        let residual: Vec<f64> = (0..ih).flat_map(|y| (0..iw).map(move |x| (y, x)))
+            .map(|(y, x)| plane[(y + R) * pw + x + R] - box_mean(x + R, y + R)).collect();
+        let spread = |v: &[f64]| { let m = v.iter().sum::<f64>() / v.len() as f64; (v.iter().map(|a| (a - m) * (a - m)).sum::<f64>() / v.len() as f64).sqrt() };
+        let blocks: Vec<f64> = (0..ih / 8).flat_map(|j| (0..iw / 8).map(move |i| (j, i)))
+            .map(|(j, i)| (0..8).flat_map(|dy| (0..8).map(move |dx| (dy, dx))).map(|(dy, dx)| residual[(j * 8 + dy) * iw + i * 8 + dx]).sum::<f64>() / 64.0).collect();
+        Smoothness { comb, flat, blotch: spread(&blocks) / spread(&residual) }
+    }
+
+    #[test]
+    fn smoothness_tells_noise_from_blotches() {
+        // Pixel-to-pixel noise on a gradient: no comb, no flat blocks, blotch near 0.125.
+        let (w, h) = (256, 256);
+        let mut seed = 12345u32;
+        let mut noise = || { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); (seed >> 8) as f64 / (1u32 << 24) as f64 };
+        let fine: Vec<u16> = (0..w * h).map(|i| (3000.0 + (i % w) as f64 * 2.0 + (noise() + noise() + noise() - 1.5) * 40.0) as u16).collect();
+        let s = smoothness(&fine, w, (0, 0, w, h), (0, 1));
+        assert!(s.comb < 0.01 && s.flat < 0.01 && s.blotch < 0.2, "{s:?}");
+        // The same gradient posterised into 64-level steps over 16 x 16 patches: a comb, flat blocks and blotches.
+        let blotchy: Vec<u16> = (0..w * h).map(|i| { let (x, y) = (i % w, i / w); (3000 + (x * 2 + (y / 16 * 37 + x / 16 * 53) % 90) as u16) / 64 * 64 }).collect();
+        let s = smoothness(&blotchy, w, (0, 0, w, h), (0, 1));
+        assert!(s.comb > 0.5 && s.flat > 0.5 && s.blotch > 0.5, "{s:?}");
+    }
+
+    /// The public CC0 High Efficiency samples (`node scripts/fetch-raw-samples.mjs --raw-gate`), by the file's SHA-256:
+    /// the SHA-256 of the mosaic Adobe DNG Converter decodes from it (ticoraw 0.2.0 `conformance/manifest.toml`), and a
+    /// window of smooth sky (raw photosites) for the posterisation check.
+    const CC0_HIGH_EFFICIENCY: [(&str, &str, (usize, usize, usize, usize)); 4] = [
+        // Nikon_Z8_high_efficiency_low.NEF (HE)
+        ("82df041542b8d328738443bb5ff3373b396e406ecc8cbe7dc3b35252790c53e7", "a273a25f3b3f99be4c4ded39a8c8646464b92d29e98ceffcb47a4e0dd7b46ae1", (3500, 16, 1024, 256)),
+        // Nikon_Z8_raw_high_efficiency_hight.NEF (HE*)
+        ("ea8b093cd11c946c5eeb501b775859e8e617ce1d79577abc41b233c339e4004c", "e4c31118fad3aa09ecf221fdaf1e9e3cb5c9a58e9a6859b902af8ac704bc8ab4", (3500, 16, 1024, 256)),
+        // Nikon_Z5II_high_efficiency_star.NEF (HE*)
+        ("b44bb31787098631a396b553454a8ebf960766d9b538521ce9852896bd6df3a8", "2e0248af6a801d2586d0089b69836dd00b8059dae01d75c41ae5e4e37f4a6804", (2600, 600, 512, 512)),
+        // Nikon_Z5II_high_efficiency_dx.NEF (HE, DX crop)
+        ("196971ea960cfa6f5c0a19cebe515ac118e079c57ceeef850ab3a4995dc7d20f", "090d6e66ca9b65997120b129492f07fd977b2948e6a8d501c79e89c1dd43c0a2", (1600, 300, 512, 512)),
+    ];
+    /// Nikon_Z8_raw_14_bit_lossless_compression.NEF: the same scene in lossless compression, read by rawler (the control).
+    const CC0_Z8_LOSSLESS: &str = "c13a8675294456b9c979e6c1e556951654f35377b2870af2874bfb556f21ce40";
+
+    fn file_sha256(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// Posterised High Efficiency develops (owner, 4 Dec 2026: flat blotches in skies and bokeh) are not made by the
+    /// decoder: every CC0 HE/HE* sample decodes to Adobe's own mosaic, bit for bit, and its sky is as smooth, photosite by
+    /// photosite, as the lossless file of the same scene. Runs when KESTREL_RAW_SAMPLES points at the samples (CI's
+    /// raw-gate job); prints each file's numbers.
+    #[test]
+    fn cc0_high_efficiency_samples_decode_as_adobe_does_and_are_not_posterised() {
+        let Some(folder) = std::env::var_os("KESTREL_RAW_SAMPLES") else { return };
+        let sites = [(0, 0), (0, 1), (1, 0), (1, 1)];
+        let mut lossless_blotch = None;
+        let mut he_blotch = Vec::new();
+        let mut checked = 0;
+        for entry in std::fs::read_dir(folder).expect("samples folder").flatten() {
+            let bytes = std::fs::read(entry.path()).unwrap();
+            let sha = file_sha256(&bytes);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if sha == CC0_Z8_LOSSLESS {
+                let (raw, decoder) = decode_sensor(&bytes).unwrap();
+                assert_eq!(decoder, SensorDecoder::Rawler);
+                let rawler::RawImageData::Integer(samples) = &raw.data else { panic!("integer CFA") };
+                let blotch = sites.map(|s| smoothness(samples, raw.width, (3500, 16, 1024, 256), s).blotch);
+                eprintln!("smoothness | {name} | lossless control | blotch {blotch:.3?}");
+                lossless_blotch = Some(blotch.iter().cloned().fold(0.0, f64::max));
+                continue;
+            }
+            let Some(&(_, adobe, window)) = CC0_HIGH_EFFICIENCY.iter().find(|(file, _, _)| *file == sha) else { continue };
+            let (raw, decoder) = decode_sensor(&bytes).unwrap();
+            assert_ne!(decoder, SensorDecoder::Rawler, "{name} is a High Efficiency file");
+            assert_eq!(cfa_sha256(&raw).as_deref(), Some(adobe), "{name}: the mosaic differs from Adobe DNG Converter's");
+            let rawler::RawImageData::Integer(samples) = &raw.data else { panic!("integer CFA") };
+            for site in sites {
+                let s = smoothness(samples, raw.width, window, site);
+                eprintln!("smoothness | {name} | {} | site {site:?} | comb {:.4} flat {:.4} blotch {:.3}", decoder.label(), s.comb, s.flat, s.blotch);
+                assert!(s.comb < 0.01, "{name} site {site:?}: levels missing in a smooth sky ({s:?})");
+                assert!(s.flat < 0.01, "{name} site {site:?}: flat patches in a smooth sky ({s:?})");
+                assert!(s.blotch < 0.3, "{name} site {site:?}: blotches in a smooth sky ({s:?})");
+                if window == (3500, 16, 1024, 256) { he_blotch.push(s.blotch); }
+            }
+            checked += 1;
+        }
+        assert!(checked > 0, "KESTREL_RAW_SAMPLES was set, but none of the CC0 High Efficiency samples is there");
+        // Against the lossless control of the same Z 8 scene: the lossy codec may not make the sky blotchier.
+        if let Some(control) = lossless_blotch {
+            for blotch in he_blotch { assert!(blotch <= control + 0.05, "HE sky blotch {blotch:.3} against lossless {control:.3}"); }
+        }
+    }
+
     /// Optional, owner-provided HE/HE* files: point KESTREL_RAW_SAMPLES at a folder holding them. Every HE NEF there
     /// must decode from its sensor data at full size; this is the real-file evidence the board asks for.
     #[test]
