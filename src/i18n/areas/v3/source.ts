@@ -22,6 +22,7 @@ import { copyTo } from './copyTo';
 import { shareOverlay } from './shareOverlay';
 import { usage } from './usage';
 import { photoBar } from './photoBar';
+import { lrPreset } from './lrPreset';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -486,6 +487,7 @@ export const source = {
   ...clientPicksWords,
   ...driveShareWords,
   ...photoBar,
+  ...lrPreset,
   ...usage,
   ...shareOverlay,
   ...liveShoot,
