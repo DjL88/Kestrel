@@ -16,6 +16,7 @@ import { byoAi } from './byoAi';
 import { startup } from './startup';
 import { lutWords } from './lutWords';
 import { importListing } from './importListing';
+import { shareMenus } from './shareMenus';
 import { homeWords } from './homeWords';
 import { syncWords } from './syncWords';
 import { plans } from './plans';
@@ -490,6 +491,7 @@ export const source = {
   // Colour LUTs (.cube) in Styles, and the before/after label on style previews (B4/B6).
   ...lutWords,
   ...importListing,
+  ...shareMenus,
   ...builtInStyleWords,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,

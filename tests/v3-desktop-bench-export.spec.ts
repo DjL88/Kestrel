@@ -14,7 +14,6 @@ test('desktop benchmark routes Edit to Export and saves two separate photos', as
   page.on('download', (download) => downloads.push(download));
   const ready = await startDesktopBatchExport(inPage(page), 2, { readyTimeoutMs: 30_000 });
   expect(ready).not.toBeNull();
-  await expect(page.getByTestId('v3-share-save-settings-sheet')).toBeHidden();
   await expect(page.getByTestId('v3-share-progress')).toContainText('Saved 2 files from 2 photos', { timeout: 30_000 });
   await expect.poll(() => downloads.length).toBe(2);
   const jpegs = await Promise.all(downloads.map(async (download) => readFile(await download.path())));
@@ -26,6 +25,6 @@ test('desktop benchmark does not save fewer than the requested photos', async ({
   await openEdit(page, 2);
   const ready = await startDesktopBatchExport(inPage(page), 3, { readyTimeoutMs: 400, pollMs: 50 });
   expect(ready).toBeNull();
-  await expect(page.getByTestId('v3-share-save-settings')).toHaveAttribute('data-ready-count', '2');
+  await expect(page.getByTestId('v3-share-save-options')).toHaveAttribute('data-ready-count', '2');
   await expect(page.getByTestId('v3-share-progress')).toHaveCount(0);
 });

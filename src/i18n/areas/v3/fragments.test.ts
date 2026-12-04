@@ -45,6 +45,8 @@ import { subjects } from './subjects';
 import { subjectsDrafts } from './subjectsDrafts';
 import { shareKeep } from './shareKeep';
 import { shareKeepDrafts } from './shareKeepDrafts';
+import { shareMenus } from './shareMenus';
+import { shareMenusDrafts } from './shareMenusDrafts';
 import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
@@ -435,4 +437,14 @@ test('startup: the too-old web engine words are in every full language, placehol
     }
   }
   assert.equal((v3TextFor('sv') as unknown as Record<string, string>).engineTooOldTitle, startupDrafts.sv.engineTooOldTitle);
+});
+
+test('Share panel headings: every language drafts every key', () => {
+  for (const [code, words] of Object.entries(shareMenusDrafts)) {
+    for (const key of Object.keys(shareMenus)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+    }
+  }
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveOptionsHeading, 'Save options');
 });

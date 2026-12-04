@@ -50,18 +50,16 @@ export async function expectThumbReach(page: Page) {
 }
 
 export async function openSaveSettings(page: Page) {
-  await page.getByTestId('v3-share-save-settings').click();
-  const sheet = page.getByTestId('v3-share-save-settings-sheet');
-  await expect(sheet).toBeVisible();
-  return sheet;
+  const options = page.getByTestId('v3-share-save-options');
+  await expect(options).toBeVisible();
+  if (!(await options.evaluate((node) => (node as HTMLDetailsElement).open))) await options.locator('summary').first().click();
+  return options;
 }
 
-export async function closeSaveSettings(page: Page) {
-  const sheet = page.getByTestId('v3-share-save-settings-sheet');
-  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(sheet).toBeHidden();
+export async function closeSaveSettings(_page: Page) {
+  // Save options are part of the panel now, so there is nothing to close.
 }
 
 export async function expectExportReady(page: Page, count: number | RegExp, timeout: number) {
-  await expect(page.getByTestId('v3-share-save-settings')).toHaveAttribute('data-ready-count', typeof count === 'number' ? String(count) : count, { timeout });
+  await expect(page.getByTestId('v3-share-save-options')).toHaveAttribute('data-ready-count', typeof count === 'number' ? String(count) : count, { timeout });
 }
