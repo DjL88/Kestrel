@@ -162,9 +162,21 @@ test('Choose layout at 1440 px: 4 to 6 columns, the empty panel takes no room, E
   expect(withPanel).toBeLessThanOrEqual(6);
   const bar = (await page.getByTestId('v3-pickbar').boundingBox())!;
   expect(bar.height).toBeLessThanOrEqual(56);
-  // The grid fills the height left over: it reaches the bar.
-  const gridBox = (await grid.boundingBox())!;
-  expect(bar.y - (gridBox.y + gridBox.height)).toBeLessThan(16);
+  // While the import notice is visible its band is reserved; it must never cover the grid.
+  const messages = page.getByTestId('v3-message');
+  if (await messages.count()) {
+    const notice = messages.first();
+    await expect.poll(async () => {
+      const [gridBox, noticeBox] = await Promise.all([grid.boundingBox(), notice.boundingBox()]);
+      return noticeBox && gridBox ? gridBox.y + gridBox.height - noticeBox.y : 0;
+    }).toBeLessThanOrEqual(1);
+  }
+  // Once notices clear, the grid fills the height left over and reaches the bar.
+  await expect(messages).toHaveCount(0);
+  await expect.poll(async () => {
+    const gridBox = (await grid.boundingBox())!;
+    return bar.y - (gridBox.y + gridBox.height);
+  }).toBeLessThan(16);
   // No text under 11 px in Choose.
   const smallest = await page.getByTestId('v3-choose').evaluate((root) => {
     let least = Infinity;
