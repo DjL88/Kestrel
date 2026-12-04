@@ -20,6 +20,22 @@ import { namedStep } from '../historyStore';
 import { useSay } from '../shellContext';
 import { T, num, say, type TextKey } from '../text';
 import { CropOverlay } from './CropOverlay';
+import { analyseUprightLines, lumaFromRgba, proposeUpright, type UprightMode } from '../../../core/uprightLines';
+
+/** Straight lines in the preview (long side 384 px), or null when the picture can't be read. */
+async function readUpright(url: string, mode: UprightMode) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const scale = Math.min(1, 384 / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * scale)), h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  return proposeUpright(analyseUprightLines(lumaFromRgba(ctx.getImageData(0, 0, w, h).data, w, h), w, h), mode);
+}
 
 const RATIO_WORDS: Record<RatioChoice, TextKey> = { shot: 'frameShot', free: 'frameFree', r45: 'frame45', r11: 'frame11', r32: 'frame32', r169: 'frame169' };
 const FIELD_WORDS: Record<keyof FrameFields, TextKey> = { x: 'frameX', y: 'frameY', width: 'frameWidth', height: 'frameHeight', angle: 'frameAngle' };
@@ -99,6 +115,18 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
     const made = frameOnSubject(width, height, pending, subject ? { box: subject.box, confidence: subject.confidence } : null);
     if (made.ok) setPending(made.framing); else tell('info', T.frameSubjectUnsure);
   };
+  // Upright-style Auto level / Auto vertical: lines are read on the untouched picture, so turns are accounted for here.
+  const autoUpright = (mode: UprightMode) => {
+    const url = photo.edit.afterUrl ?? photo.thumbUrl;
+    if (!url) { tell('info', T.frameUprightUnknown); return; }
+    readUpright(url, mode).then((p) => {
+      if (!p || p.kind === 'unknown') { tell('info', T.frameUprightUnknown); return; }
+      const angle = Math.max(-MAX_STRAIGHTEN, Math.min(MAX_STRAIGHTEN, p.straighten));
+      setPending((f) => ({ ...f, straighten: angle }));
+      const words = { angle: num(angle), lines: num(p.lines), keystone: num(p.keystoneDegrees ?? 0) };
+      tell('info', p.keystoneDegrees && p.keystoneDegrees >= 1 ? say('frameUprightKeystone', words) : say('frameUprightDone', words));
+    }).catch(() => tell('info', T.frameUprightUnknown));
+  };
   const done = () => {
     const shape = T[RATIO_WORDS[ratioChoiceOf(pending, up.width, up.height)]];
     const label = isWhole(pending) ? T.histFrameWhole : say('histFrame', { shape });
@@ -141,6 +169,10 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
       <div className="v3-row v3-studio-row">
         <button type="button" className="v3-button" onClick={() => setPending(turnFrame(pending, -1))} title={T.tipTurn} data-testid="v3-frame-left">↺ {T.frameTurnLeft}</button>
         <button type="button" className="v3-button" onClick={() => setPending(turnFrame(pending, 1))} title={T.tipTurn} data-testid="v3-frame-right">↻ {T.frameTurnRight}</button>
+      </div>
+      <div className="v3-row v3-studio-row">
+        <button type="button" className="v3-button" onClick={() => autoUpright('level')} title={T.tipFrameAutoLevel} data-testid="v3-frame-auto-level">{T.frameAutoLevel}</button>
+        <button type="button" className="v3-button" onClick={() => autoUpright('vertical')} title={T.tipFrameAutoVertical} data-testid="v3-frame-auto-vertical">{T.frameAutoVertical}</button>
       </div>
       <div className="v3-row v3-studio-row">
         <button type="button" className="v3-button" onClick={onSubject} title={T.tipFrameOnSubject} data-testid="v3-frame-subject">{T.frameOnSubject}</button>
