@@ -375,24 +375,37 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
   );
   const formatSaveControls = (
-    <div className="v3-share-save">
+    // Grouped like Settings: Photos, Where, Format and quality, Size, Metadata; the rare "save both" behind Advanced.
+    <div className="v3-share-save v3-share-save-sections" data-testid="v3-share-save-sections">
+      <section className="v3-settings-section" aria-labelledby="v3-save-which">
+      <h3 id="v3-save-which">{T.saveWhich}</h3>
       <div className="v3-share-seg" role="radiogroup" aria-label={T.saveWhich}>
         <button type="button" role="radio" aria-checked={which === 'this'} onClick={() => setWhich('this')}>{T.saveThisPhoto}</button>
         <button type="button" role="radio" aria-checked={which === 'all'} onClick={() => setWhich('all')}>{ready.length ? say('saveAllReady', { count: ready.length }) : T.saveNoPhotosReady}</button>
       </div>
+      </section>
+      <section className="v3-settings-section" aria-labelledby="v3-save-where">
+      <h3 id="v3-save-where">{T.saveWhereHeading}</h3>
+      {saveDelivery}
+      </section>
+      <section className="v3-settings-section" aria-labelledby="v3-save-format">
+      <h3 id="v3-save-format">{T.saveFormatHeading}</h3>
       <div className="v3-share-seg" role="radiogroup" aria-label={T.fileTypeHeading}>
         <button type="button" role="radio" aria-checked={prefs.file === 'jpeg'} onClick={() => setPrefs({ file: 'jpeg' })}>{T.fileJpeg}</button>
         <button type="button" role="radio" aria-checked={prefs.file === 'tiff16'} onClick={() => setPrefs({ file: 'tiff16' })}>{T.fileTiff}</button>
       </div>
       {prefs.file === 'tiff16' && <p className="v3-muted v3-small">{T.saveTiffNote}</p>}
-      <label className="v3-check">
-        <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
-        <span>{T.alsoOverlayCopy}</span>
-      </label>
+      {saveQuality}
+      </section>
+      <section className="v3-settings-section" aria-labelledby="v3-save-size">
+      <h3 id="v3-save-size">{T.saveSizeHeading}</h3>
       <label className="v3-check" title={T.platformSizeTip}>
         <input type="checkbox" checked={prefs.platformSize} onChange={(event) => setPrefs({ platformSize: event.currentTarget.checked })} data-testid="v3-share-platform-size" />
         <span>{T.platformSize}</span>
       </label>
+      </section>
+      <section className="v3-settings-section" aria-labelledby="v3-save-metadata">
+      <h3 id="v3-save-metadata">{T.saveMetadataHeading}</h3>
       <label className="v3-check">
         <input type="checkbox" checked={cameraDetailsFor(prefs, projectId)} onChange={(event) => setPrefs(cameraDetailsPatch(prefs, projectId, event.currentTarget.checked))} data-testid="v3-share-camera-details" aria-describedby="v3-share-camera-details-note" />
         <span>{T.shareCameraDetails}</span>
@@ -403,8 +416,14 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <span>{T.shareEditReceipt}</span>
       </label>
       <p className="v3-muted v3-small" id="v3-share-edit-receipt-note">{T.shareEditReceiptNote}</p>
-      {saveDelivery}
-      {saveQuality}
+      </section>
+      <details className="v3-share-save-advanced" data-testid="v3-share-save-advanced">
+        <summary>{T.saveAdvanced}{prefs.overlayCopy ? ` · ${T.alsoOverlayCopy}` : ''}</summary>
+        <label className="v3-check">
+          <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
+          <span>{T.alsoOverlayCopy}</span>
+        </label>
+      </details>
     </div>
   );
 

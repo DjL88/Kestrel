@@ -7,7 +7,7 @@
  *   merged (src/core/shootGroups.ts); names are kept in this browser. Subjects groups by what each photo shows when the
  *   subject labels pack ran ("Birds · 3 kinds", "Aircraft", a species when every sure one agrees), else by look-alike
  *   subjects (approximate); the pack's one-line consent shows there on first use.
- * - A Subjects chip row (only when something was found): press a kind to show only those photos.
+ * - A Subjects list at the end of the filter row (only when something was found): pick a kind to show only those photos.
  * - Any photo opens in Edit: double-click, Enter, or "Edit" in its menu (right-click, long press, Shift+F10). A photo
  *   that is not a pick yet is added to the picks first, and a short message says so.
  * - After measuring, one calm summary line: photos · best · held for you · best light (unknown items left out).
@@ -668,6 +668,22 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuery(''); focusGrid(); }
             else if (event.key === 'Enter') { event.preventDefault(); focusGrid(); }
           }} />
+        {/* Subjects found: one fixed-size control at the end of the row (owner, 4 Dec 2026), never a row of chips that
+            pushes the grid down when results land. */}
+        {kinds.length > 0 && (
+          <label className="v3-choose-filter v3-subject-chips" title={T.tipSubjectChip} data-testid="v3-subject-chips">
+            <span>{T.subjectChipsLabel}</span>
+            <select value={kindShown ?? ''} data-testid="v3-subject-select"
+              onChange={(event) => setSubjectKind((event.currentTarget.value || null) as SubjectKind | null)}>
+              <option value="">{T.chFilterAll}</option>
+              {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies); return (
+                <option key={kind} value={kind} data-kind={kind} data-testid="v3-subject-chip">
+                  {chip.count !== null ? `${chip.label} (${num(chip.count)})` : chip.label}
+                </option>
+              ); })}
+            </select>
+          </label>
+        )}
         {phone && (
           <button type="button" className="v3-button v3-select-button" aria-pressed={selecting} title={T.chTipSelect}
             onClick={() => (selecting ? clearSelection() : setSelecting(true))}>
@@ -685,18 +701,6 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           </span>
           <button type="button" className="v3-button v3-small v3-quiet" onClick={() => { setQuery(''); focusGrid(); }}>{T.chSearchClear}</button>
         </p>
-      )}
-
-      {kinds.length > 0 && (
-        <div className="v3-filters v3-subject-chips" role="group" aria-label={T.subjectChipsLabel} data-testid="v3-subject-chips">
-          <span className="v3-segmented-label">{T.subjectChipsLabel}</span>
-          {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies); return (
-            <button key={kind} type="button" className="v3-filter" aria-pressed={kindShown === kind} title={T.tipSubjectChip}
-              onClick={() => setSubjectKind((now) => (now === kind ? null : kind))} data-kind={kind} data-testid="v3-subject-chip">
-              <span>{chip.label}</span>{chip.count !== null && <> <span className="v3-filter-count">{num(chip.count)}</span></>}
-            </button>
-          ); })}
-        </div>
       )}
 
       <div className="v3-groupbar" data-testid="v3-groupbar">

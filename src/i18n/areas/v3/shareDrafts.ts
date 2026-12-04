@@ -7,6 +7,7 @@ import type { share } from './share';
  */
 export const shareDrafts: FragmentDrafts<typeof share> = {
   fr: {
+    saveWhereHeading: "Où", saveFormatHeading: "Format et qualité", saveSizeHeading: "Taille", saveMetadataHeading: "Métadonnées", saveAdvanced: "Avancé",
     collageMoveView: "Déplacer la vue",
     shareModes: "Exporter en", shareModeFormats: "Formats", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
     sharePhotoOf: "Photo {index} sur {total}", sharePrevPhoto: "Photo précédente", shareNextPhoto: "Photo suivante",
@@ -67,6 +68,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Vos choix", collageCell: "Case {n} : {name}", collageEmptyCell: "Case {n} : vide", collageSave: "Enregistrer le collage · {page}",
   },
   de: {
+    saveWhereHeading: "Wohin", saveFormatHeading: "Format und Qualität", saveSizeHeading: "Größe", saveMetadataHeading: "Metadaten", saveAdvanced: "Erweitert",
     collageMoveView: "Ansicht verschieben",
     shareModes: "Exportieren als", shareModeFormats: "Formate", shareModeCarousel: "Karussell", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} von {total}", sharePrevPhoto: "Vorheriges Foto", shareNextPhoto: "Nächstes Foto",
@@ -127,6 +129,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Ihre Auswahl", collageCell: "Feld {n}: {name}", collageEmptyCell: "Feld {n}: leer", collageSave: "Collage speichern · {page}",
   },
   es: {
+    saveWhereHeading: "Dónde", saveFormatHeading: "Formato y calidad", saveSizeHeading: "Tamaño", saveMetadataHeading: "Metadatos", saveAdvanced: "Avanzado",
     collageMoveView: "Mover la vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrusel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} de {total}", sharePrevPhoto: "Foto anterior", shareNextPhoto: "Foto siguiente",
@@ -187,6 +190,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Tus elegidas", collageCell: "Celda {n}: {name}", collageEmptyCell: "Celda {n}: vacía", collageSave: "Guardar collage · {page}",
   },
   it: {
+    saveWhereHeading: "Dove", saveFormatHeading: "Formato e qualità", saveSizeHeading: "Dimensione", saveMetadataHeading: "Metadati", saveAdvanced: "Avanzate",
     collageMoveView: "Sposta vista",
     shareModes: "Esporta come", shareModeFormats: "Formati", shareModeCarousel: "Carosello", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} di {total}", sharePrevPhoto: "Foto precedente", shareNextPhoto: "Foto successiva",
@@ -247,6 +251,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Le tue scelte", collageCell: "Cella {n}: {name}", collageEmptyCell: "Cella {n}: vuota", collageSave: "Salva collage · {page}",
   },
   pt: {
+    saveWhereHeading: "Onde", saveFormatHeading: "Formato e qualidade", saveSizeHeading: "Tamanho", saveMetadataHeading: "Metadados", saveAdvanced: "Avançado",
     collageMoveView: "Mover a vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrossel", shareModeCollage: "Colagem",
     sharePhotoOf: "Foto {index} de {total}", sharePrevPhoto: "Foto anterior", shareNextPhoto: "Foto seguinte",
@@ -307,6 +312,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "As suas escolhas", collageCell: "Célula {n}: {name}", collageEmptyCell: "Célula {n}: vazia", collageSave: "Guardar colagem · {page}",
   },
   nl: {
+    saveWhereHeading: "Waar", saveFormatHeading: "Formaat en kwaliteit", saveSizeHeading: "Grootte", saveMetadataHeading: "Metadata", saveAdvanced: "Geavanceerd",
     collageMoveView: "Weergave verplaatsen",
     shareModes: "Exporteren als", shareModeFormats: "Formaten", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} van {total}", sharePrevPhoto: "Vorige foto", shareNextPhoto: "Volgende foto",
@@ -367,6 +373,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Jouw keuzes", collageCell: "Vak {n}: {name}", collageEmptyCell: "Vak {n}: leeg", collageSave: "Collage bewaren · {page}",
   },
   da: {
+    saveWhereHeading: "Hvor", saveFormatHeading: "Format og kvalitet", saveSizeHeading: "Størrelse", saveMetadataHeading: "Metadata", saveAdvanced: "Avanceret",
     collageMoveView: "Flyt visning",
     shareModes: "Eksportér som", shareModeFormats: "Formater", shareModeCarousel: "Karrusel", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} af {total}", sharePrevPhoto: "Forrige foto", shareNextPhoto: "Næste foto",
@@ -427,6 +434,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Felt {n}: {name}", collageEmptyCell: "Felt {n}: tomt", collageSave: "Gem collage · {page}",
   },
   sv: {
+    saveWhereHeading: "Var", saveFormatHeading: "Format och kvalitet", saveSizeHeading: "Storlek", saveMetadataHeading: "Metadata", saveAdvanced: "Avancerat",
     collageMoveView: "Flytta vyn",
     shareModes: "Exportera som", shareModeFormats: "Format", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
     sharePhotoOf: "Foto {index} av {total}", sharePrevPhoto: "Föregående foto", shareNextPhoto: "Nästa foto",
@@ -487,6 +495,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dina val", collageCell: "Ruta {n}: {name}", collageEmptyCell: "Ruta {n}: tom", collageSave: "Spara collage · {page}",
   },
   nb: {
+    saveWhereHeading: "Hvor", saveFormatHeading: "Format og kvalitet", saveSizeHeading: "Størrelse", saveMetadataHeading: "Metadata", saveAdvanced: "Avansert",
     collageMoveView: "Flytt visningen",
     shareModes: "Eksporter som", shareModeFormats: "Formater", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
     sharePhotoOf: "Bilde {index} av {total}", sharePrevPhoto: "Forrige bilde", shareNextPhoto: "Neste bilde",
@@ -547,6 +556,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Rute {n}: {name}", collageEmptyCell: "Rute {n}: tom", collageSave: "Lagre collage · {page}",
   },
   fi: {
+    saveWhereHeading: "Minne", saveFormatHeading: "Muoto ja laatu", saveSizeHeading: "Koko", saveMetadataHeading: "Metatiedot", saveAdvanced: "Lisäasetukset",
     collageMoveView: "Siirrä näkymää",
     shareModes: "Vie muodossa", shareModeFormats: "Muodot", shareModeCarousel: "Karuselli", shareModeCollage: "Kollaasi",
     sharePhotoOf: "Kuva {index}/{total}", sharePrevPhoto: "Edellinen kuva", shareNextPhoto: "Seuraava kuva",
@@ -607,6 +617,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Valintasi", collageCell: "Ruutu {n}: {name}", collageEmptyCell: "Ruutu {n}: tyhjä", collageSave: "Tallenna kollaasi · {page}",
   },
   is: {
+    saveWhereHeading: "Hvert", saveFormatHeading: "Snið og gæði", saveSizeHeading: "Stærð", saveMetadataHeading: "Lýsigögn", saveAdvanced: "Ítarlegt",
     collageMoveView: "Færa sýn",
     shareModes: "Flytja út sem", shareModeFormats: "Snið", shareModeCarousel: "Hringekja", shareModeCollage: "Klippimynd",
     sharePhotoOf: "Mynd {index} af {total}", sharePrevPhoto: "Fyrri mynd", shareNextPhoto: "Næsta mynd",
@@ -667,6 +678,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Þitt val", collageCell: "Reitur {n}: {name}", collageEmptyCell: "Reitur {n}: tómur", collageSave: "Vista klippimynd · {page}",
   },
   cy: {
+    saveWhereHeading: "Ble", saveFormatHeading: "Fformat ac ansawdd", saveSizeHeading: "Maint", saveMetadataHeading: "Metadata", saveAdvanced: "Uwch",
     collageMoveView: "Symud y golwg",
     shareModes: "Allforio fel", shareModeFormats: "Fformatau", shareModeCarousel: "Carwsél", shareModeCollage: "Collage",
     sharePhotoOf: "Llun {index} o {total}", sharePrevPhoto: "Llun blaenorol", shareNextPhoto: "Llun nesaf",
@@ -727,6 +739,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Eich dewisiadau", collageCell: "Cell {n}: {name}", collageEmptyCell: "Cell {n}: gwag", collageSave: "Cadw collage · {page}",
   },
   ga: {
+    saveWhereHeading: "Cá háit", saveFormatHeading: "Formáid agus cáilíocht", saveSizeHeading: "Méid", saveMetadataHeading: "Meiteashonraí", saveAdvanced: "Ardleibhéal",
     collageMoveView: "Bog an radharc",
     shareModes: "Easpórtáil mar", shareModeFormats: "Formáidí", shareModeCarousel: "Timpealláin", shareModeCollage: "Colláis",
     sharePhotoOf: "Grianghraf {index} de {total}", sharePrevPhoto: "Grianghraf roimhe", shareNextPhoto: "An chéad ghrianghraf eile",
@@ -787,6 +800,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Do roghanna", collageCell: "Cill {n}: {name}", collageEmptyCell: "Cill {n}: folamh", collageSave: "Sábháil colláis · {page}",
   },
   gd: {
+    saveWhereHeading: "Càite", saveFormatHeading: "Fòrmat is càileachd", saveSizeHeading: "Meud", saveMetadataHeading: "Meata-dàta", saveAdvanced: "Adhartach",
     collageMoveView: "Gluais an sealladh",
     shareModes: "Às-phortaich mar", shareModeFormats: "Fòrmatan", shareModeCarousel: "Timcheallan", shareModeCollage: "Co-chruinneachadh",
     sharePhotoOf: "Dealbh {index} à {total}", sharePrevPhoto: "An dealbh roimhe", shareNextPhoto: "An ath-dhealbh",
