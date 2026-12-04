@@ -315,7 +315,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
       let id = '';
       id = startShareSave(engine, photos, doc, {
-        file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, zip: prefs.into === 'zip', platformSize: prefs.platformSize, cameraDetails: cameraDetailsFor(prefs, projectId),
+        file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, zip: prefs.into === 'zip', platformSize: prefs.platformSize, cameraDetails: cameraDetailsFor(prefs, projectId), editReceipt: prefs.editReceipt,
       }, (words) => setEndWords({ jobId: id, words }));
       setJobId(id);
       const count = countFiles(doc, photos, prefs.overlayCopy);
@@ -398,6 +398,11 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <span>{T.shareCameraDetails}</span>
       </label>
       <p className="v3-muted v3-small" id="v3-share-camera-details-note">{T.shareCameraDetailsNote}</p>
+      <label className="v3-check">
+        <input type="checkbox" checked={prefs.editReceipt} onChange={(event) => setPrefs({ editReceipt: event.currentTarget.checked })} data-testid="v3-share-edit-receipt" aria-describedby="v3-share-edit-receipt-note" />
+        <span>{T.shareEditReceipt}</span>
+      </label>
+      <p className="v3-muted v3-small" id="v3-share-edit-receipt-note">{T.shareEditReceiptNote}</p>
       {saveDelivery}
       {saveQuality}
     </div>
