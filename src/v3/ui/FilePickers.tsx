@@ -36,10 +36,14 @@ export function FilePickers({ ref, onFiles, onFailed, onUnreadable, onListing }:
 }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
+  const nativePicking = useRef(false);
   useImperativeHandle(ref, () => {
     const input = (kind: 'files' | 'folder') => (kind === 'files' ? files : folder).current?.click();
     const native = (kind: 'files' | 'folder') => {
-      const done = () => onListing?.(null);
+      // A second Add action during discovery must not open another dialog or clear the running listing job.
+      if (nativePicking.current) return;
+      nativePicking.current = true;
+      const done = () => { nativePicking.current = false; onListing?.(null); };
       void pickLinkedFiles(kind, {
         onChosen: () => onListing?.({ done: 0, total: 0 }),
         onProgress: (count, total) => onListing?.({ done: count, total }),
