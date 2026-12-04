@@ -105,3 +105,13 @@
 .v3-grade-hue-track { height: 6px; border-radius: 3px; margin: -4px 0 4px; }
 .v3-effects-group, .v3-mask-slider-group { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .v3-effects-group + .v3-effects-group, .v3-mask-slider-group + .v3-mask-slider-group { border-top: 1px solid var(--border-subtle); padding-top: 8px; }
+
+/* One action bar for every Edit sub-panel (Frame, a mask area): sticky at the bottom of the panel, as on the Settings
+   panel and the cloud browser, so Done, Cancel and Remove never scroll out of view. The primary action sits on the right. */
+.v3-panel-actions {
+  position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 8px; padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--bg-surface); border-top: 1px solid var(--border-subtle);
+}
+.v3-panel-actions > .v3-studio-pending, .v3-panel-actions > span { flex: 1 1 100%; margin: 0; }
+.v3-panel-actions > .v3-primary { margin-left: auto; }

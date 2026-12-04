@@ -37,6 +37,8 @@ import { DetailTiles } from './DetailTiles';
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 import { ToolRowMore } from './ToolRowMore';
+import { savedFrameRect } from './adjustLogic';
+import type { PhotoFraming } from '../../core/photoFraming';
 
 /**
  * The canvas's geometry for the zoom commands. `ratio` is the percent ratio: device pixels per original pixel at fit (the
@@ -48,7 +50,7 @@ export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; cont
 
 export function EditPicture({
   engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, canSwipe, onTwoFingerTap, overlay, checks, sky, shapes, draft, panHeld, pen,
-  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false,
+  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false, savedFrame = null,
 }: {
   engine: V3Engine;
   photo: V3Photo;
@@ -88,6 +90,8 @@ export function EditPicture({
   grid?: GridMode;
   /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
   edited?: boolean;
+  /** The saved base frame to show on the canvas (outside the Frame tab, which draws its own); null shows the whole photo. */
+  savedFrame?: PhotoFraming | null;
 }) {
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
@@ -239,6 +243,20 @@ export function EditPicture({
                 </>
               )}
               {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
+              {!before && pixels && (() => {
+                // The saved frame: outside it is covered with the canvas colour, so the photo reads as cropped, and a
+                // thin edge marks it (not colour alone). Masks and zoom keep the whole photo's coordinates.
+                const r = savedFrameRect(savedFrame, pixels.width, pixels.height);
+                if (!r) return null;
+                const p = (v: number) => `${(v * 100).toFixed(3)}%`;
+                return (
+                  <div className="v3-saved-frame" aria-hidden="true" data-testid="v3-saved-frame"
+                    data-rect={[r.x0, r.y0, r.x1, r.y1].map((v) => v.toFixed(4)).join(',')}>
+                    <div className="v3-saved-frame-box" style={{ left: p(r.x0), top: p(r.y0), width: p(r.x1 - r.x0), height: p(r.y1 - r.y0),
+                      transform: r.straighten ? `rotate(${-r.straighten}deg)` : undefined }} />
+                  </div>
+                );
+              })()}
               {grid !== 'off' && <CompositionGrid mode={grid} scale={zoom.scale} />}
             </div>
           )}>
