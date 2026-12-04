@@ -201,10 +201,10 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
 export function UndoRedo({ onUndo, onRedo }: { onUndo: () => void; onRedo: () => void }) {
   return (
     <span className="v3-undo-redo">
-      <button type="button" className="v3-shell-icon-button" onClick={onUndo} aria-keyshortcuts="Control+Z Meta+Z" aria-label={T.undo} title={T.undo}
-        data-testid="v3-undo"><ShellIcon name="undo" size={20} /></button>
-      <button type="button" className="v3-shell-icon-button" onClick={onRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" aria-label={T.redo} title={T.redo}
-        data-testid="v3-redo"><ShellIcon name="redo" size={20} /></button>
+      <button type="button" className="v3-shell-icon-button has-word" onClick={onUndo} aria-keyshortcuts="Control+Z Meta+Z" aria-label={T.undo} title={T.undo}
+        data-testid="v3-undo"><ShellIcon name="undo" size={20} /><span className="v3-wide-only v3-bar-word">{T.undo}</span></button>
+      <button type="button" className="v3-shell-icon-button has-word" onClick={onRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" aria-label={T.redo} title={T.redo}
+        data-testid="v3-redo"><ShellIcon name="redo" size={20} /><span className="v3-wide-only v3-bar-word">{T.redo}</span></button>
     </span>
   );
 }
