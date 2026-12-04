@@ -347,6 +347,18 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
   });
 
+  await t.test('Before at full detail is the same develop finished with no edit: tiles ask for the unedited recipe, with no second open', async () => {
+    const opens = () => sent.filter((s) => s.job.type === 'detail-open').length;
+    const rect = { x: 0, y: 0, width: 512, height: 512 };
+    assert.equal((await engine.detailTiles(a, [rect])).length, 1);
+    const before = opens();
+    assert.equal((await engine.detailTiles(a, [rect], 1, undefined, { unedited: true })).length, 1);
+    const tile = sent.filter((s) => s.job.type === 'tile').at(-1)!.job as { recipe: { exposure?: number } };
+    assert.equal(tile.recipe.exposure ?? 0, 0, 'the unedited recipe');
+    assert.equal(opens(), before, 'the same stage serves Before: no new open');
+    engine.cancelDetail(a);
+  });
+
   await t.test('full detail on a device that does not say it has room: let go on zoom-out, as before', async () => {
     const opens = () => sent.filter((s) => s.job.type === 'detail-open').length;
     const before = opens();

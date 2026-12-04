@@ -142,7 +142,14 @@ export function EditPicture({
   // Compare shows both sides at the same quality: the before side is the review picture, so while the line is on the
   // after side is the review picture too (no exact preview, no 100% tiles). Never a sharp after against a soft before.
   const comparing = !before && compare !== null && Boolean(beforeUrl);
-  const detail = zoomedPast && !comparing && (edit.status === 'ready' || edit.status === 'left-as-shot');
+  const settled = edit.status === 'ready' || edit.status === 'left-as-shot';
+  const detail = zoomedPast && !comparing && settled;
+  // A new render (status 'editing') used to unmount the tiles, which let the full develop go and made it again (17 to 30 s).
+  // They stay mounted, hidden and not asking, until the render settles. Before's tiles are mounted the first time Before is held.
+  const [beforeSeen, setBeforeSeen] = useState(false);
+  useEffect(() => setBeforeSeen(false), [photo.id]);
+  useEffect(() => { if (before) setBeforeSeen(true); }, [before]);
+  const keepTiles = zoomedPast && !comparing && (settled || edit.status === 'editing');
   const [covered, setCovered] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => setCovered(false), [photo.id]);
@@ -230,9 +237,15 @@ export function EditPicture({
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / percentRatio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}
-          screen={detail && pixels && visible && frameEl ? (
-            <DetailTiles hidden={before} engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
-              frameEl={frameEl} frame={frame} zoom={zoom} ratio={ratio} dpr={dpr} />
+          screen={keepTiles && pixels && visible && frameEl ? (
+            <>
+              <DetailTiles hidden={before || !settled} paused={before || !settled} engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
+                frameEl={frameEl} frame={frame} zoom={zoom} ratio={ratio} dpr={dpr} />
+              {beforeSeen && (
+                <DetailTiles unedited tag={edit.beforeUrl ?? ''} hidden={!before} paused={!before} engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={0} retry={retry}
+                  onCovered={() => undefined} frameEl={frameEl} frame={frame} zoom={zoom} ratio={ratio} dpr={dpr} />
+              )}
+            </>
           ) : null}
           over={(
             <div className="v3-canvas-content" style={contentStyle}>
