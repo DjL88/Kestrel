@@ -431,6 +431,8 @@ export type V3FrameFit = 'whole' | 'subject' | 'tight' | 'kept-whole' | 'focus' 
 export interface V3ExportEdit {
   recipe: PhotoEdit;
   framing: PhotoFraming | null;
+  /** A clean file of an unedited pick needs only its full-size source, not an automatic review edit. */
+  sourceOnly?: true;
 }
 
 export interface V3ExportRequest {

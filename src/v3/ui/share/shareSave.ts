@@ -24,6 +24,7 @@ import type { CollageBackground } from '../../../core/collageBackground';
 import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
 import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
+import { DEFAULT_EDIT } from '../../../core/photoEdits';
 import { tagSrgb } from '../../../core/iccEmbed';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
@@ -234,7 +235,12 @@ export function startShareSave(
   const editsAtSave = new Map<string, V3ExportEdit>();
   const requested = new Set(order);
   for (const p of photos) {
-    if (requested.has(p.id) && p.edit.recipe) editsAtSave.set(p.id, { recipe: p.edit.recipe, framing: p.edit.framing ?? null });
+    if (!requested.has(p.id)) continue;
+    editsAtSave.set(p.id, {
+      recipe: p.edit.recipe ?? DEFAULT_EDIT,
+      framing: p.edit.framing ?? null,
+      ...(!p.edit.recipe ? { sourceOnly: true } : {}),
+    });
   }
   const jobId: string = engine.startTask({
     kind: 'share',
