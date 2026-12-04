@@ -22,6 +22,7 @@
  *   undecided photo, and "Move on after a decision" (off unless turned on).
  * Nothing here decides on its own: only the person's buttons and keys keep or set aside a photo.
  */
+import { shotCount } from '../../core/capturePairs';
 import { cullAheadIds } from '../../core/cullAhead';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
@@ -535,6 +536,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
 
   const { total, measured, arriving, unreadable } = snapshot.counts;
   const heldForYou = counts.review;
+  // [best-raw-pairs] a RAW + JPEG pair is one shot: the heading counts it once and says how many pairs there are.
+  const { shots, pairs } = useMemo(() => shotCount(snapshot.photos), [snapshot.photos]);
   const measuringDone = total > 0 && arriving === 0 && !snapshot.importing;
   const summaryItems = useMemo(() => (measuringDone ? shootLine(snapshot.photos) : []), [measuringDone, snapshot.photos]);
   const summaryText = summaryItems.map(summaryWord).filter(Boolean).join(' · ');
@@ -589,13 +592,14 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   return (
     <div className={`v3-choose is-places${large ? ' is-large' : ''}${phone ? ' is-phone' : ''}`} onKeyDown={onKeyDown} data-testid="v3-choose">
       <div className="v3-choose-head">
-        <h2 className="v3-count-heading">{photoCount(total)}</h2>
+        <h2 className="v3-count-heading">{photoCount(shots)}</h2>
         <p className="v3-progress-line" data-testid="v3-choose-summary">
           {summaryText
             ? <span title={T.ssTip} aria-label={`${T.ssLabel}: ${summaryText}`} data-testid="v3-shoot-summary">{summaryText}</span>
             : say('chHeader', { count: total, best: counts.best, look: heldForYou })}
           <span className="v3-muted"> · {arriving > 0 || snapshot.importing ? say('measuring', { done: measured, total }) : say('allMeasured', { total: measured })}</span>
           {unreadable > 0 && <span className="v3-muted"> · {say('unreadableCount', { count: unreadable })}</span>}
+          {pairs > 0 && <span className="v3-muted" title={T.chTipPairsOnce} data-testid="v3-pairs-once"> · {say('chPairsOnce', { count: pairs })}</span>}
         </p>
         {clientPicks && clientPicks.ids.size > 0 && (
           <ClientPicksBar picked={clientPicks} only={clientOnly} onOnly={setClientOnly}

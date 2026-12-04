@@ -43,6 +43,9 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   const { low, high } = pickRange(measured);
   const count = clampCount(chosen ?? engine.suggestedCount(), low, high);
   const choices = choiceSummary(snapshot.photos);
+  // [best-raw-pairs] How "302 best" becomes "Edit 50": a few of the Best, chosen with variety across bursts and scenes.
+  const best = snapshot.photos.reduce((sum, photo) => sum + (photo.tier === 'best' ? 1 : 0), 0);
+  const bestOf = best > count ? say('chBestOfHint', { count, best }) : null;
 
   const { autoEditAll } = useV3Settings();
 
@@ -81,7 +84,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   if (phone) {
     return (
       <PlacePrimary>
-        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb">{stepper}{autoAll}{primary}</div>
+        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb" title={bestOf ?? undefined}>{stepper}{autoAll}{primary}</div>
       </PlacePrimary>
     );
   }
@@ -90,6 +93,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
     <footer ref={barRef} className="v3-pickbar" aria-labelledby={`${id}-title`} data-testid="v3-pickbar">
       <h2 id={`${id}-title`} className="v3-pickbar-title" title={T.chTipEditBest}>{T.chEditMyBest}</h2>
       {stepper}
+      {bestOf && <p className="v3-muted v3-pickbar-hint" title={bestOf} data-testid="v3-best-of">{bestOf}</p>}
       <label className="v3-check" title={T.chTipOnePerBurst}><input type="checkbox" checked={spreadBursts} onChange={(e) => setSpreadBursts(e.currentTarget.checked)} /><span>{T.chOnePerBurst}</span></label>
       <label className="v3-check" title={T.chTipSpread}><input type="checkbox" checked={spreadScenes} onChange={(e) => setSpreadScenes(e.currentTarget.checked)} /><span>{T.chSpread}</span></label>
       <p className="v3-muted v3-pickbar-hint" title={measured === 0 ? T.noPhotosToPick : choices.total > 0 ? say('chChoicesFirst', { count: choices.total, here: choices.here, camera: choices.camera }) : T.chChoicesFirstNone}>

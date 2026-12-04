@@ -5,6 +5,7 @@
  * (from its GPS position, on this device), the burst and the
  * focus check at 100%. The app suggests; only the buttons decide.
  */
+import { captureFileLabel } from '../../core/capturePairs';
 import type { V3Engine, V3Photo } from '../contract';
 import { cullPictureLoaded } from './cullPaint';
 import { Decide } from './Decide';
@@ -125,6 +126,9 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
 export function ExifLine({ photo }: { photo: V3Photo }) {
   const { exif } = photo;
   const parts: string[] = [photo.name];
+  // The detail says which file this is: RAW, JPEG, or RAW + JPEG for one shot kept as both.
+  const file = captureFileLabel(photo.kind, Boolean(photo.pairedWith));
+  if (file) parts.push(file);
   const shutter = shutterText(exif.exposureTime);
   if (shutter) parts.push(say('exifShutter', { value: shutter }));
   if (exif.fNumber) parts.push(say('exifAperture', { value: String(Math.round(exif.fNumber * 10) / 10) }));

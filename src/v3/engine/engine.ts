@@ -29,7 +29,7 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type Subject
 import { frontLoad } from '../../core/cullAhead';
 import { currentShootGenre, genreRankScore } from '../../core/shootGenre';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
-import { pairCaptures } from '../../core/capturePairs';
+import { pairCaptures, pairPartners } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { loadStoredLuts } from '../../providers/lutStore';
@@ -1493,7 +1493,11 @@ export function createV3Engine(): V3Engine {
     // A frame the models found empty while its scene has the subject elsewhere is never Best ("To look at", labelled
     // "No subject found", never set aside), and is not one of the burst tops that set the shoot's Best cut.
     const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0 && !places.get(input.id)?.subjectElsewhere).map((input) => input.score), inputs.length);
+    const partners = pairPartners(pairs);
     for (const rec of activeRecords()) {
+      // [best-raw-pairs] each file of a RAW + JPEG pair names the other, so the pair counts once and shows "RAW + JPEG".
+      const pairedWith = rec.copyOf ? undefined : partners.get(rec.id);
+      if (rec.photo.pairedWith !== pairedWith) setPhoto(rec, { pairedWith });
       if (rec.copyOf) {
         // A copy sits in its original's place: same burst, scene and tier (it is the same shot).
         const o = rec.copyOf.photo, p = rec.photo;
