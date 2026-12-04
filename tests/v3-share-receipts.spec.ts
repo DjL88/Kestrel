@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 const NEF = join(process.cwd(), 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF');
 const have = existsSync(NEF);
 
-type Bridge = { folder: string | null; failMkdir?: boolean };
+type Bridge = { folder: string | null; failOpen?: boolean };
 
 /** A fake desktop bridge, installed before the page loads. Unknown commands fail, as a missing native command would. */
 async function desktopBridge(page: Page, bridge: Bridge) {
@@ -30,8 +30,11 @@ async function desktopBridge(page: Page, bridge: Bridge) {
       switch (command) {
         case 'plugin:dialog|open': return b.folder;
         case 'plugin:path|join': return (a.paths as string[]).join('/');
-        case 'plugin:fs|mkdir': if (b.failMkdir) throw new Error('read-only volume'); return;
-        case 'plugin:fs|open': log.opened.push(String(a.path)); return next++;
+        case 'plugin:fs|mkdir': throw new Error('V3 should not make a subfolder for this save');
+        case 'plugin:fs|open':
+          if (b.failOpen) throw new Error('read-only volume');
+          log.opened.push(String(a.path));
+          return next++;
         case 'plugin:fs|write': { const d = a.data as ArrayLike<number> | ArrayBuffer; const n = d instanceof ArrayBuffer ? d.byteLength : d.length; log.written += n; return n; }
         case 'plugin:fs|close': case 'plugin:resources|close': return;
         case 'plugin:opener|reveal_item_in_dir': log.revealed.push(JSON.stringify(a)); return;
@@ -113,26 +116,31 @@ test.describe('V3 Share receipts on a real Z 8 NEF', () => {
     await desktopBridge(page, { folder: '/Users/test/Pictures' });
     await saveFromShare(page, 'jpeg');
     const card = await receipt(page);
-    await expect(card).toContainText(/Saved in \/Users\/test\/Pictures\/InFlight Exports\/\S+/);
+    await expect(card).toContainText('Saved in /Users/test/Pictures');
+    await expect(card).not.toContainText('InFlight Exports');
     const log = await page.evaluate(() => (window as unknown as { __bridgeLog: { commands: string[]; opened: string[]; written: number } }).__bridgeLog);
     console.log(`[receipts] desktop wrote ${log.opened.join(', ')} (${log.written} bytes)`);
     expect(log.commands.filter((c) => c === 'plugin:dialog|open')).toHaveLength(1);
+    expect(log.commands).not.toContain('plugin:fs|mkdir');
     expect(log.opened).toHaveLength(1);
-    expect(log.opened[0]).toMatch(/^\/Users\/test\/Pictures\/InFlight Exports\/[^/]+\/DESKTOP_1[^/]*\.jpg$/);
+    expect(log.opened[0]).toMatch(/^\/Users\/test\/Pictures\/DESKTOP_1[^/]*\.jpg$/);
     expect(log.written).toBeGreaterThan(100_000);
     await card.getByTestId('v3-receipt-show').click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __bridgeLog: { revealed: string[] } }).__bridgeLog.revealed.length)).toBe(1);
   });
 
   test('desktop app: a folder that cannot be written says "Nothing was saved.", never a tick', async ({ page }) => {
-    await desktopBridge(page, { folder: '/Volumes/Locked', failMkdir: true });
+    await desktopBridge(page, { folder: '/Volumes/Locked', failOpen: true });
     await saveFromShare(page, 'jpeg');
     const card = await receipt(page);
     await expect(card).toContainText('Nothing was saved.');
     await expect(card).not.toContainText('Saved in');
     // Nothing was saved because the folder could not be written, not because the photo could not be made.
     await expect(card).not.toContainText('could not be developed');
-    const log = await page.evaluate(() => (window as unknown as { __bridgeLog: { opened: string[] } }).__bridgeLog);
+    const log = await page.evaluate(() => (window as unknown as { __bridgeLog: { commands: string[]; opened: string[]; written: number } }).__bridgeLog);
+    expect(log.commands).toContain('plugin:fs|open');
+    expect(log.commands).not.toContain('plugin:fs|mkdir');
     expect(log.opened).toHaveLength(0);
+    expect(log.written).toBe(0);
   });
 });
