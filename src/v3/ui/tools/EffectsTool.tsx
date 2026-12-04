@@ -1,5 +1,5 @@
 /**
- * Effects (owner, 1 Dec 2026: V2's Dehaze, Vignette and Grain back, simpler). Seven sliders in three short groups, with
+ * Effects (owner, 1 Dec 2026: V2's Dehaze, Vignette and Grain back, simpler). Ten sliders in five short groups (glow and zoom burst added for effects B2/B3), with
  * V2's scale, defaults and mapping (effectsLogic.ts). A vignette's size and feather, and grain's size and roughness, are
  * switched off until there is a vignette or grain to shape. Each release makes one named Undo step.
  *
@@ -11,7 +11,7 @@
  */
 import { useEffect } from 'react';
 import {
-  DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, effectPatch, effectValues, grainOn, noVignettePatch, vignetteOn,
+  DEFAULT_GLOW_SIZE, DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, effectPatch, effectValues, glowOn, grainOn, noVignettePatch, vignetteOn,
   type EffectKey,
 } from '../effectsLogic';
 import type { EditTabSlotProps } from '../editTabSlots';
@@ -41,9 +41,17 @@ const GROUPS: readonly { heading: TextKey; rows: readonly Row[] }[] = [
       { key: 'grainRoughness', label: 'fxRoughness', tip: 'fxRoughnessTip', min: 0, max: 100, home: 0, format: plain },
     ],
   },
+  {
+    heading: 'fxGlow',
+    rows: [
+      { key: 'glow', label: 'fxGlow', tip: 'fxGlowTip', min: 0, max: 100, home: 0, format: plain },
+      { key: 'glowSize', label: 'fxGlowSize', tip: 'fxGlowSizeTip', min: 0, max: 100, home: Math.round(DEFAULT_GLOW_SIZE * 100), format: plain },
+    ],
+  },
+  { heading: 'fxZoomBurst', rows: [{ key: 'zoomBurst', label: 'fxZoomBurst', tip: 'fxZoomBurstTip', min: 0, max: 100, home: 0, format: plain }] },
 ];
 /** Shape sliders that need something to shape first. */
-const NEEDS: Partial<Record<EffectKey, 'vignette' | 'grain'>> = { vignetteSize: 'vignette', vignetteFeather: 'vignette', grainSize: 'grain', grainRoughness: 'grain' };
+const NEEDS: Partial<Record<EffectKey, 'vignette' | 'grain' | 'glow'>> = { vignetteSize: 'vignette', vignetteFeather: 'vignette', grainSize: 'grain', grainRoughness: 'grain', glowSize: 'glow' };
 
 export function EffectsTool({ engine, id, photo, recipe, onDraft, onCommit, onBack }: EditTabSlotProps & { onBack: () => void }) {
   const ready = Boolean(recipe) && (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot');
@@ -57,7 +65,7 @@ export function EffectsTool({ engine, id, photo, recipe, onDraft, onCommit, onBa
     namedStep(engine, id, label, () => engine.updateRecipe(id, patch()));
     onCommit();
   };
-  const off = (row: Row) => (NEEDS[row.key] === 'vignette' && !vignetteOn(recipe)) || (NEEDS[row.key] === 'grain' && !grainOn(recipe));
+  const off = (row: Row) => (NEEDS[row.key] === 'vignette' && !vignetteOn(recipe)) || (NEEDS[row.key] === 'grain' && !grainOn(recipe)) || (NEEDS[row.key] === 'glow' && !glowOn(recipe));
 
   return (
     <ToolFrame title={T.toolEffects} tip={T.toolEffectsTip} onBack={onBack} testId="v3-tool-effects">

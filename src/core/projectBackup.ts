@@ -18,6 +18,8 @@ import { validCaptureSharpen, validDeblur } from './captureSharpen';
 import { validDefringe, validLateralCa } from './fringe';
 import { validLens } from './lensCorrection';
 import { validGrain, validVignette } from './finishing';
+import { validGlow } from './glow';
+import { validZoomBurst } from './zoomBurstEdit';
 import { validAsShot, validWhiteBalance } from './asShotWhite';
 import { isRawCodec } from './pictureSource';
 import type { CullingState, FilterState, PhotoFrame, ShootDescriptor } from './types';
@@ -78,7 +80,7 @@ function recipeIsValid(value: unknown): boolean {
     (edit.captureSharpen !== undefined && !validCaptureSharpen(edit.captureSharpen)) || (edit.deblur !== undefined && !validDeblur(edit.deblur)) ||
     (edit.lens !== undefined && !validLens(edit.lens)) ||
     (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) || (edit.defringe !== undefined && !validDefringe(edit.defringe)) ||
-    (edit.vignette !== undefined && !validVignette(edit.vignette)) || (edit.grain !== undefined && !validGrain(edit.grain)) ||
+    (edit.vignette !== undefined && !validVignette(edit.vignette)) || (edit.grain !== undefined && !validGrain(edit.grain)) || (edit.glow !== undefined && !validGlow(edit.glow)) || (edit.zoomBurst !== undefined && !validZoomBurst(edit.zoomBurst)) ||
     (edit.whiteBalance !== undefined && !validWhiteBalance(edit.whiteBalance)) ||
     (edit.masks !== undefined && !validMasks(edit.masks)) || (edit.heal !== undefined && !validHeal(edit.heal)))) return false;
   const framing = value.framing;

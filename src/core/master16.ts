@@ -10,6 +10,8 @@ import { applyLensCorrection, hasLensCorrection, validLens } from './lensCorrect
 import { applyHeal, validHeal } from './heal';
 import { applyFinishingRgb16, validGrain, validVignette } from './finishing';
 import { validWhiteBalance } from './asShotWhite';
+import { applyGlowRgb16, hasGlow, validGlow } from './glow';
+import { applyZoomBurstRgb16, hasZoomBurst, validZoomBurst } from './zoomBurstEdit';
 import { motionBlurKernel, motionBlurPixel, validMotionBlur } from './motionBlur';
 import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetailRgb16, applyPhotoEditLinear, detailParams, hasDetail, isNeutralTone, type PhotoEdit } from './photoEdits';
@@ -90,7 +92,7 @@ export function thumbRgb16(image: Rgb16Image): Thumb {
 const EXPORT_EDIT_KEYS = new Set([
   'exposure', 'warmth', 'tint', 'rolloff', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
-  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
+  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal', 'glow', 'zoomBurst',
   // A RAW develop input (highlightRecovery.ts): already in the developed picture, so nothing to do here but check it.
   'recoveryEv',
 ]);
@@ -108,7 +110,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     for (const key of EXPORT_EDIT_KEYS) {
       // The two structured lens-colour controls have their own bounded checks below.
       if (key === 'lateralCa' || key === 'defringe') continue;
-      if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'captureSharpen') continue;
+      if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'glow' || key === 'zoomBurst' || key === 'captureSharpen') continue;
       const value = edit[key as keyof PhotoEdit];
       if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || (key === 'rolloff' && (value < 0 || value > 1)) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
         return `The saved "${key}" adjustment is invalid, so no 16-bit TIFF was made.`;
@@ -128,6 +130,8 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     if (edit.lens !== undefined && !validLens(edit.lens)) return 'The saved lens correction is invalid, so no 16-bit TIFF was made.';
     if (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) return 'The saved colour edge correction is invalid, so no 16-bit TIFF was made.';
     if (edit.defringe !== undefined && !validDefringe(edit.defringe)) return 'The saved fringe removal is invalid, so no 16-bit TIFF was made.';
+    if (edit.glow !== undefined && !validGlow(edit.glow)) return 'The saved glow is invalid, so no 16-bit TIFF was made.';
+    if (edit.zoomBurst !== undefined && !validZoomBurst(edit.zoomBurst)) return 'The saved zoom burst is invalid, so no 16-bit TIFF was made.';
     if (edit.grain !== undefined && !validGrain(edit.grain)) return 'The saved grain is invalid, so no 16-bit TIFF was made.';
     if (edit.channelCurves !== undefined && !validChannelCurves(edit.channelCurves)) return 'The saved channel curves are invalid, so no 16-bit TIFF was made.';
     if (edit.heal !== undefined && !validHeal(edit.heal)) return 'The saved spot healing is invalid, so no 16-bit TIFF was made.';
@@ -630,6 +634,8 @@ export function finishBeforeToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageE
 export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
   applyDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
+  applyGlowRgb16(image.data, image.width, image.height, edit.glow);
+  applyZoomBurstRgb16(image.data, image.width, image.height, edit.zoomBurst);
   applyFinishingRgb16(image.data, image.width, image.height, edit);
 }
 
@@ -641,7 +647,7 @@ export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEd
  */
 export function finishTileSafe(edit: PhotoEdit): boolean {
   if (edit.masks?.some(maskIsActive)) return false;
-  if (edit.vignette !== undefined || edit.grain !== undefined) return false;
+  if (edit.vignette !== undefined || edit.grain !== undefined || hasGlow(edit.glow) || hasZoomBurst(edit.zoomBurst)) return false;
   if (edit.dehaze !== undefined && edit.dehaze !== 0) return false;
   return true;
 }

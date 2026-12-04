@@ -28,7 +28,7 @@ export const SHEET_HEIGHTS: readonly SheetHeight[] = ['peek', 'half', 'full'];
 const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabMore' };
 const AUTO_MASKS = new Set(AUTO_MASK_IDS);
 /** Recipe fields set from More's tools (Tone curve, Colour mixer, Colour grading, Effects, Spot heal), not Adjust. */
-const MORE_FIELDS = new Set(['curve', 'mixer', 'heal', 'grade', 'dehaze', 'vignette', 'grain']);
+const MORE_FIELDS = new Set(['curve', 'mixer', 'heal', 'grade', 'dehaze', 'vignette', 'grain', 'glow', 'zoomBurst']);
 
 /** Which tabs hold changes on this photo (shown as a dot and the word "Changed"). */
 export function changedTabs(photo: V3Photo): Set<EditTab> {
