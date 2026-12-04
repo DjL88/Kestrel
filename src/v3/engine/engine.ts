@@ -27,6 +27,7 @@ import type { HealSpot } from '../../core/heal';
 import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type SubjectSeen } from '../../core/cullGrouping';
 import { frontLoad } from '../../core/cullAhead';
+import { currentShootGenre, genreRankScore } from '../../core/shootGenre';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
@@ -1618,6 +1619,18 @@ export function createV3Engine(): V3Engine {
     return count;
   };
 
+  // X9: the live shoot's genre re-orders suggestions among frames of the same standing. Auto adds nothing.
+  const genreScoreOf = (rec: Rec): { genreScore?: number } => {
+    const genre = currentShootGenre();
+    if (genre === 'auto' || !rec.photo.measures) return {};
+    const focus = rec.photo.measures.focusSharpness;
+    const value = genreRankScore(rec.photo.measures.score, {
+      subjectFound: rec.photo.noSubject ? false : null,
+      subjectSharpness: typeof focus === 'number' ? focus * 100 : null,
+      detail: null,
+    }, genre);
+    return value === null ? {} : { genreScore: value };
+  };
   const pickItems = (pairs = capturePairs()): PickItem[] => activeRecords()
       .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf)
       .map((rec) => ({
@@ -1627,6 +1640,7 @@ export function createV3Engine(): V3Engine {
         groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
         // An empty frame (the subject elsewhere in its scene) is never a burst's Pick while a frame with the subject is there.
         ...(rec.photo.noSubject ? { subjectElsewhere: true } : {}),
+        ...genreScoreOf(rec),
         ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
       }));
 
