@@ -497,7 +497,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               onTwoFingerTap={() => (focusMode ? setFocusMode(false) : toggleFullScreen())}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={onGeometry} detailProgress={detail} touchFirst={phone}
-              onProxy={setProxy} grid={lines} edited={edited}
+              onProxy={setProxy} grid={lines} edited={edited} savedFrame={tab === 'frame' ? null : current.edit.framing ?? null}
               tools={(about) => (
                 <>
                   {phone && (

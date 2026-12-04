@@ -5,6 +5,9 @@
  *
  *   npm run desktop:build                      (an optimised build of this checkout; or pass --app <path to the binary>)
  *   npm run bench:desktop -- --import 500,2000 --save 8
+ *   npm run bench:desktop -- --import 0 --save 0 --detail 8 --app "<installed InFlight executable>"
+ * Detail uses a fresh profile and measures first painted 1:1 tile, full viewport and edit batch counts.
+ * A batch may finish before zoom on a fast machine; the report shows whether there was actual overlap.
  *
  * How it drives the app: `tauri-driver` (cargo install tauri-driver --locked) starts the app under WebDriver
  * (WebKitWebDriver on Linux, msedgedriver on Windows; macOS has no WebDriver for its web view, so this does not run
@@ -21,9 +24,11 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, linkSync, copyFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { platform, cpus, totalmem, release, arch } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { measureDesktopDetail } from './bench-desktop-detail.mjs';
 import { startDesktopBatchExport } from './bench-desktop-export.mjs';
 
-const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const argv = process.argv.slice(2);
 const opt = (name, fallback) => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback; };
 const flag = (name) => argv.includes(`--${name}`);
@@ -32,6 +37,11 @@ const app = resolve(opt('app', join(root, 'src-tauri', 'target', 'release', exe)
 const raw = resolve(opt('raw', join(root, 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF')));
 const imports = opt('import', '500,2000').split(',').map(Number).filter((n) => n > 0);
 const saveCount = Number(opt('save', '8'));
+const detailCount = Number(opt('detail', '0'));
+if (!Number.isInteger(detailCount) || (detailCount !== 0 && (detailCount < 2 || detailCount > 20))) {
+  console.error('--detail expects 2 to 20 photos, or 0 to skip.');
+  process.exit(2);
+}
 const outDir = resolve(opt('out', join(root, 'bench-v3')));
 const manualDialogs = flag('manual-dialogs') || platform() === 'win32';
 const port = Number(opt('port', '4444'));
@@ -263,14 +273,37 @@ async function quitAndReopen(n) {
   return { files: n, back: after.length, reopenAllTilesMs: allTiles, decided: expected.size, decisionsKept: kept, rated: [...expected.values()].filter((e) => e.rating).length, ratingsKept, wrongFile: wrong };
 }
 
+function rawBatchFolder(kind, count) {
+  const folder = join(outDir, 'desktop', `${kind}-${count}-${RUN}`);
+  mkdirSync(folder, { recursive: true });
+  for (let i = 0; i < count; i += 1) {
+    const to = join(folder, `BATCH_${RUN}_${i + 1}.NEF`);
+    if (!existsSync(to)) { try { linkSync(raw, to); } catch { copyFileSync(raw, to); } }
+  }
+  return folder;
+}
+
+/** The selected photo is zoomed while Edit picks can still be working through the rest of the batch. */
+async function detailBatch(count) {
+  const folder = rawBatchFolder('detail', count);
+  await openApp();
+  await clickFolderButton();
+  await answerFolderDialog(folder, `add the ${count} NEFs for the detail check`);
+  const deadline = Date.now() + 360_000;
+  while (Date.now() < deadline) {
+    const c = await run(COUNTS);
+    if (c.total === count && c.measured === count) return { files: count, ...await measureDesktopDetail(run, count) };
+    await sleep(250);
+  }
+  return { files: count, outcome: 'import-timeout', firstTileMs: null, viewportMs: null };
+}
+
 /** Edit the best N, then save them all at full size into a folder (native develop on desktop). */
 async function saveBatch(count) {
   const folder = join(outDir, 'desktop', `save-${count}-${RUN}`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  const raws = join(outDir, 'desktop', `raws-${count}-${RUN}`);
-  mkdirSync(raws, { recursive: true });
-  for (let i = 0; i < count; i += 1) { const to = join(raws, `BATCH_${RUN}_${i + 1}.NEF`); if (!existsSync(to)) { try { linkSync(raw, to); } catch { copyFileSync(raw, to); } } }
+  const raws = rawBatchFolder('raws', count);
   await openApp();
   await clickFolderButton();
   await answerFolderDialog(raws, `add the ${count} NEFs`);
@@ -317,6 +350,7 @@ try {
     }
     await closeApp();
   }
+  if (detailCount > 0) { await useProfile(`detail-${detailCount}`); result.detail = await detailBatch(detailCount); console.log(`[desktop] detail: ${JSON.stringify(result.detail)}`); save(); }
   if (saveCount > 0) { await useProfile(`save-${saveCount}`); result.save = await saveBatch(saveCount); console.log(`[desktop] save: ${JSON.stringify(result.save)}`); save(); }
 } finally {
   await closeApp();
@@ -335,6 +369,13 @@ if (result.reopen) {
   const q = result.reopen;
   rows.push([`Quit and reopen, Carry on → all ${q.files} tiles back`, `${secs(q.reopenAllTilesMs)} (${q.back} photos)`]);
   rows.push(['Decisions / ratings back; on a wrong file', `${q.decisionsKept}/${q.decided} · ${q.ratingsKept}/${q.rated}; ${q.wrongFile}`]);
+}
+if (result.detail) {
+  const d = result.detail;
+  const batch = (b) => b ? `${b.done}/${b.total} (${b.status})` : 'not observed';
+  rows.push(['Zoom to 100% → detail stage ready (if rebuilt)', secs(d.stageReadyMs)]);
+  rows.push([`Zoom to 100% (${d.files} NEFs) → first tile / full viewport`, `${secs(d.firstTileMs)} / ${secs(d.viewportMs)} · ${d.outcome}`]);
+  rows.push(['Edit batch at zoom / first tile / full viewport', [d.batchAtZoom, d.batchAtFirstTile, d.batchAtViewport].map(batch).join(' / ')]);
 }
 if (result.save) {
   rows.push([`Edit ${result.save.files} NEFs → all ready in Export`, secs(result.save.allReadyMs)]);

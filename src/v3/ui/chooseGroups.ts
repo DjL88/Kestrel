@@ -205,27 +205,19 @@ export function groupName(group: ShootGroup, words: Readonly<Record<string, stri
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;
     if (name.form === 'species') return pluralSpecies(name.species);
-    if (name.form === 'named') {
-      return (words.chGroupNamedOf ?? '{species} · named on {named} of {count}')
-        .replace('{species}', pluralSpecies(name.species)).replace('{named}', String(name.named)).replace('{count}', String(name.count));
-    }
+    // A species does not describe a mixed group, even if its named photos all agree.
     const kind = words[kindWordKey(name.kind)] ?? name.kind;
     return name.form === 'kinds' ? (words.chGroupKinds ?? '{kind} · {count}').replace('{kind}', kind).replace('{count}', String(name.count)) : kind;
   }
   return (words[group.defaultKey] ?? group.defaultKey).replace('{n}', String(group.index));
 }
 
-/**
- * A Subjects chip's words: the kind ("Birds") and its photo count, or, when the kind's named photos all agree, the
- * species as its group says it ("White-throated Dippers · named on 38 of 102", which carries its own count, so no second
- * one). The same rule as the groups (kindGroupName): a "may be" never names it, two sure species keep the kind.
- */
+/** A Subjects chip counts the settled kind but names a species only when every photo has the same confident name. */
 export function subjectChipWords(kind: SubjectKind, photos: readonly Pick<V3Photo, 'id' | 'groupId' | 'found' | 'subjectName'>[], words: Readonly<Record<string, string>>,
   pluralSpecies: (name: string) => string = (n) => n, kinds: ReadonlyMap<string, SubjectKind | null> = shootKinds(photos)): { label: string; count: number | null } {
   const mine = photos.map((photo) => subjectOf(photo, kinds.get(photo.id))).filter((photo) => photo.kind === kind);
   const name = kindGroupName(kind, mine.map((photo) => photo.sureSpecies));
   const group = { id: `chip:${kind}`, photoIds: [], defaultKey: 'groupKind', index: 1, kindName: name } as unknown as ShootGroup;
-  if (name.form === 'named') return { label: groupName(group, words, pluralSpecies), count: null };
   if (name.form === 'species') return { label: groupName(group, words, pluralSpecies), count: mine.length };
   return { label: words[kindWordKey(kind)] ?? kind, count: mine.length };
 }

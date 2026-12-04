@@ -162,6 +162,14 @@ export class DetailSession {
   tiles(
     recipe: PhotoEdit, rects: readonly V3PixelRect[], step = 1, covers: (rects: readonly V3PixelRect[]) => boolean = () => true,
   ): { rect: V3PixelRect; picture: Rgb16Image }[] | null | 'outside' {
+    const batch = this.iterateTiles(recipe, rects, step, covers);
+    return !batch || batch === 'outside' ? batch : [...batch];
+  }
+
+  /** Validate the whole requested area before yielding any pixels; finish only as the caller consumes each tile. */
+  iterateTiles(
+    recipe: PhotoEdit, rects: readonly V3PixelRect[], step = 1, covers: (rects: readonly V3PixelRect[]) => boolean = () => true,
+  ): IterableIterator<{ rect: V3PixelRect; picture: Rgb16Image }> | null | 'outside' {
     if (editStageKey(recipe) !== this.stageKey) return null;
     const at = Number.isInteger(step) && step > 1 ? step : 1;
     if (this.region && (!finishTileSafe(recipe) || !covers(rects) || (at > 1 && (!this.nativeArea || at > 4)))) return 'outside';
@@ -173,9 +181,12 @@ export class DetailSession {
           || box.y + box.height > held.y + held.height);
       })) return 'outside';
     }
+    return this.finishTiles(recipe, rects, at);
+  }
+
+  private *finishTiles(recipe: PhotoEdit, rects: readonly V3PixelRect[], at: number) {
     const key = recipeKey(recipe);
     const ox = this.region?.x ?? 0, oy = this.region?.y ?? 0;
-    const out: { rect: V3PixelRect; picture: Rgb16Image }[] = [];
     for (const asked of rects) {
       const clipped = clipRect(this.width, this.height, asked);
       if (!clipped) continue;
@@ -215,8 +226,7 @@ export class DetailSession {
       }
       this.cache.set(cacheKey, picture);
       while (this.cache.size > KEEP_TILES) this.cache.delete(this.cache.keys().next().value as string);
-      out.push({ rect, picture });
+      yield { rect, picture };
     }
-    return out;
   }
 }

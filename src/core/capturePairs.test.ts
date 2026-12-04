@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pairCaptures } from './capturePairs';
+import { captureFileLabel, pairCaptures, pairPartners, shotCount } from './capturePairs';
 
 test('a RAW and a JPEG with the same name in the same folder are one shot: the JPEG points at its RAW', () => {
   const pairs = pairCaptures([
@@ -32,4 +32,23 @@ test('anything ambiguous stays as separate photos: two JPEGs, times far apart, o
   assert.equal(pairCaptures([{ id: 'r', name: 'C.NEF', takenAt: 0 }, { id: 'j', name: 'C.JPG', takenAt: 1500 }]).size, 1, 'within two seconds');
   assert.equal(pairCaptures([{ id: 'j', name: 'D.JPG' }, { id: 'p', name: 'D.PNG' }]).size, 0);
   assert.equal(pairCaptures([]).size, 0);
+});
+
+test('pair partners point both ways, and a pair counts as one shot', () => {
+  const partners = pairPartners(new Map([['j1', 'r1']]));
+  assert.equal(partners.get('j1'), 'r1');
+  assert.equal(partners.get('r1'), 'j1');
+  const photos = [
+    { kind: 'raw', pairedWith: 'j1' }, { kind: 'jpeg', pairedWith: 'r1' },
+    { kind: 'raw' }, { kind: 'jpeg' }, { kind: 'heic', pairedWith: null },
+  ];
+  assert.deepEqual(shotCount(photos), { shots: 4, pairs: 1 });
+});
+
+test('the file badge says RAW, JPEG or RAW + JPEG in words', () => {
+  assert.equal(captureFileLabel('raw', true), 'RAW + JPEG');
+  assert.equal(captureFileLabel('raw', false), 'RAW');
+  assert.equal(captureFileLabel('jpeg', true), 'JPEG');
+  assert.equal(captureFileLabel('jpeg', false), 'JPEG');
+  assert.equal(captureFileLabel('heic', false), null);
 });

@@ -111,3 +111,7 @@
 @media (prefers-reduced-motion: reduce) {
   .v3-adjust *, .v3-masks *, .v3-frame-tool * { transition: none !important; animation: none !important; }
 }
+/* The saved base frame on Edit's canvas outside the Frame tab: the photo reads as cropped (outside covered in the
+   canvas colour) with a thin light-and-dark edge, so it shows on any photo without relying on colour. */
+.v3-saved-frame { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.v3-saved-frame-box { position: absolute; box-shadow: 0 0 0 1px rgba(255,255,255,0.7), 0 0 0 2px rgba(0,0,0,0.5), 0 0 0 100vmax var(--bg-canvas, #111); }

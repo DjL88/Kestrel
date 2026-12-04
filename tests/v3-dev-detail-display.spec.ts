@@ -78,3 +78,25 @@ test('stepped odd edge tiles and changed DPR retain their actual sample dimensio
   expect(result).toEqual({ width: 513, height: 257, pixel: [0, 128, 0, 255] });
   expect(await page.evaluate(() => window.detailHarness.state().requests.length)).toBe(2);
 });
+
+test('first sharp tile paints before the rest, and late tiles cannot paint on the next photo', async ({ page }) => {
+  const canvas = page.getByTestId('v3-detail-tiles');
+  await page.evaluate(() => window.detailHarness.reply(0, '#ff0000', false, 0));
+  await expect(canvas).toHaveAttribute('data-count', '1');
+  const pixel = (x: number) => canvas.evaluate((c: HTMLCanvasElement, column) => [...c.getContext('2d')!.getImageData(column, 100, 1, 1).data], x);
+  expect(await pixel(100)).toEqual([255, 0, 0, 255]);
+  expect(await pixel(600)).toEqual([0, 0, 0, 0]);
+  expect(await page.evaluate(() => window.detailHarness.state().covered.at(-1))).toBe(false);
+  await page.evaluate(() => window.detailHarness.reply(0, '#008000', false, 1));
+  await expect(canvas).toHaveAttribute('data-count', '2');
+  expect(await pixel(600)).toEqual([0, 128, 0, 255]);
+  expect(await page.evaluate(() => window.detailHarness.state().covered.at(-1))).toBe(true);
+  await page.evaluate(() => window.detailHarness.update({ id: 'b' }));
+  await expect(canvas).toHaveAttribute('data-count', '0');
+  await page.evaluate(async () => {
+    await window.detailHarness.reply(0, '#ff0000', false, 0);
+    window.detailHarness.finish(0);
+  });
+  expect(await pixel(100)).toEqual([0, 0, 0, 0]);
+  await expect.poll(() => page.evaluate(() => window.detailHarness.state().widths)).toEqual([0, 0, 0]);
+});

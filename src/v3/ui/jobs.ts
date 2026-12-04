@@ -306,3 +306,19 @@ export function jobsMarker(view: JobsView, seen: ReadonlySet<string>): 'done' | 
   if (unseen.length === 0) return null;
   return unseen.some((receipt) => receipt.failed) ? 'failed' : 'done';
 }
+
+/** Photos chosen in the desktop app's dialog that are still being listed (folders walked, sizes and times read). */
+export interface V3Listing { done: number; total: number }
+
+/**
+ * The job shown from the moment photos are chosen until the import takes over, so a large folder never looks like
+ * nothing happened. Total is 0 until the whole is known; the count is said only once it is.
+ */
+export function listingJob(listing: V3Listing | null): ShellJob | null {
+  if (!listing) return null;
+  const counted = listing.total > 0;
+  return {
+    id: 'listing', title: T.jobListingTitle, state: 'running', done: counted ? listing.done : 0, total: counted ? listing.total : 0,
+    status: counted ? say('jobListingCount', { done: listing.done, total: listing.total }) : T.jobListingStarted,
+  };
+}

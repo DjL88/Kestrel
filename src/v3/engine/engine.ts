@@ -29,7 +29,7 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type Subject
 import { frontLoad } from '../../core/cullAhead';
 import { currentShootGenre, genreRankScore } from '../../core/shootGenre';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
-import { pairCaptures } from '../../core/capturePairs';
+import { pairCaptures, pairPartners } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { loadStoredLuts } from '../../providers/lutStore';
@@ -960,7 +960,7 @@ export function createV3Engine(): V3Engine {
     for (const { n, saved } of pending) {
       if (copiesOf(root).some((copy) => copy.copyNumber === n)) continue;
       const rec = addCopy(root, n, saved);
-      if (rec.photo.picked && rec.restoredRecipe && !needsRedraw(rec)) queueEdit(rec, false);
+      if (rec.photo.picked && rec.restoredRecipe && !needsRedraw(rec) && autoQueueAllowed(rec)) queueEdit(rec, false);
     }
     scheduleRegroup();
   };
@@ -1056,7 +1056,8 @@ export function createV3Engine(): V3Engine {
     if (rec.photo.stage !== 'measured' || rec.touched.edit) { rec.editRestored = false; return; }
     if (!rec.photo.picked) return; // not a pick now: edited if it is picked again by hand
     rec.editRestored = false;
-    if (waitingForEdit(rec)) queueEdit(rec, false);
+    // Unticked "Auto edit all": a reopened pick waits to be opened, prepared by hand, not edited in the background.
+    if (waitingForEdit(rec) && autoQueueAllowed(rec)) queueEdit(rec, false);
   };
 
   // ---------------------------------------------------------------- measure pool
@@ -1493,7 +1494,11 @@ export function createV3Engine(): V3Engine {
     // A frame the models found empty while its scene has the subject elsewhere is never Best ("To look at", labelled
     // "No subject found", never set aside), and is not one of the burst tops that set the shoot's Best cut.
     const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0 && !places.get(input.id)?.subjectElsewhere).map((input) => input.score), inputs.length);
+    const partners = pairPartners(pairs);
     for (const rec of activeRecords()) {
+      // [best-raw-pairs] each file of a RAW + JPEG pair names the other, so the pair counts once and shows "RAW + JPEG".
+      const pairedWith = rec.copyOf ? undefined : partners.get(rec.id);
+      if (rec.photo.pairedWith !== pairedWith) setPhoto(rec, { pairedWith });
       if (rec.copyOf) {
         // A copy sits in its original's place: same burst, scene and tier (it is the same shot).
         const o = rec.copyOf.photo, p = rec.photo;
@@ -1688,6 +1693,7 @@ export function createV3Engine(): V3Engine {
     /** The kind of job, so a lane holding only quick hand-overs ('adopt') counts as free for an export (exportLane). */
     cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
+    onTile?: (tile: Extract<EditReply, { type: 'tile-part' }>) => void;
   }
   /** `helpers`: tone helpers the page started for this lane where the lane cannot start its own (the app shells). */
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting>; helpers?: Worker[] }
@@ -1778,7 +1784,15 @@ export function createV3Engine(): V3Engine {
       if (event.data.type === 'native-stage') { void answerNativeStage(worker, event.data); return; }
       const reply = event.data;
       const wait = state.waiting.get(reply.job);
-      if (!wait) return;
+      if (reply.type === 'tile-part') {
+        if (wait?.onTile) wait.onTile(reply);
+        else closeBitmap(reply.bitmap);
+        return;
+      }
+      if (!wait) {
+        if (reply.type === 'tiles') for (const tile of reply.tiles) closeBitmap(tile.bitmap);
+        return;
+      }
       if (reply.type === 'started') { wait.onStarted(reply.waitedMs); return; }
       if (reply.type === 'progress') { wait.onProgress?.(reply.progress); return; }
       state.waiting.delete(reply.job);
@@ -1810,13 +1824,14 @@ export function createV3Engine(): V3Engine {
 
   const askEdit = (
     lane: Lane, job: Exclude<EditJob, { type: 'forget' }>, transfer: Transferable[], timeoutMs: number, onProgress?: (progress: number) => void,
+    onTile?: Waiting['onTile'],
   ): Promise<EditReply> => {
     if (disposed) return Promise.reject(new Error('msgEditFailed'));
     // A recipe's .cube LUT (by reference): read the kept tables once, then hand the table to this worker before the job.
     const lutId = 'recipe' in job ? job.recipe?.lut?.id : undefined;
     if (lutId && !lutById(lutId) && !lutsRead) {
       lutsRead = true;
-      return loadStoredLuts().then(() => askEdit(lane, job, transfer, timeoutMs, onProgress));
+      return loadStoredLuts().then(() => askEdit(lane, job, transfer, timeoutMs, onProgress, onTile));
     }
     const worker = ensureLane(lane);
     sendLut(worker, lutId);
@@ -1840,6 +1855,7 @@ export function createV3Engine(): V3Engine {
           }, timeoutMs);
         },
         onProgress,
+        onTile,
       });
       syncLanes();
       worker.postMessage(job, transfer);
@@ -1878,10 +1894,10 @@ export function createV3Engine(): V3Engine {
   };
 
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
-  const openSource = async (rec: Rec, forExport: boolean) => {
+  const openSource = async (rec: Rec, forExport: boolean, pinned?: { recoveryEv: number | undefined }) => {
     const startedAt = now();
     try {
-      return await developSource(rec, forExport);
+      return await developSource(rec, forExport, pinned);
     } finally {
       measureSince('v3:develop', startedAt, { id: rec.id, forExport });
     }
@@ -1917,7 +1933,7 @@ export function createV3Engine(): V3Engine {
     return half;
   };
 
-  const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize; recoveryEv?: number }> => {
+  const developSource = async (rec: Rec, forExport: boolean, pinned?: { recoveryEv: number | undefined }): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize; recoveryEv?: number }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
@@ -1925,7 +1941,7 @@ export function createV3Engine(): V3Engine {
     const linked = isLinked(rec.file) ? rec.file : null;
     // Highlights brought back (the recipe's develop input, highlightRecovery.ts): the edit, the 100% view and the export all
     // develop with it (natively in the apps, WebAssembly in the browser); a linked original is developed from disk with it.
-    const recoveryEv = rec.kind === 'raw' ? recoveryEvOf(currentRecipe(rec)) : undefined;
+    const recoveryEv = pinned ? pinned.recoveryEv : detailDevelopEv(rec, currentRecipe(rec));
     const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native'
       && (recoveryEv === undefined ? linked?.developFullNative : linked?.developRecoveryNative) ? linked : null;
     // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
@@ -2460,20 +2476,27 @@ export function createV3Engine(): V3Engine {
     changed();
   };
 
+  /**
+   * Edit by hand: the batch stops after the photo it is on (its receipt says it was stopped and counts only what was
+   * really edited), and nothing else waits in the background. Each pick not prepared yet is prepared by hand. Edits
+   * already made stay, each still undoable.
+   */
+  const stopAutoEditing = () => {
+    if (editJobId) stopJob(editJobId);
+    for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+    for (const rec of recs) {
+      if (!rec.photo.picked || !editable(rec) || rec.history || preparing(rec)) continue;
+      setRoute(rec, true);
+    }
+  };
+
+  /** Unticked "Auto edit all": no pick is edited automatically in the background (owner, 4 Dec). */
+  const autoQueueAllowed = (_rec: Rec) => autoByDefault;
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
-    if (!auto) {
-      // Edit by hand: the batch stops after the photo it is on (its receipt says it was stopped and counts only what was
-      // really edited), and nothing else waits in the background. Each pick not prepared yet is prepared by hand.
-      if (editJobId) stopJob(editJobId);
-      for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
-      for (const rec of recs) {
-        if (!rec.photo.picked || !editable(rec) || rec.history || preparing(rec)) continue;
-        setRoute(rec, true);
-      }
-      return;
-    }
+    if (!auto) { stopAutoEditing(); return; }
     // Auto edit all: every pick, including those opened as shot by hand and not touched since (Auto is applied to each,
     // one Undo step). A pick with hand changes keeps them, and its route.
     for (const rec of recs) {
@@ -2509,7 +2532,17 @@ export function createV3Engine(): V3Engine {
   };
 
   /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
-  const setEditRoute = (auto: boolean) => { autoByDefault = auto !== false; };
+  /**
+   * The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet.
+   * Unticking it is authoritative (owner, 4 Dec: "unticking auto-edit doesn't seem to stop auto-edit"): a running
+   * "Editing your best" stops after the photo it is on and nothing more waits in the background. Ticking it again
+   * starts nothing by itself; "Edit 50 picks" does.
+   */
+  const setEditRoute = (auto: boolean) => {
+    const on = auto !== false;
+    autoByDefault = on;
+    if (!on) stopAutoEditing();
+  };
 
   const editNow = (id: string) => {
     const rec = byId.get(id);
@@ -2685,6 +2718,12 @@ export function createV3Engine(): V3Engine {
     syncSubject(rec, step);
     rec.strength = step.strength;
     const recipeChanged = !before || JSON.stringify(before) !== JSON.stringify(step.recipe);
+    if (detail?.id === rec.id && detail.recoveryEv !== detailDevelopEv(rec, step.recipe)) {
+      // A different sensor develop, not a finish change: invalidate even replies already in flight. Dropping the
+      // former stage also releases its foreground slot, so it cannot hold up the new develop.
+      detailSeq += 1;
+      dropDetail();
+    }
     const auto = rec.photo.edit.auto;
     const patch: Partial<V3EditState> = {
       recipe: step.recipe, strength: step.strength, framing: step.framing ?? null,
@@ -3116,8 +3155,12 @@ export function createV3Engine(): V3Engine {
    * zooms out where the device says it has room (roomyDevice), so zooming in again is instant; it is let go for another
    * photo, for an export when nobody is looking at it, and on a device that does not say it has room.
    */
+  const detailDevelopEv = (rec: Rec, recipe: PhotoEdit | null) => rec.kind === 'raw' ? recoveryEvOf(recipe) : undefined;
+
   interface DetailState {
     id: string;
+    /** An input to sensor development, not part of the reusable edit stage or finish. */
+    recoveryEv: number | undefined;
     state: 'waiting' | 'making' | 'ready' | 'failed';
     ready: Promise<boolean>;
     /** Set once the lock is granted, until the stage is made (or fails). */
@@ -3236,7 +3279,7 @@ export function createV3Engine(): V3Engine {
     let resolveReady!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => { resolveReady = resolve; });
     const session: DetailState = {
-      id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
+      id: rec.id, recoveryEv: detailDevelopEv(rec, recipe), state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
     };
     // The region on screen and the subject, for the worker to stage around (regionDetail.ts regionFor).
     const area = areaRects ? { rects: areaRects.map((r) => ({ ...r })), subject: refinedSubject(rec.photo)?.box ?? null, step } : undefined;
@@ -3268,7 +3311,8 @@ export function createV3Engine(): V3Engine {
             mark('v3:region-refused', { id: rec.id, why: keyOf(error, 'region develop failed') });
             return null;
           }) : null;
-          const opened = regional ?? await openSource(rec, true);
+          const opened = regional ?? await openSource(rec, true, { recoveryEv: session.recoveryEv });
+          if (detail !== session || session.recoveryEv !== detailDevelopEv(rec, currentRecipe(rec))) throw new Error('superseded');
           if (detail !== session) throw new Error('superseded');
           set({ step: 'staging', progress: 0.4, startedAt: now() });
           reply = await askEdit('foreground', {
@@ -3309,7 +3353,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1, onTile?: (tile: V3DetailTile) => void): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -3317,6 +3361,7 @@ export function createV3Engine(): V3Engine {
     // Looking closely: foreground detail takes priority; background work may resume once ready with room in the pool.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
+    const recoveryEv = detailDevelopEv(rec, recipe);
     // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
     // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
     // 'outside' for them, and the whole picture is developed).
@@ -3327,21 +3372,28 @@ export function createV3Engine(): V3Engine {
     // replace the viewport after a slider change. Other recipes and very coarse steps keep the full-stage path.
     const area = (step <= 1 || step === 2 || step === 4) && develop.route() === 'native' && areaSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      let d = detail && detail.id === id ? detail : null;
+      let d = detail && detail.id === id && detail.recoveryEv === recoveryEv ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
       if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined, step);
       const ok = await d.ready;
-      if (!ok || seq !== detailSeq) return [];
+      if (!ok || seq !== detailSeq || recoveryEv !== detailDevelopEv(rec, currentRecipe(rec))) return [];
       const started = now();
+      let streamed = 0;
+      const receive: Waiting['onTile'] = onTile && (({ id: photoId, rect, bitmap }) => {
+        if (seq !== detailSeq || photoId !== id) { closeBitmap(bitmap); return; }
+        if (streamed === 0) mark('v3:first-detail-tile', { id, ms: Math.round(now() - started), step });
+        streamed += 1;
+        onTile({ id, rect, bitmap });
+      });
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}), ...(receive ? { stream: true } : {}) }, [], RENDER_TIMEOUT_MS, undefined, receive);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: streamed + reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }

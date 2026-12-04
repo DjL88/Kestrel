@@ -22,23 +22,33 @@ export interface FilePickersHandle {
   openFolder(): void;
 }
 
-export function FilePickers({ ref, onFiles, onFailed, onUnreadable }: {
+export function FilePickers({ ref, onFiles, onFailed, onUnreadable, onListing }: {
   ref: Ref<FilePickersHandle>;
   onFiles: (files: (File | V3LinkedFile)[]) => void;
   /** The desktop dialog's photos could not be listed (an unreadable or very large folder). */
   onFailed: () => void;
   onUnreadable: (names: readonly string[]) => void;
+  /**
+   * The desktop dialog closed with a choice and its photos are being listed (a folder of thousands takes a while): the
+   * count so far, then null once the list is handed on (or failed). Shown as a job, so the wait is never silent.
+   */
+  onListing?: (listing: { done: number; total: number } | null) => void;
 }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => {
     const input = (kind: 'files' | 'folder') => (kind === 'files' ? files : folder).current?.click();
     const native = (kind: 'files' | 'folder') => {
-      void pickLinkedFiles(kind).then((chosen) => {
+      const done = () => onListing?.(null);
+      void pickLinkedFiles(kind, {
+        onChosen: () => onListing?.({ done: 0, total: 0 }),
+        onProgress: (count, total) => onListing?.({ done: count, total }),
+      }).then((chosen) => {
+        done();
         if (chosen === 'cancelled') return;
         if (chosen.files.length || !chosen.unreadable.length) onFiles(chosen.files);
         if (chosen.unreadable.length) onUnreadable(chosen.unreadable);
-      }, onFailed);
+      }, () => { done(); onFailed(); });
     };
     // The browser's picker; where it will not open (no recent press, or blocked), the plain input instead, as before.
     const web = (kind: 'files' | 'folder') => {
@@ -49,7 +59,7 @@ export function FilePickers({ ref, onFiles, onFailed, onUnreadable }: {
     };
     const via = canLinkFiles() ? native : canRememberWebFiles() ? web : input;
     return { openFiles: () => via('files'), openFolder: () => via('folder') };
-  }, [onFiles, onFailed, onUnreadable]);
+  }, [onFiles, onFailed, onUnreadable, onListing]);
   const take = (input: HTMLInputElement) => {
     const chosen = Array.from(input.files ?? []);
     input.value = ''; // the same files can be added again later

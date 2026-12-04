@@ -13,7 +13,7 @@ import { speciesNameTable, type FamiliesFile, type IndexFile, type LanguageFile 
 import { SPECIES_SURE_SHARE } from '../../core/subjectKinds';
 import { groupName } from './chooseGroups';
 import { hasSpeciesGuess, pluralSpecies, speciesWord } from './subjectWords';
-import { subjectLine, subjectUnsure } from './Tile';
+import { subjectLine } from './Tile';
 import type { ShootGroup } from '../../core/shootGroups';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'public', 'models', 'species-names');
@@ -33,14 +33,10 @@ test('a German reader sees the German species name on the tile, from V2\'s table
   assert.equal(speciesWord('Atlantic Puffin', de), 'Papageitaucher');
 });
 
-test('a French reader sees the French name, and an unsure one is still just the name, marked apart', () => {
+test('a French reader sees a confident species, not a tentative name in Choose', () => {
   const fr = namesFor('fr');
   assert.equal(subjectLine(puffin(0.95), fr), 'Macareux moine');
-  assert.equal(subjectUnsure(puffin(0.95)), false);
-  // Owner, 1 Dec 2026: never "May be" in the name; "Not sure" is said separately.
-  assert.equal(subjectLine(puffin(SPECIES_SURE_SHARE - 0.2), fr), 'Macareux moine');
-  assert.equal(subjectUnsure(puffin(SPECIES_SURE_SHARE - 0.2)), true);
-  assert.equal(subjectUnsure({ found: undefined }), false, 'unknown stays unknown, not "not sure"');
+  assert.notEqual(subjectLine(puffin(SPECIES_SURE_SHARE - 0.2), fr), 'Macareux moine');
 });
 
 test('the scientific name is the surer key when the pack spells the English name differently', () => {
@@ -70,13 +66,13 @@ test('names load only when a species is named', () => {
   assert.equal(hasSpeciesGuess({} as V3Photo), false);
 });
 
-test('a tile shows a known name only: a model\'s marked as a suggestion, "Not sure" below the sure share, never the bare kind', async () => {
+test('a tile shows a known name only: a model\'s marked as a suggestion, unnamed below the sure share, never the bare kind', async () => {
   const { tileSubject } = await import('./Tile');
   const sure = tileSubject(puffin(0.95), undefined);
   assert.equal(sure?.name, 'Atlantic Puffin');
   assert.equal(sure?.mark, 'suggested', 'a model\'s name is a suggestion even at 0.95');
   assert.match(sure?.title ?? '', /Atlantic Puffin/);
-  assert.equal(tileSubject(puffin(SPECIES_SURE_SHARE - 0.2), undefined)?.mark, 'not-sure');
+  assert.equal(tileSubject(puffin(SPECIES_SURE_SHARE - 0.2), undefined), null);
   const typed = { found: puffin(0.95).found, subjectName: { name: 'Puffin on the cliff', sure: true, source: 'person' } } as unknown as V3Photo;
   assert.deepEqual(tileSubject(typed, undefined), { name: 'Puffin on the cliff', mark: null, title: 'Puffin on the cliff' }, 'the person\'s own name is plain');
   const kindOnly = { found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null } } as unknown as V3Photo;
@@ -84,22 +80,27 @@ test('a tile shows a known name only: a model\'s marked as a suggestion, "Not su
   assert.equal(tileSubject({ found: undefined }, undefined), null);
 });
 
-test('a group whose named photos all agree says the name and how many carry it (owner\'s dippers, 1 Dec)', async () => {
+test('a mixed group uses the broad kind even when its named photos agree', async () => {
   const { groupWords } = await import('./subjectWords');
   const group = { id: 'g', photoIds: ['a'], defaultKey: 'groupKind', index: 1, kindName: { form: 'named', kind: 'bird', species: 'White-throated Dipper', named: 38, count: 102 } } as unknown as ShootGroup;
-  assert.equal(groupName(group, groupWords(), (name) => pluralSpecies(name, undefined, 'en-GB')), 'White-throated Dippers · named on 38 of 102');
+  assert.equal(groupName(group, groupWords(), (name) => pluralSpecies(name, undefined, 'en-GB')), 'Birds');
 });
 
-test('the Subjects chip names the kind from agreeing named photos, and never from a "may be"', async () => {
+test('the Subjects chip requires a confident species on every photo', async () => {
   const { groupWords } = await import('./subjectWords');
   const { subjectChipWords } = await import('./chooseGroups');
   const words = groupWords();
-  const bird = (name: string | null, sure = true) => ({ found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null },
+  let id = 0;
+  const bird = (name: string | null, sure = true) => ({ id: String(++id), groupId: 'burst', found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null },
     subjectName: name ? { name, sure, source: 'model' } : null }) as unknown as V3Photo;
   const en = (name: string) => pluralSpecies(name, undefined, 'en-GB');
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird(null), bird('White-throated Dipper')], words, en),
-    { label: 'White-throated Dippers · named on 2 of 3', count: null });
+    { label: 'Birds', count: 3 });
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('White-throated Dipper')], words, en), { label: 'White-throated Dippers', count: 2 });
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper', false), bird(null)], words, en), { label: 'Birds', count: 2 }, 'a "may be" never names it');
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('Grey Wagtail')], words, en), { label: 'Birds', count: 2 });
+  const oddFrame = { ...bird(null), found: { kind: 'insect', labels: ['insect'], species: null, subject: null } } as unknown as V3Photo;
+  const burst = [bird('White-throated Dipper'), bird('White-throated Dipper'), oddFrame];
+  assert.deepEqual(subjectChipWords('bird', burst, words, en), { label: 'Birds', count: 3 }, 'burst context changes the broad kind, never supplies a species');
+  assert.equal(subjectChipWords('insect', burst, words, en).count, 0);
 });

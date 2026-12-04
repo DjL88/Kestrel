@@ -63,7 +63,7 @@ async function addPhotos(page: Page, names: string[]) {
 const tile = (page: Page, name: string) => page.locator(`[data-testid="v3-tile"][aria-label^="${name},"]`);
 const places = (page: Page) => page.getByRole('navigation', { name: 'Places' });
 
-test('Choose: Subjects groups and chips come from the subject labels, an unsure species is marked "not sure"', async ({ page }) => {
+test('Choose: subject groups use labels, and uncertain species stay off the tile', async ({ page }) => {
   const errors = await open(page);
   await addPhotos(page, ['puffin-1.jpg', 'puffin-2.jpg', 'gannet-1.jpg', 'shag-1.jpg', 'plane-1.jpg', 'mystery-1.jpg']);
 
@@ -81,12 +81,12 @@ test('Choose: Subjects groups and chips come from the subject labels, an unsure 
   await page.getByTestId('v3-selection-bar').getByRole('button', { name: /pick/i }).click();
   await page.keyboard.press('Escape');
 
-  // A species is always just its name (owner, 1 Dec 2026); when it is not sure, a separate "Not sure" says so, never
-  // written into the name. The labels are in each tile's name.
+  // Wait for identification to finish on a confident photo. Tentative species stay in the details, not the grid.
   await expect(tile(page, 'puffin-1.jpg')).toHaveAttribute('aria-label', /Atlantic Puffin/, { timeout: 30_000 });
-  await expect(tile(page, 'puffin-1.jpg')).not.toHaveAttribute('aria-label', /Not sure/);
-  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /European Shag, Not sure/);
-  await expect(tile(page, 'shag-1.jpg')).not.toHaveAttribute('aria-label', /May be/);
+  await expect(tile(page, 'puffin-1.jpg').getByTestId('v3-tile-subject')).not.toContainText('?');
+  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /Birds/);
+  await expect(tile(page, 'shag-1.jpg')).not.toHaveAttribute('aria-label', /European Shag|Not sure|May be/);
+  await expect(tile(page, 'shag-1.jpg').getByTestId('v3-tile-subject')).toHaveCount(0);
 
   // Group by Subjects: plain names from the labels, the rest by look (approximate) or "No subject found".
   await page.locator('[data-group-by="subjects"]').click();

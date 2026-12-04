@@ -275,6 +275,12 @@ jobs:
         # Also when the WebAssembly step failed, so both sets of numbers are reported.
         if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
         run: npm run raw-gate -- --engine cargo --out "$RUNNER_TEMP/raw-gate/cargo"
+      - name: High Efficiency decode is Adobe's mosaic, bit for bit, and not posterised
+        # nikon_he.rs: each CC0 HE/HE* sample's decoded mosaic must hash to Adobe DNG Converter's, and its sky must be as
+        # smooth, photosite by photosite, as the lossless file of the same scene.
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
+        working-directory: crates/kestrel-raw
+        run: KESTREL_RAW_SAMPLES="$GITHUB_WORKSPACE/raw-samples" cargo test --release --lib nikon_he -- --nocapture
       - name: Native and WebAssembly give the same develop and the same saved JPEG
         # One behaviour on every platform: the desktop app and the service develop natively, the web app and phones run
         # the WebAssembly. A develop change must rebuild the WebAssembly in the same PR (node scripts/build-raw-wasm.mjs).
