@@ -4,7 +4,7 @@ import { expectExportReady } from './v3-share-helpers';
 async function openFringe(page: Page, phone: boolean) {
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
   const panel = phone ? page.getByTestId('v3-edit-sheet') : page;
-  const more = panel.getByRole('tab', { name: /^More/ });
+  const more = panel.getByRole('tab', { name: /^Tools/ });
   if (!await page.getByTestId('v3-lens-fringe').isVisible()) {
     await more.click();
     if (!await page.getByTestId('v3-lens-fringe').isVisible()) await page.getByTestId('v3-more-detail').click();
