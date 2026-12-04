@@ -3644,6 +3644,8 @@ export function createV3Engine(): V3Engine {
     onStep: (step: V3JobStep | null, part: number) => void = () => undefined,
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
+    const formats = exportFormatsOf(request);
+    const cleanFrameOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
     // History replaces these values on edit; the request keeps the versions it started with.
     const editsAtSave = new Map<string, V3ExportEdit>();
     for (const id of ids) {
@@ -3652,6 +3654,7 @@ export function createV3Engine(): V3Engine {
       const recipe = rec && currentRecipe(rec);
       if (supplied) editsAtSave.set(id, supplied);
       else if (recipe && rec) editsAtSave.set(id, { recipe, framing: currentFraming(rec) });
+      else if (rec && cleanFrameOnly) editsAtSave.set(id, { recipe: DEFAULT_EDIT, framing: currentFraming(rec), sourceOnly: true });
     }
     const exportEdit = (rec: Rec): V3ExportEdit => {
       const saved = editsAtSave.get(rec.id);
@@ -3667,7 +3670,6 @@ export function createV3Engine(): V3Engine {
       try { onProgress({ ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) }); } catch { /* the caller's own error */ }
     };
     const used = new Set<string>();
-    const formats = exportFormatsOf(request);
     const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
@@ -3692,8 +3694,8 @@ export function createV3Engine(): V3Engine {
      */
     const make = async (rec: Rec, id: string): Promise<Extract<EditReply, { type: 'exported' }>> => {
       const onStepHere = (step: Parameters<typeof onStep>[0], at: number) => { if (current === id) onStep(step, at); };
-      // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
-      await developForExport(rec, signal);
+      // A clean full-size file does not require a fitted review image or an automatic edit.
+      if (!editsAtSave.get(id)?.sourceOnly) await developForExport(rec, signal);
       if (signal?.aborted) throw new Error('msgExportCancelled');
       // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
       const { recipe, framing } = exportEdit(rec);
@@ -3803,8 +3805,7 @@ export function createV3Engine(): V3Engine {
     // The cloud takes only RAW photos the person confirmed, as one whole-picture file each (other shapes are cut on
     // this device). Everything else, and anything the service cannot do, runs here.
     const confirmed = new Set(route?.photoIds ?? []);
-    const wholeOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
-    const cloudIds = route && wholeOnly && saving ? ids.filter((id) => {
+    const cloudIds = route && cleanFrameOnly && saving ? ids.filter((id) => {
       const rec = byId.get(id);
       return rec && included(rec) && confirmed.has(id) && rec.kind === 'raw' && rec.photo.stage !== 'unreadable';
     }) : [];
@@ -3829,7 +3830,7 @@ export function createV3Engine(): V3Engine {
         if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
         const linkNow = link!.snapshot();
         if (!linkNow.online || linkNow.service === 'unreachable') { back('No connection to the service.', linkNow.online ? linkNow.reason ?? 'offline' : 'offline'); return; }
-        await developForExport(rec, signal);
+        if (!editsAtSave.get(id)?.sourceOnly) await developForExport(rec, signal);
         if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
         const { recipe, framing } = exportEdit(rec);
         const frame = framing && !isWholeFrame(framing) ? framing : undefined;

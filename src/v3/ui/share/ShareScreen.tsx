@@ -36,7 +36,7 @@ import { ShellIcon } from '../ShellIcons';
 import { PrintPhoto } from './PrintPhoto';
 import { isMobileShell } from '../../../providers/desktopShell';
 import { collagePage } from '../../../core/collage';
-import { layoutPhoto, overlayDrawn, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
+import { isEngineFile, layoutPhoto, overlayDrawn, photoBase, photoFacts, photoOutputs, WHOLE, type PhotoBase } from '../sharePlan';
 import { placeLine, sharePlace } from '../placeWords';
 import { T, known, num, percent, say } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, usableMark, type CarouselSettings } from './CarouselView';
@@ -327,7 +327,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       }, (words) => setEndWords({ jobId: id, words }));
       setJobId(id);
       const count = countFiles(doc, photos, prefs.overlayCopy);
-      tell('info', `${say('shareSavingJob', { count })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
+      const waitsForReview = photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)
+        && photoOutputs(doc, [p], prefs.overlayCopy, sharePlace).some((out) => !isEngineFile(out.shape, photoShare(doc, p.id), out.overlay)));
+      tell('info', `${say('shareSavingJob', { count })} ${waitsForReview ? T.shareSaveFirst : ''}`.trim());
     });
   };
   const againIds = lastSave ? lastSave.filter((id) => picks.some((p) => p.id === id)) : [];
