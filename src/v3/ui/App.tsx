@@ -28,7 +28,7 @@ import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sli
 import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
-import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
+import { jobsFromSnapshot, jobsMarker, listingJob, receiptSignature, percentOf, type V3Listing } from './jobs';
 import { CommandSearch } from './CommandSearch';
 import { LiveShootCard, useLiveShoot } from './LiveShoot';
 import { CopyToSection, useCopyOriginals } from './CopyTo';
@@ -258,7 +258,12 @@ export default function App({ engine }: { engine: V3Engine }) {
   // Copy to (preview, off by default): photos from a card are copied, checked and read from the copy (CopyTo.tsx).
   const copies = useCopyOriginals();
   const engineJobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
-  const jobs = useMemo(() => withLiveShoot(withLiveShoot(engineJobs, live.job, live.ended), copies.job, copies.receipts), [engineJobs, live.job, live.ended, copies.job, copies.receipts]);
+  // Photos chosen in the desktop dialog that are still being listed: a job at once, before the import can start.
+  const [listing, setListing] = useState<V3Listing | null>(null);
+  const listingNow = useRef(false);
+  const onListing = useCallback((next: V3Listing | null) => { listingNow.current = next !== null; setListing(next); }, []);
+  const jobs = useMemo(() => withLiveShoot(withLiveShoot(withLiveShoot(engineJobs, listingJob(listing), []), live.job, live.ended), copies.job, copies.receipts),
+    [engineJobs, listing, live.job, live.ended, copies.job, copies.receipts]);
   const liveLatest = useMemo(() => latestFrame(snapshot.photos, live.names), [snapshot.photos, live.names]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
@@ -354,6 +359,9 @@ export default function App({ engine }: { engine: V3Engine }) {
   // The open shoot goes to Choose; any other reopens its photos from where they were (where this app keeps that) or
   // asks for them again, and its choices come back.
   const openProject = useCallback((id: string) => {
+    // Photos chosen a moment ago are still being listed: they arrive by themselves, so nothing is asked for again (and
+    // the project is not cleared under them).
+    if (listingNow.current) { tell('info', T.msgStillListing); setPlace('add'); return; }
     const now = engine.snapshot();
     if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
     if (now.removedLoaded && projects.state.activeId === id && !now.photos.length) {
@@ -717,7 +725,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         </Sheet>
         {removedProject && <RemovedPhotos name={removedProject.title} rows={removedProject.removedPhotos ?? []}
           onClose={() => setRemovedProjectId(null)} onRestore={restoreRemoved} />}
-        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} onUnreadable={addUnreadable} />
+        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} onUnreadable={addUnreadable} onListing={onListing} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
       </div>
