@@ -4,6 +4,7 @@ import {
   ftpCredentials, readLiveShootChoice, renewFtpPassword, saveLiveShootChoice, type FtpCredentials, type LiveShootChoice, type LiveShootSource,
 } from '../../../core/liveShootSettings';
 import { livePanelText as T } from '../../../i18n/areas/livePanel';
+import { isShootGenre } from '../../../core/shootGenre';
 import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
 
@@ -101,6 +102,18 @@ export default function LiveShootPanel({ looks, liveFolder, shootRoom, liveShoot
             </select>
           </label>
           <p className="text-xs text-[var(--text-secondary)]">{T.lookNote}</p>
+
+          <label className="block font-medium">{T.genre}
+            <select data-testid="live-shoot-genre" disabled={busy} aria-describedby="live-shoot-genre-note"
+              className="mt-1 block w-full rounded border bg-[var(--bg-surface)] p-2 font-normal"
+              value={choice.genre ?? 'auto'} onChange={(event) => update({ ...choice, genre: isShootGenre(event.target.value) ? event.target.value : 'auto' })}>
+              <option value="auto">{T.genreAuto}</option>
+              <option value="birds">{T.genreBirds}</option>
+              <option value="aviation">{T.genreAviation}</option>
+              <option value="motorsport">{T.genreMotorsport}</option>
+            </select>
+          </label>
+          <p id="live-shoot-genre-note" className="text-xs text-[var(--text-secondary)]">{T.genreNote}</p>
 
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" data-testid="live-shoot-room" disabled={busy} checked={choice.room}
