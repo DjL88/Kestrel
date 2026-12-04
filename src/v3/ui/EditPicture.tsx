@@ -135,7 +135,10 @@ export function EditPicture({
   const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
   // Past what the review picture holds on this screen (device pixels count, useDevicePixelRatio).
   const zoomedPast = Boolean(zoomed && pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width, dpr));
-  const detail = zoomedPast && (edit.status === 'ready' || edit.status === 'left-as-shot');
+  // Compare shows both sides at the same quality: the before side is the review picture, so while the line is on the
+  // after side is the review picture too (no exact preview, no 100% tiles). Never a sharp after against a soft before.
+  const comparing = !before && compare !== null && Boolean(beforeUrl);
+  const detail = zoomedPast && !comparing && (edit.status === 'ready' || edit.status === 'left-as-shot');
   const [covered, setCovered] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => setCovered(false), [photo.id]);
@@ -183,7 +186,7 @@ export function EditPicture({
   const shownSrc = picture ? (before ? (beforeUrl ?? picture) : picture) : null;
   const source = editSource({
     picture: Boolean(picture), after: Boolean(after), before, screen: Boolean(photo.screenUrl),
-    exact: exactDrawn?.id === photo.id && exactDrawn.seq === (edit.exactSeq ?? 0), draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
+    exact: !comparing && exactDrawn?.id === photo.id && exactDrawn.seq === (edit.exactSeq ?? 0), draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
   });
   const sourceSize: PixelSize | null = source === 'exactBitmap' ? exactDrawn
     : source === 'draft' ? proxySize
@@ -248,7 +251,7 @@ export function EditPicture({
                   if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
-            <ExactPreview engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} onDrawn={setExactDrawn} />
+            <ExactPreview engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before || comparing} onDrawn={setExactDrawn} />
             <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
               stageKey={edit.recipe ? editStageKey(edit.recipe) : ''} onAvailable={setLive}
               onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
