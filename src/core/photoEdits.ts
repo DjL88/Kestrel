@@ -24,6 +24,7 @@ import { hasLensCorrection, type LensCorrection } from './lensCorrection';
 import { isNeutralWhiteBalance, whiteBalanceGains, type WhiteBalanceEdit } from './asShotWhite';
 import { applyCurveLut, curveLut, isNeutralCurve, isNeutralMixer, mixerParams, mixPixel, type ColourMixer, type CurvePoint } from './curveMixer';
 import { calibrationMatrix, isNeutralCalibration, type Calibration } from './calibration';
+import { lutIsOn, type LutRef } from './cubeLut';
 import { hasFinishing, type Grain, type Vignette } from './finishing';
 import { channelCurveLuts, gradeParams, gradePixel, isNeutralChannelCurves, isNeutralGrade, type ChannelCurves, type ColourGrade } from './colourGrade';
 
@@ -96,6 +97,8 @@ export interface PhotoEdit {
   grain?: Grain;
   /** White balance in kelvin against the camera's as-shot estimate (RAW only). Multiplies with Warmth and Tint. */
   whiteBalance?: WhiteBalanceEdit;
+  /** A creative colour lookup table (.cube), by reference: the table is kept once on the device (src/core/cubeLut.ts). After masks, before vignette and grain. Absent = none. */
+  lut?: LutRef;
   /** Local adjustments. They run after the whole-photo edit, in order. */
   masks?: Mask[];
   /** Spot healing: areas covered with pixels copied from nearby in the same photo (src/core/heal.ts). Never generated. */
@@ -119,7 +122,7 @@ export function isNeutralTone(edit: PhotoEdit): boolean {
 export const NOISE_CONTROL = { key: 'denoise', label: 'Noise reduction' } as const;
 
 export function isNeutralEdit(edit: PhotoEdit): boolean {
-  return !edit.denoise && !edit.denoiseLuminance && !edit.denoiseOwn && !hasDenoiseZones(edit.denoiseZones) && !edit.trueDetailAi && !edit.upscale && !edit.dehaze && !hasCaptureDetail(edit) && !hasFringeEdit(edit) && !hasLensCorrection(edit.lens) && !hasFinishing(edit) && isNeutralTone(edit) && DETAIL_CONTROLS.every(({ key }) => !edit[key]) && !hasActiveMasks(edit.masks) && !hasHeal(edit.heal);
+  return !edit.denoise && !edit.denoiseLuminance && !edit.denoiseOwn && !hasDenoiseZones(edit.denoiseZones) && !edit.trueDetailAi && !edit.upscale && !edit.dehaze && !hasCaptureDetail(edit) && !hasFringeEdit(edit) && !hasLensCorrection(edit.lens) && !hasFinishing(edit) && !lutIsOn(edit.lut) && isNeutralTone(edit) && DETAIL_CONTROLS.every(({ key }) => !edit[key]) && !hasActiveMasks(edit.masks) && !hasHeal(edit.heal);
 }
 
 /** Nothing to keep: neutral, and no masks at all (an empty mask is still kept so it can be adjusted). */

@@ -8,6 +8,7 @@ import { applyCaptureDetailRgb16, deconvolutionParams, deconvolutionReach, valid
 import { applyFringe, hasFringeEdit, validDefringe, validLateralCa } from './fringe';
 import { applyLensCorrection, hasLensCorrection, validLens } from './lensCorrection';
 import { applyHeal, validHeal } from './heal';
+import { applyLutRgb16, cleanLutRef } from './cubeLut';
 import { applyFinishingRgb16, validGrain, validVignette } from './finishing';
 import { validWhiteBalance } from './asShotWhite';
 import { motionBlurKernel, motionBlurPixel, validMotionBlur } from './motionBlur';
@@ -128,6 +129,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     if (edit.lens !== undefined && !validLens(edit.lens)) return 'The saved lens correction is invalid, so no 16-bit TIFF was made.';
     if (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) return 'The saved colour edge correction is invalid, so no 16-bit TIFF was made.';
     if (edit.defringe !== undefined && !validDefringe(edit.defringe)) return 'The saved fringe removal is invalid, so no 16-bit TIFF was made.';
+    if (edit.lut !== undefined && !cleanLutRef(edit.lut)) return 'The saved LUT reference is invalid, so no 16-bit TIFF was made.';
     if (edit.grain !== undefined && !validGrain(edit.grain)) return 'The saved grain is invalid, so no 16-bit TIFF was made.';
     if (edit.channelCurves !== undefined && !validChannelCurves(edit.channelCurves)) return 'The saved channel curves are invalid, so no 16-bit TIFF was made.';
     if (edit.heal !== undefined && !validHeal(edit.heal)) return 'The saved spot healing is invalid, so no 16-bit TIFF was made.';
@@ -630,6 +632,7 @@ export function finishBeforeToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageE
 export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
   applyDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
+  applyLutRgb16(image.data, edit.lut);
   applyFinishingRgb16(image.data, image.width, image.height, edit);
 }
 

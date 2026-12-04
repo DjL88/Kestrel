@@ -156,3 +156,7 @@ test('self-test fixture and comparison are deterministic; the CPU reference chan
 test('the WGSL keeps the CPU’s rounding (floor(x + 0.5)) and never uses round(), which rounds halves to even', () => {
   for (const [name, code] of Object.entries(shaders)) assert.equal(/\bround\(/.test(code), false, name);
 });
+
+test('a .cube LUT keeps the finish on the main processor, so the screen matches export', () => {
+  assert.deepEqual(planGpuFinish(edit({ lut: { id: 'lut-x', name: 'X', amount: 1 } } as never), 100, 100), { ok: false, reason: 'lut' });
+});

@@ -24,6 +24,7 @@
  * for the last few photos only.
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
+import { registerLut } from '../../core/cubeLut';
 import {
   editStageKey, editStageRgb16Area, encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
@@ -44,7 +45,7 @@ import { DetailSession, stageFull, stepTileBox } from './detailTile';
 import { regionCovers, regionFor } from './regionDetail';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, NativeStageAnswer,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, LutMessage, NativeStageAnswer,
   NativeStageAsk, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 import { workingPreview } from './workingPreview';
@@ -485,8 +486,9 @@ function forget(job: Extract<EditJob, { type: 'forget' }>) {
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage | EditHelperPorts | NativeStageAnswer>) => {
+self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage | EditHelperPorts | NativeStageAnswer | LutMessage>) => {
   const job = event.data;
+  if (job.type === 'lut') { registerLut(job.lut); return; }
   if (job.type === 'threads') { tonePool.resize(job.toneHelpers); return; }
   if (job.type === 'host') { nestedWorkers = job.nestedWorkers; nativeStage = job.nativeStage === true; return; }
   if (job.type === 'helper-ports') { helperPorts.push(...job.ports); pageHelpers += job.ports.length; return; }
