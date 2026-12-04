@@ -149,7 +149,9 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const pixels = photo.edit.pixels;
   const aspect = pixels ? pixels.height / pixels.width : picture ? picture.height / picture.width : 2 / 3;
   const subject = photo.edit.auto?.subject ?? null;
-  const subjectFor = subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null;
+  const subjectFor = useMemo(() => subject
+    ? { grid: subject.grid, confidence: subject.confidence, method: subject.method }
+    : null, [subject]);
 
   useEffect(() => { setConfirmRemove(false); setPickOwner(null); }, [selectedId, id]);
   useEffect(() => { setAdding(false); }, [id]);
@@ -365,11 +367,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   }, [mode, tapRemove, sampling]);
   const stroke = useMaskPen(setPen, ready && !sampling ? mode : null, brushSize, erase, onPen);
   // With no area selected, the mask view shows the subject found automatically (what Subject would add).
-  const previewKey = subjectFor ? `${subjectFor.confidence}|${subjectFor.grid.w}x${subjectFor.grid.h}|${subjectFor.grid.data.length}|${fk}` : '';
+  // Two different photos (or a better outline on the same photo) can have identical grid dimensions.
   const preview = useMemo(() => {
     const built = subjectLayer('subject-preview', subjectFor, fk);
     return built.ok ? built.mask : null;
-  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, subjectFor, fk]);
   const shown = selected ?? (mode === null ? preview : null);
 
   if (!ready) return <p className="v3-muted v3-studio-note">{T.studioNotReady}</p>;
