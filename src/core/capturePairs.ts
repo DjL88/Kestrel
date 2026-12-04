@@ -52,3 +52,30 @@ export function pairCaptures(files: readonly CaptureFile[]): Map<string, string>
   }
   return rawOf;
 }
+
+/**
+ * Both directions of a pair: each file's id -> the other file of its shot (RAW -> JPEG and JPEG -> RAW), from
+ * pairCaptures' JPEG -> RAW map.
+ */
+export function pairPartners(rawOf: ReadonlyMap<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [jpeg, raw] of rawOf) { out.set(jpeg, raw); out.set(raw, jpeg); }
+  return out;
+}
+
+/**
+ * The file-type badge a photo shows in words (never colour alone): "RAW + JPEG" for the RAW of a pair, "JPEG" for a
+ * pair's camera JPEG and any other JPEG, "RAW" for a lone RAW, null for other kinds. Format names, not translated.
+ */
+export function captureFileLabel(kind: string, paired: boolean): 'RAW' | 'JPEG' | 'RAW + JPEG' | null {
+  if (kind === 'raw') return paired ? 'RAW + JPEG' : 'RAW';
+  if (kind === 'jpeg') return 'JPEG';
+  return null;
+}
+
+/** How many shots the files are, counting each RAW + JPEG pair once (its camera JPEG is the one not counted). */
+export function shotCount(photos: readonly { kind: string; pairedWith?: string | null }[]): { shots: number; pairs: number } {
+  let pairs = 0;
+  for (const photo of photos) if (photo.kind !== 'raw' && photo.pairedWith) pairs += 1;
+  return { shots: photos.length - pairs, pairs };
+}

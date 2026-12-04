@@ -13,6 +13,7 @@ import { cameraStars } from './filters';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { shownSubjectName, subjectNameOf } from './subjectNames';
 import { copyNumberOf } from './canvasTools';
+import { captureFileLabel } from '../../core/capturePairs';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
@@ -64,6 +65,8 @@ export function tileSubject(photo: Pick<V3Photo, 'found' | 'subjectName'>, names
  */
 export function tileLabel(photo: V3Photo, selected = false, compact = false, burstOpen = false): string {
   const parts: string[] = [photo.name];
+  const file = captureFileLabel(photo.kind, Boolean(photo.pairedWith));
+  if (file) parts.push(file);
   if (!photo.thumbUrl) parts.push(photo.stage === 'unreadable' ? T.unreadable : T.noPreview);
   // A folded burst shows "×4" after the tier; a burst opened in place shows this frame's rank ("Best", "2 of 4").
   const burstShown = photo.groupSize <= 1 ? null : !burstOpen ? say('chBurstCount', { count: photo.groupSize })
@@ -126,6 +129,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const copy = copyNumberOf(photo);
   const subject = tileSubject(photo);
   const source = !compact && photo.kind === 'raw';
+  // RAW, JPEG or RAW + JPEG (one shot, both files kept), in words.
+  const fileLabel = captureFileLabel(photo.kind, Boolean(photo.pairedWith));
   const third = nameLine || !!subject;
   // A working copy is a status in its own right. When the grid reserves a subject line, reserve the
   // preceding status line too: a subject should not jump up or down when a pick or readiness changes.
@@ -209,6 +214,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             </span>
           )}
           {!compact && <Stars rating={photo.rating} />}
+          {fileLabel && <span className="v3-badge-word v3-file-kind" data-testid="v3-file-kind" data-file-kind={fileLabel}>{fileLabel}</span>}
         </span>
         {showBadges && (
           <span className="v3-tile-line v3-tile-badges" style={third ? { minHeight: '1lh' } : undefined}>

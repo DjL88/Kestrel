@@ -116,6 +116,9 @@ export const choose = {
 
   // Edit my best
   chEditMyBest: "Edit my best",
+  chBestOfHint: "{count} of your {best} best, with variety across bursts and scenes",
+  chPairsOnce: "{count} RAW + JPEG pairs counted once",
+  chTipPairsOnce: "A RAW and a JPEG with the same name and time are one shot. Both files are kept; the RAW is the one edited.",
   chHowMany: "How many to edit",
   chFewer: "Fewer",
   chMoreCount: "More",

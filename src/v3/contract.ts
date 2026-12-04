@@ -148,6 +148,11 @@ export interface V3Photo {
    * flew off the branch): never Best, its tile says "No subject found". Kept, never set aside. Absent otherwise.
    */
   noSubject?: boolean;
+  /**
+   * The other file of this photo's RAW + JPEG pair (same name, same folder, same capture time: one shot), else absent.
+   * Both files are kept; the RAW is the one culled and edited, the JPEG is its camera rendering beside it.
+   */
+  pairedWith?: string;
   decision: V3Decision;
   /** Star rating 0..5 set by the person. */
   rating: number;
