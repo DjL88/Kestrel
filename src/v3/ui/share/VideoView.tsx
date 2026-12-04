@@ -18,7 +18,7 @@ import { T, say } from '../text';
 import { appNumberFormat } from '../displayFormat';
 import {
   CHOICE_WORDS, VIDEO_CHOICES, VIDEO_SHAPES, changeVideo, cropInImage, isZoom, moveBox, NOTICE_WORDS, picturesFor, planBoxes,
-  planFor, rawSideOf, reasonWord, resizeBox, subjectPx, type Box, type VideoSettings,
+  planFor, rawSideOf, reasonWord, resizeBox, snapBox, subjectPx, type Box, type VideoSettings,
 } from '../videoPlan';
 import { loadImage } from './shareDraw';
 import { drawPreview, slideshowPicks, wholeSubject } from './videoSave';
@@ -113,12 +113,12 @@ function StyleChoice({ settings, onSettings, phone }: { settings: VideoSettings;
 }
 
 /** One draggable box on the start frame: drag or arrows move it, the corner or + and − resize it. */
-function BoxHandle({ box, label, kind, width, height, onBox }: { box: Box; label: string; kind: 'start' | 'end'; width: number; height: number; onBox: (b: Box) => void }) {
-  const drag = useRef<{ x: number; y: number; box: Box; resize: boolean } | null>(null);
-  const down = (event: ReactPointerEvent<HTMLElement>, resize: boolean) => {
+function BoxHandle({ box, label, kind, width, height, onBox, onGuides, onReset }: { box: Box; label: string; kind: 'start' | 'end'; width: number; height: number; onBox: (b: Box) => void; onGuides?: (g: { x: number | null; y: number | null }) => void; onReset?: () => void }) {
+  const drag = useRef<{ x: number; y: number; box: Box; resize: boolean; sign: number } | null>(null);
+  const down = (event: ReactPointerEvent<HTMLElement>, resize: boolean, sign = 1) => {
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY, box, resize };
+    drag.current = { x: event.clientX, y: event.clientY, box, resize, sign };
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const from = drag.current;
@@ -126,12 +126,16 @@ function BoxHandle({ box, label, kind, width, height, onBox }: { box: Box; label
     const dx = (event.clientX - from.x) / width, dy = (event.clientY - from.y) / height;
     if (from.resize) {
       // The corner follows the pointer along the box's diagonal; the box keeps its shape.
-      const grow = Math.max(from.box.w + dx, (from.box.h + dy) * (from.box.w / from.box.h));
+      const grow = Math.max(from.box.w + dx * from.sign, (from.box.h + dy * from.sign) * (from.box.w / from.box.h));
       const sized = resizeBox(from.box, grow / from.box.w);
       onBox(moveBox(sized, from.box.x - sized.x, from.box.y - sized.y));
-    } else onBox(moveBox(from.box, dx, dy));
+    } else {
+      const snapped = snapBox(moveBox(from.box, dx, dy), event.altKey);
+      onGuides?.({ x: snapped.x, y: snapped.y });
+      onBox(snapped.box);
+    }
   };
-  const up = () => { drag.current = null; };
+  const up = () => { drag.current = null; onGuides?.({ x: null, y: null }); };
   const keys = (event: ReactKeyboardEvent<HTMLElement>) => {
     const step = event.shiftKey ? 0.05 : 0.01;
     const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
@@ -143,15 +147,19 @@ function BoxHandle({ box, label, kind, width, height, onBox }: { box: Box; label
     <div className={`v3-video-box is-${kind}`} role="button" tabIndex={0} aria-label={`${label}. ${T.videoBoxTip}`} title={T.videoBoxTip}
       data-testid={`v3-video-box-${kind}`}
       style={{ left: box.x * width, top: box.y * height, width: box.w * width, height: box.h * height }}
-      onPointerDown={(event) => down(event, false)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys}>
+      onPointerDown={(event) => down(event, false)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys} onDoubleClick={onReset}>
       <span className="v3-video-box-name" aria-hidden="true">{label}</span>
-      <span className="v3-video-box-corner" aria-hidden="true" onPointerDown={(event) => down(event, true)} onPointerMove={move} onPointerUp={up} />
+      {([['tl', -1], ['tr', 1], ['bl', -1], ['br', 1]] as const).map(([corner, sign]) => (
+        <span key={corner} className={`v3-video-box-corner is-${corner}`} aria-hidden="true" data-corner={corner}
+          onPointerDown={(event) => down(event, true, sign)} onPointerMove={move} onPointerUp={up} />
+      ))}
     </div>
   );
 }
 
 /** The photo's base frame with the start and end boxes (zoom styles, desktop). */
-function StartFrame({ settings, onSettings, preview }: { settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview }) {
+function StartFrame({ settings, onSettings, preview, phone }: { settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview; phone: boolean }) {
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null });
   const plan = preview.plan;
   const base = preview.base;
   const img = preview.images[0];
@@ -159,21 +167,26 @@ function StartFrame({ settings, onSettings, preview }: { settings: VideoSettings
   const planned = planBoxes(plan);
   if (!planned) return null;
   const aspect = base.width / base.height;
-  const width = aspect >= 1.5 ? 300 : Math.round(200 * aspect), height = Math.round(width / aspect);
+  const room = phone ? Math.max(200, (typeof window === 'undefined' ? 390 : window.innerWidth) - 32) : 340;
+  const tall = phone ? 150 : 230;
+  const width = Math.round(Math.min(room, tall * aspect)), height = Math.round(width / aspect);
   const bw = base.rect.x1 - base.rect.x0, bh = base.rect.y1 - base.rect.y0;
   // The boxes shown are the plan's (the engine's corrections included), so what is drawn is what will be used.
   const set = (which: 'start' | 'end', box: Box) => onSettings(changeVideo(settings, { start: planned.start, end: planned.end, [which]: box }));
   return (
     <figure className="v3-video-figure">
       <figcaption className="v3-muted v3-small">{T.videoStartFrame}</figcaption>
-      <div className="v3-video-frame" style={{ width, height }} data-testid="v3-video-frame">
+      <div className="v3-video-frame" style={{ width, height }} data-testid="v3-video-frame" title={T.videoGuideNote}>
         <img src={img.src} alt="" draggable={false}
           style={{ width: `${100 / bw}%`, height: `${100 / bh}%`, left: `${(-base.rect.x0 / bw) * 100}%`, top: `${(-base.rect.y0 / bh) * 100}%` }} />
-        <BoxHandle box={planned.start} label={T.videoStartBox} kind="start" width={width} height={height} onBox={(b) => set('start', b)} />
-        <BoxHandle box={planned.end} label={T.videoEndBox} kind="end" width={width} height={height} onBox={(b) => set('end', b)} />
+        <BoxHandle box={planned.start} label={T.videoStartBox} kind="start" width={width} height={height} onBox={(b) => set('start', b)} onGuides={setGuides} onReset={() => onSettings(changeVideo(settings, { start: null }))} />
+        <BoxHandle box={planned.end} label={T.videoEndBox} kind="end" width={width} height={height} onBox={(b) => set('end', b)} onGuides={setGuides} onReset={() => onSettings(changeVideo(settings, { end: null }))} />
+        {guides.x !== null && <span className="v3-video-guide is-x" aria-hidden="true" data-testid="v3-video-guide" style={{ left: guides.x * width }} />}
+        {guides.y !== null && <span className="v3-video-guide is-y" aria-hidden="true" data-testid="v3-video-guide" style={{ top: guides.y * height }} />}
       </div>
       <p className="v3-muted v3-small v3-video-under">
         <span>{T.videoDragBoxes}</span>
+        
         {(settings.start || settings.end) && (
           <button type="button" className="v3-button v3-small" title={T.videoResetBoxes} onClick={() => onSettings(changeVideo(settings, { start: null, end: null }))}>{T.videoResetBoxes}</button>
         )}
@@ -202,7 +215,7 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
   const plan = preview.plan && preview.plan.ok ? preview.plan : null;
   const frames = plan?.frameCount ?? 0;
   const ratio = plan ? plan.output.width / plan.output.height : shapeRatio(settings.shape);
-  const maxH = phone ? Math.min(356, typeof window === 'undefined' ? 356 : Math.round(window.innerHeight * 0.42)) : 400;
+  const maxH = phone ? Math.min(356, typeof window === 'undefined' ? 356 : Math.round(window.innerHeight * (isZoom(settings.style) ? 0.26 : 0.42))) : 400;
   // A landscape (16:9) video is limited by the width there is: a phone keeps its 16 px sides, nothing scrolls sideways.
   const maxW = phone ? Math.max(200, (typeof window === 'undefined' ? 390 : window.innerWidth) - 32) : 640;
   const height = Math.min(maxH, Math.round(maxW / ratio)), width = Math.round(height * ratio);
@@ -250,7 +263,7 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
       {!phone && <StyleChoice settings={settings} onSettings={onSettings} phone={false} />}
       <div className="v3-video-main">
         <div className="v3-video-board">
-          {!phone && isZoom(settings.style) && !reducedMotion && <StartFrame settings={settings} onSettings={onSettings} preview={preview} />}
+          {isZoom(settings.style) && !reducedMotion && <StartFrame settings={settings} onSettings={onSettings} preview={preview} phone={phone} />}
           <figure className="v3-video-figure">
             {!phone && <figcaption className="v3-muted v3-small">{say('videoPreview', { shape: settings.shape })}</figcaption>}
             <div className="v3-video-screen" style={{ width, height }}>
@@ -324,9 +337,12 @@ export function VideoPanelControls({ settings, onSettings, onReset, preview, pho
       </label>
       {raw && raw !== 'rawDecode' && <p className="v3-small" role="note"><Icon name="warning" size={14} /> {raw === 'embeddedPreview' ? T.videoRawIsPreview : T.videoRawIsOriginal}</p>}
       {plan && plan.notices.length > 0 && (
-        <ul className="v3-plain-list v3-small" data-testid="v3-video-notices">
-          {plan.notices.map((notice) => <li key={notice}><Icon name="warning" size={14} /> {T[NOTICE_WORDS[notice]]}</li>)}
-        </ul>
+        <details className="v3-small" data-testid="v3-video-notices-fold">
+          <summary>{say('videoNoticesSummary', { n: plan.notices.length })}</summary>
+          <ul className="v3-plain-list" data-testid="v3-video-notices">
+            {plan.notices.map((notice) => <li key={notice}><Icon name="warning" size={14} /> {T[NOTICE_WORDS[notice]]}</li>)}
+          </ul>
+        </details>
       )}
       <label className="v3-check" title={mark ? T.videoMarkTip : T.shareMarkNone}>
         <input type="checkbox" checked={!!settings.mark && !!mark} disabled={!mark} onChange={(event) => onSettings(changeVideo(settings, { mark: event.currentTarget.checked }))} data-testid="v3-video-mark" />

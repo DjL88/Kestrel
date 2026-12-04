@@ -446,7 +446,7 @@ export function findSubjectClassical(input: SubjectFindInput): SubjectFound | nu
     saliency[c] = clamp01(s) * prior[c];
   }
 
-  const region = selectRegions(saliency, focus, w, h);
+  const region = selectRegions(saliency, focus, w, h, box);
   if (!region) return null;
   const refinedRegion = refineByColour(region.mask, lab, saliency, w, h);
   const mask = fillHoles(refinedRegion.mask, w, h);
@@ -498,7 +498,8 @@ export function findSubjectClassical(input: SubjectFindInput): SubjectFound | nu
     const cx = Math.min(w - 1, Math.floor((box.x + box.w / 2) * w)), cy = Math.min(h - 1, Math.floor((box.y + box.h / 2) * h));
     boxAgrees = (ix * iy) / Math.max(1e-6, box.w * box.h) > 0.3 || mask[cy * w + cx] === 1;
   }
-  const refused = borderTouch > MAX_BORDER_TOUCH || raggedness > 6 || region.regions > MAX_REGIONS || !evidence;
+  const refused = borderTouch > MAX_BORDER_TOUCH || raggedness > 6 || region.regions > MAX_REGIONS || !evidence
+    || thinShare(Array.from(mask.keys()).filter((c) => mask[c]), w, h) > 0.7;
 
   let method: SubjectFound['method'];
   if (strongFocus && strongSeparation) method = 'focus-and-separation';
@@ -525,8 +526,33 @@ function validBox(box: SubjectFindInput['focusBox']): { x: number; y: number; w:
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 
+/** A piece with more than this share of cells that vanish when eroded by one cell is a twig or a line, not a subject. */
+const THIN_PIECE = 0.6;
+
+/** Whether any cell of the group lies inside the box (the box in picture fractions, the cells on the w by h grid). */
+function overlapsBox(group: readonly number[], w: number, h: number, box: { x: number; y: number; w: number; h: number }): boolean {
+  const x0 = box.x * w, x1 = (box.x + box.w) * w, y0 = box.y * h, y1 = (box.y + box.h) * h;
+  for (const c of group) {
+    const x = c % w + 0.5, y = Math.floor(c / w) + 0.5;
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return true;
+  }
+  return false;
+}
+
+/** The share of a group's cells that a one-cell erosion removes: near 1 for a thin line, small for a solid body. */
+function thinShare(group: readonly number[], w: number, h: number): number {
+  const set = new Set(group);
+  let gone = 0;
+  for (const c of group) {
+    const x = c % w, y = (c - x) / w;
+    const inside = x > 0 && x < w - 1 && y > 0 && y < h - 1 && set.has(c - 1) && set.has(c + 1) && set.has(c - w) && set.has(c + w);
+    if (!inside) gone += 1;
+  }
+  return group.length ? gone / group.length : 1;
+}
+
 /** Hysteresis threshold of the saliency, then the strongest one to three regions. */
-function selectRegions(saliency: Float32Array, focus: Float32Array, w: number, h: number): Region | null {
+function selectRegions(saliency: Float32Array, focus: Float32Array, w: number, h: number, box: { x: number; y: number; w: number; h: number } | null = null): Region | null {
   const cells = w * h;
   let peak = 0;
   for (let c = 0; c < cells; c += 1) if (saliency[c] > peak) peak = saliency[c];
@@ -538,7 +564,7 @@ function selectRegions(saliency: Float32Array, focus: Float32Array, w: number, h
   // A small closing joins the pieces of one textured subject.
   const closed = morph(morph(loose, w, h, 1, true), w, h, 1, false);
   const { members } = components(closed, w, h);
-  const scored: { cells: number[]; score: number; peak: number; focus: number; edge: boolean }[] = [];
+  const scored: { cells: number[]; score: number; peak: number; focus: number; edge: boolean; thin: number }[] = [];
   for (const group of members) {
     let score = 0, top = 0, sharp = 0, edge = false;
     for (const c of group) {
@@ -548,15 +574,22 @@ function selectRegions(saliency: Float32Array, focus: Float32Array, w: number, h
       if (x === 0 || x === w - 1 || c < w || c >= cells - w) edge = true;
     }
     // A region cut by the frame (a perch, a horizon, a branch) is less likely the subject than one wholly inside it.
-    if (top > high) scored.push({ cells: group, score: edge ? 0.7 * score : score, peak: top, focus: sharp / group.length, edge });
+    if (top > high) scored.push({ cells: group, score: edge ? 0.7 * score : score, peak: top, focus: sharp / group.length, edge, thin: thinShare(group, w, h) });
   }
   if (scored.length === 0) return null;
+  // Pieces under the camera's focus box are what was aimed at. When any exist, the rest (moss, a branch, a bright
+  // blob behind) are not candidates, however large; when none does, the box says nothing and all stay.
+  if (box) {
+    const aimed = scored.filter((g) => overlapsBox(g.cells, w, h, box));
+    if (aimed.length) scored.splice(0, scored.length, ...aimed);
+  }
   scored.sort((a, b) => b.score - a.score);
   const best = scored[0];
   const minCells = Math.max(4, 0.002 * cells);
   // A second or third subject must be about as sharp as the first: a bright out-of-focus highlight is distinct in
   // colour but is not a subject.
-  const comparable = (g: (typeof scored)[number]) => g !== best && !g.edge && g.score >= 0.3 * best.score && g.cells.length >= minCells && g.focus >= 0.4 * best.focus;
+  const comparable = (g: (typeof scored)[number]) => g !== best && !g.edge && g.score >= 0.3 * best.score && g.cells.length >= minCells && g.focus >= 0.4 * best.focus
+    && g.thin < THIN_PIECE;
   const kept = scored.filter((g, i) => i === 0 || comparable(g)).slice(0, MAX_REGIONS);
   // Many comparable regions means no single subject stands out.
   const rivals = 1 + scored.filter(comparable).length;

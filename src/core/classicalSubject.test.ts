@@ -189,3 +189,22 @@ test('a sharp region covering much of the frame is a landscape, not a subject: l
   assert.equal(notALandscape('focus-and-separation', 0.6, 'medium'), 'medium');
   assert.equal(notALandscape('focus-box', 0.6, 'high'), 'high');
 });
+
+test('the camera focus box decides between two sharp blobs: the one it covers is the subject', () => {
+  const W = 256, H = 192;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  const blob = (x: number, y: number, cx: number, cy: number, r: number) => (x - cx) ** 2 + (y - cy) ** 2 < r * r;
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const i = (y * W + x) * 4;
+    const check = ((x >> 1) + (y >> 1)) % 2 === 0;
+    let rgb = [90, 120, 150];
+    if (blob(x, y, 70, 100, 22)) rgb = check ? [230, 120, 30] : [160, 70, 20];
+    else if (blob(x, y, 180, 90, 40)) rgb = check ? [40, 180, 60] : [20, 110, 40];
+    rgba.set([...rgb, 255], i);
+  }
+  const found = findSubjectClassical({ rgba, width: W, height: H, focusBox: { x: 70 / W - 0.08, y: 100 / H - 0.1, w: 0.16, h: 0.2 } });
+  assert.ok(found, 'something is found');
+  const at = (x: number, y: number) => found.weights[y * W + x];
+  assert.ok(at(70, 100) > 0.5, 'the blob under the focus box is in');
+  assert.ok(at(180, 90) < 0.5, 'the larger blob elsewhere is not');
+});

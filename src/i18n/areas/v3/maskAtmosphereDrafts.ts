@@ -3,6 +3,9 @@ import type { maskAtmosphereWords } from './maskAtmosphereWords';
 
 export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = {
   cy: {
+    maskGroupFound: "Wedi’u canfod i chi",
+    maskGroupDraw: "Tynnwch eich hun",
+    maskGroupOther: "Ffyrdd eraill o ddewis",
     maskAtmosphere: "Golau a niwl",
     maskSoftLight: "Golau meddal",
     maskSoftLightTip: "Goleuwch hirgrwn meddal. Defnyddiwch Gynhesrwydd i arlliwio’r golau.",
@@ -12,6 +15,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Meddalwch y cyferbyniad ar hyd graddiant. Defnyddiwch Gynhesrwydd i arlliwio’r niwl.",
   },
   gd: {
+    maskGroupFound: "Air a lorg dhut",
+    maskGroupDraw: "Tarraing thu fhèin",
+    maskGroupOther: "Dòighean eile air taghadh",
     maskAtmosphere: "Solas is ceò",
     maskSoftLight: "Solas bog",
     maskSoftLightTip: "Soillsich ugh-chruth bog. Cleachd Blàths gus dath a chur air an t-solas.",
@@ -21,6 +27,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Lùghdaich an coimeas air caisead. Cleachd Blàths gus dath a chur air a’ cheò.",
   },
   ga: {
+    maskGroupFound: "Aimsithe duit",
+    maskGroupDraw: "Tarraing féin é",
+    maskGroupOther: "Bealaí eile le roghnú",
     maskAtmosphere: "Solas agus ceobhrán",
     maskSoftLight: "Solas bog",
     maskSoftLightTip: "Soilsigh ubhchruth bog. Úsáid Teas le dath a chur ar an solas.",
@@ -30,6 +39,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Maolaigh an chodarsnacht feadh grádáin. Úsáid Teas le dath a chur ar an gceobhrán.",
   },
   fr: {
+    maskGroupFound: "Trouvé pour vous",
+    maskGroupDraw: "Dessiner soi-même",
+    maskGroupOther: "Autres façons de choisir",
     maskAtmosphere: "Lumière et brume",
     maskSoftLight: "Lumière douce",
     maskSoftLightTip: "Éclairez une zone ovale aux bords doux. Utilisez Chaleur pour teinter la lumière.",
@@ -39,6 +51,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Adoucissez le contraste avec un dégradé. Utilisez Chaleur pour teinter la brume.",
   },
   de: {
+    maskGroupFound: "Für dich gefunden",
+    maskGroupDraw: "Selbst zeichnen",
+    maskGroupOther: "Weitere Auswahlmöglichkeiten",
     maskAtmosphere: "Licht und Dunst",
     maskSoftLight: "Weiches Licht",
     maskSoftLightTip: "Helle einen weichen ovalen Bereich auf. Mit Wärme kannst du das Licht tönen.",
@@ -48,6 +63,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Weiche den Kontrast mit einem Verlauf auf. Mit Wärme kannst du den Dunst tönen.",
   },
   es: {
+    maskGroupFound: "Encontrado para ti",
+    maskGroupDraw: "Dibujar tú mismo",
+    maskGroupOther: "Otras formas de elegir",
     maskAtmosphere: "Luz y bruma",
     maskSoftLight: "Luz suave",
     maskSoftLightTip: "Ilumina un óvalo de bordes suaves. Usa Calidez para teñir la luz.",
@@ -57,6 +75,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Suaviza el contraste con un degradado. Usa Calidez para teñir la bruma.",
   },
   nl: {
+    maskGroupFound: "Voor jou gevonden",
+    maskGroupDraw: "Zelf tekenen",
+    maskGroupOther: "Andere manieren om te kiezen",
     maskAtmosphere: "Licht en nevel",
     maskSoftLight: "Zacht licht",
     maskSoftLightTip: "Maak een ovaal met zachte randen lichter. Gebruik Warmte om het licht te kleuren.",
@@ -66,6 +87,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Verzacht het contrast met een verloop. Gebruik Warmte om de nevel te kleuren.",
   },
   it: {
+    maskGroupFound: "Trovato per te",
+    maskGroupDraw: "Disegna tu stesso",
+    maskGroupOther: "Altri modi per scegliere",
     maskAtmosphere: "Luce e foschia",
     maskSoftLight: "Luce soffusa",
     maskSoftLightTip: "Illumina un ovale dai bordi morbidi. Usa Calore per dare una tinta alla luce.",
@@ -75,6 +99,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Attenua il contrasto con una sfumatura. Usa Calore per dare una tinta alla foschia.",
   },
   pt: {
+    maskGroupFound: "Encontrado para si",
+    maskGroupDraw: "Desenhar você mesmo",
+    maskGroupOther: "Outras formas de escolher",
     maskAtmosphere: "Luz e névoa",
     maskSoftLight: "Luz suave",
     maskSoftLightTip: "Ilumina uma oval com contornos suaves. Usa Temperatura para dar cor à luz.",
@@ -84,6 +111,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Suaviza o contraste com um degradê. Usa Temperatura para dar cor à névoa.",
   },
   da: {
+    maskGroupFound: "Fundet til dig",
+    maskGroupDraw: "Tegn selv",
+    maskGroupOther: "Andre måder at vælge på",
     maskAtmosphere: "Lys og dis",
     maskSoftLight: "Blødt lys",
     maskSoftLightTip: "Gør en oval med bløde kanter lysere. Brug Varme til at tone lyset.",
@@ -93,6 +123,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Blødgør kontrasten med en graduering. Brug Varme til at tone disen.",
   },
   sv: {
+    maskGroupFound: "Hittat åt dig",
+    maskGroupDraw: "Rita själv",
+    maskGroupOther: "Andra sätt att välja",
     maskAtmosphere: "Ljus och dis",
     maskSoftLight: "Mjukt ljus",
     maskSoftLightTip: "Gör en oval med mjuka kanter ljusare. Använd Värme för att tona ljuset.",
@@ -102,6 +135,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Mjuka upp kontrasten med en övertoning. Använd Värme för att tona diset.",
   },
   nb: {
+    maskGroupFound: "Funnet for deg",
+    maskGroupDraw: "Tegn selv",
+    maskGroupOther: "Andre måter å velge på",
     maskAtmosphere: "Lys og dis",
     maskSoftLight: "Mykt lys",
     maskSoftLightTip: "Gjør en oval med myke kanter lysere. Bruk Varme til å tone lyset.",
@@ -111,6 +147,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Myk opp kontrasten med en gradering. Bruk Varme til å tone disen.",
   },
   fi: {
+    maskGroupFound: "Löydetty puolestasi",
+    maskGroupDraw: "Piirrä itse",
+    maskGroupOther: "Muita valintatapoja",
     maskAtmosphere: "Valo ja usva",
     maskSoftLight: "Pehmeä valo",
     maskSoftLightTip: "Kirkasta pehmeäreunaista soikiota. Sävytä valoa Lämmöllä.",
@@ -120,6 +159,9 @@ export const maskAtmosphereDrafts: FragmentDrafts<typeof maskAtmosphereWords> = 
     maskHazeTip: "Pehmennä kontrastia liukuvasti. Sävytä usvaa Lämmöllä.",
   },
   is: {
+    maskGroupFound: "Fundið fyrir þig",
+    maskGroupDraw: "Teiknaðu sjálf(ur)",
+    maskGroupOther: "Aðrar leiðir til að velja",
     maskAtmosphere: "Ljós og móða",
     maskSoftLight: "Mjúkt ljós",
     maskSoftLightTip: "Lýstu upp sporöskju með mjúkum brúnum. Notaðu Hlýju til að tóna ljósið.",

@@ -27,7 +27,7 @@ async function undo(page: Page) {
 test('Colour grading: choose a range by name, the hue is said in words, a hue starts at strength 25, one Undo step', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = await open(page);
-  await tab(page, 'More');
+  await tab(page, 'Tools');
   await page.getByTestId('v3-more-grade').click();
   await expect(page.getByTestId('v3-tool-grade')).toBeVisible();
   const ranges = page.getByTestId('v3-grade-range');
@@ -49,7 +49,7 @@ test('Colour grading: choose a range by name, the hue is said in words, a hue st
   await expect(amount).toHaveValue('25');
   await expect(ranges.nth(2)).toHaveAccessibleName('Highlights, changed');
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
-  await expect(page.getByRole('tab', { name: /^More/ })).toContainText('Changed');
+  await expect(page.getByRole('tab', { name: /^Tools/ })).toContainText('Changed');
 
   await page.waitForTimeout(APART);
   await undo(page);
@@ -66,7 +66,7 @@ test('Colour grading: choose a range by name, the hue is said in words, a hue st
 test('Effects: dehaze, vignette and grain; shape sliders wait for something to shape; Reset vignette is one step', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = await open(page);
-  await tab(page, 'More');
+  await tab(page, 'Tools');
   await page.getByTestId('v3-more-effects').click();
   await expect(page.getByTestId('v3-tool-effects')).toBeVisible();
   // The GPU draft cannot draw these, so the tool says the photo updates on release and never shows a draft.

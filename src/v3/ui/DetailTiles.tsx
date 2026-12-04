@@ -8,7 +8,9 @@ import type { Zoom } from './PictureFrame';
  * (onCovered) whether every visible tile was successfully painted, so the words under the photo never claim detail that is not there.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
+export function DetailTiles({ hidden = false, engine, id, pixels, visible, step, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
+  /** Before is held: the tiles stay mounted (so the full develop is not let go and made again) but are not shown. */
+  hidden?: boolean;
   engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect;
   /** Original pixels per tile pixel (canvasView.ts detailStep): 1 at 100% and closer, 2, 4… between Fit and 100%. */
   step: number;
@@ -128,7 +130,7 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
     report(count);
   }, [tiles, frameEl, frame.width, frame.height, zoom.scale, zoom.pan.x, zoom.pan.y, ratio, dpr, pixels.width, pixels.height]);
   return (
-    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" data-testid="v3-detail-tiles" data-count={painted} data-step={step} />
+    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" hidden={hidden} style={hidden ? { display: 'none' } : undefined} data-testid="v3-detail-tiles" data-count={painted} data-step={step} />
   );
 }
 
