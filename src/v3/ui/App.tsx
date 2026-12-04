@@ -63,7 +63,7 @@ import { dragHasFiles, dropReader } from './drop';
 import { handlesFromDrop } from '../../providers/v3WebFiles';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
-import { T, num, say } from './text';
+import { T, num, photoCount as photoCountWords, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { BACKUP_EXT, BACKUP_LIMIT, deleteBackupSeed, parseBackup, restoredProjectId, saveBackupSeed } from '../engine/projectBackup';
@@ -603,7 +603,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           <TopBar
             layout={layout}
             place={place}
-            counts={content.photos > 0 ? say('shootCounts', { count: content.photos, picks: content.picks }) : null}
+            counts={content.photos > 0 ? say('shootCounts', { photos: photoCountWords(content.photos), picks: content.picks }) : null}
             project={openProjectName}
             onBack={phone && backPlace(place) ? back : null}
             backLabel={T.back}
