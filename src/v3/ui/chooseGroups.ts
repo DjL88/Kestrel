@@ -12,7 +12,7 @@ import {
   isGroupBy, readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
 } from '../../core/shootGroups';
 import type { V3Photo } from '../contract';
-import { isSubjectKind, kindGroupName, kindWordKey, type SubjectKind } from '../../core/subjectKinds';
+import { isSubjectKind, kindGroupName, settledKinds, kindWordKey, type SubjectKind } from '../../core/subjectKinds';
 import { modelSubjectName, sureSubjectName } from '../../core/subjectName';
 import { sortPhotos, type ChooseSort } from './filters';
 import { placeGroupKey } from '../../core/placeName';
@@ -31,6 +31,7 @@ export function cameraOf(photo: Pick<V3Photo, 'exif'>): { camera?: string; lens?
 
 /** V3 photos as the grouping sees them. A photo whose subject look is not known has none (never guessed). */
 export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<string, SubjectLook | null>): ShootPhoto[] {
+  const kinds = shootKinds(photos);
   return photos.map((photo, order) => ({
     id: photo.id,
     order,
@@ -38,7 +39,7 @@ export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<strin
     meanLab: photo.measures?.meanLab ?? null,
     scene: photo.scene,
     subject: looks.get(photo.id) ?? null,
-    ...subjectOf(photo),
+    ...subjectOf(photo, kinds.get(photo.id)),
     ...cameraOf(photo),
     ...placeOf(photo),
   }));
@@ -51,11 +52,21 @@ export function placeOf(photo: Pick<V3Photo, 'place'>): { place?: string } {
 }
 
 /**
+ * Every photo's kind settled across its burst or look-alike run (src/core/subjectKinds.ts settledKinds): a lone insect
+ * reading in a run of birds is a bird.
+ */
+export function shootKinds(photos: readonly Pick<V3Photo, 'id' | 'groupId' | 'found' | 'subjectName'>[]): Map<string, SubjectKind | null> {
+  return settledKinds(photos.map((photo) => ({ id: photo.id, groupId: photo.groupId, kind: subjectOf(photo).kind ?? null })));
+}
+
+/**
  * A photo's kind and sure name (src/core/subjectKinds.ts, src/core/subjectName.ts); nothing when not known. The
  * person's own name counts as sure; an unsure suggestion never names a group, so unsure photos stay marked.
  */
-export function subjectOf(photo: Pick<V3Photo, 'found' | 'subjectName'>): { kind: ShootPhoto['kind']; sureSpecies: string | null } {
-  const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as ShootPhoto['kind'] : null;
+export function subjectOf(photo: Pick<V3Photo, 'found' | 'subjectName'>, settled?: SubjectKind | null): { kind: ShootPhoto['kind']; sureSpecies: string | null } {
+  const stored = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+  // A stored landscape (read before 4 Dec 2026) is a Scene, as kindOfLabels now says.
+  const kind = (settled !== undefined ? settled : stored === 'landscape' ? 'scene' : stored) as ShootPhoto['kind'];
   const name = photo.subjectName !== undefined ? photo.subjectName : modelSubjectName(photo.found?.species ?? null, kind ?? null);
   return { kind, sureSpecies: sureSubjectName(name) };
 }
@@ -209,9 +220,9 @@ export function groupName(group: ShootGroup, words: Readonly<Record<string, stri
  * species as its group says it ("White-throated Dippers · named on 38 of 102", which carries its own count, so no second
  * one). The same rule as the groups (kindGroupName): a "may be" never names it, two sure species keep the kind.
  */
-export function subjectChipWords(kind: SubjectKind, photos: readonly Pick<V3Photo, 'found' | 'subjectName'>[], words: Readonly<Record<string, string>>,
-  pluralSpecies: (name: string) => string = (n) => n): { label: string; count: number | null } {
-  const mine = photos.map(subjectOf).filter((photo) => photo.kind === kind);
+export function subjectChipWords(kind: SubjectKind, photos: readonly Pick<V3Photo, 'id' | 'groupId' | 'found' | 'subjectName'>[], words: Readonly<Record<string, string>>,
+  pluralSpecies: (name: string) => string = (n) => n, kinds: ReadonlyMap<string, SubjectKind | null> = shootKinds(photos)): { label: string; count: number | null } {
+  const mine = photos.map((photo) => subjectOf(photo, kinds.get(photo.id))).filter((photo) => photo.kind === kind);
   const name = kindGroupName(kind, mine.map((photo) => photo.sureSpecies));
   const group = { id: `chip:${kind}`, photoIds: [], defaultKey: 'groupKind', index: 1, kindName: name } as unknown as ShootGroup;
   if (name.form === 'named') return { label: groupName(group, words, pluralSpecies), count: null };
