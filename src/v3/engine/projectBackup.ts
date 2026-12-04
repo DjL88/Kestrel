@@ -7,6 +7,8 @@ import { validCurve, validMixer } from '../../core/curveMixer';
 import { validDenoiseZones } from '../../core/denoiseZones';
 import { cleanLutRef } from '../../core/cubeLut';
 import { validGrain, validVignette } from '../../core/finishing';
+import { validGlow } from '../../core/glow';
+import { validZoomBurst } from '../../core/zoomBurstEdit';
 import { validDefringe, validLateralCa } from '../../core/fringe';
 import { validHeal } from '../../core/heal';
 import { validLens } from '../../core/lensCorrection';
@@ -70,7 +72,7 @@ const sliders = new Set([
 const recipeChecks = new Map<string, (v: unknown) => boolean>(Object.entries({
   whiteBalance: validWhiteBalance, calibration: validCalibration, captureSharpen: validCaptureSharpen,
   grade: validGrade, channelCurves: validChannelCurves, curve: validCurve, mixer: validMixer,
-  denoiseZones: validDenoiseZones, grain: validGrain, vignette: validVignette, defringe: validDefringe,
+  denoiseZones: validDenoiseZones, grain: validGrain, glow: validGlow, zoomBurst: validZoomBurst, vignette: validVignette, defringe: validDefringe,
   lateralCa: validLateralCa, heal: validHeal, lens: validLens, masks: validMasks, trueDetailAi: validTrueDetailAi,
   upscale: (v: unknown) => v === 2 || v === 4, lut: (v: unknown) => cleanLutRef(v) !== undefined,
 }));

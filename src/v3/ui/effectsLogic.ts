@@ -9,15 +9,18 @@
  * as no field at all. No DOM and no engine: the tool components call these and make one engine call per release.
  */
 import { gradeHueFamily, isNeutralGrade, type GradeHueFamily } from '../../core/colourGrade';
+import { DEFAULT_GLOW_SIZE, hasGlow } from '../../core/glow';
 import type { PhotoEdit } from '../../core/photoEdits';
+import { hasZoomBurst } from '../../core/zoomBurstEdit';
 import { applyRecipePatch, DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, editToRecipe } from '../../v2/engineClient/recipeMap';
 import type { ColourGradeRecipe, EditRecipe } from '../../v2/ui/contract';
 
+export { DEFAULT_GLOW_SIZE };
 export { DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE };
 
 /** The recipe fields these two tools own. A patch always names all of them it changed, absent meaning removed. */
 export const GRADE_FIELDS = ['grade'] as const satisfies readonly (keyof PhotoEdit)[];
-export const EFFECT_FIELDS = ['dehaze', 'vignette', 'grain'] as const satisfies readonly (keyof PhotoEdit)[];
+export const EFFECT_FIELDS = ['dehaze', 'vignette', 'grain', 'glow', 'zoomBurst'] as const satisfies readonly (keyof PhotoEdit)[];
 
 /** V2's slider values for a recipe (V2's own mapping). */
 export const v2Values = (recipe: PhotoEdit | null | undefined): EditRecipe => editToRecipe(recipe ?? undefined);
@@ -78,6 +81,11 @@ export interface EffectValues {
   grain: number;
   grainSize: number;
   grainRoughness: number;
+  /** Glow (src/core/glow.ts) is V3's own: 0..100 for amount and size, stored as 0..1. */
+  glow: number;
+  glowSize: number;
+  /** Zoom burst (src/core/zoomBurstEdit.ts): 0..100, stored as 0..1. */
+  zoomBurst: number;
 }
 export type EffectKey = keyof EffectValues;
 
@@ -92,15 +100,31 @@ export function effectValues(recipe: PhotoEdit | null | undefined): EffectValues
     grain: v.grain ?? 0,
     grainSize: v.grainSize ?? DEFAULT_GRAIN_SIZE,
     grainRoughness: v.grainRoughness ?? 0,
+    glow: Math.round((recipe?.glow?.amount ?? 0) * 100),
+    glowSize: Math.round((recipe?.glow?.size ?? DEFAULT_GLOW_SIZE) * 100),
+    zoomBurst: Math.round((recipe?.zoomBurst?.amount ?? 0) * 100),
   };
 }
 
 /** The recipe patch for one Effects slider. */
-export const effectPatch = (recipe: PhotoEdit, key: EffectKey, value: number): Partial<PhotoEdit> =>
-  finishPatch(recipe, { [key]: value }, EFFECT_FIELDS);
+export function effectPatch(recipe: PhotoEdit, key: EffectKey, value: number): Partial<PhotoEdit> {
+  if (key === 'zoomBurst') {
+    const amount = Math.min(100, Math.max(0, Math.round(value))) / 100;
+    return { zoomBurst: amount > 0 ? { amount } : undefined };
+  }
+  if (key === 'glow' || key === 'glowSize') {
+    const v = Math.min(100, Math.max(0, Math.round(value))) / 100;
+    const amount = key === 'glow' ? v : recipe.glow?.amount ?? 0;
+    const size = key === 'glowSize' ? v : recipe.glow?.size ?? DEFAULT_GLOW_SIZE;
+    // Off is stored as no field at all, like vignette and grain.
+    return { glow: amount > 0 ? { amount, size } : undefined };
+  }
+  return finishPatch(recipe, { [key]: value }, EFFECT_FIELDS.filter((f) => f !== 'glow' && f !== 'zoomBurst'));
+}
 
 /** Vignette shape (size, feather) only does anything once there is a vignette; grain size and roughness once there is grain. */
 export const vignetteOn = (recipe: PhotoEdit | null | undefined): boolean => Boolean(recipe?.vignette);
+export const glowOn = (recipe: PhotoEdit | null | undefined): boolean => hasGlow(recipe?.glow);
 export const grainOn = (recipe: PhotoEdit | null | undefined): boolean => Boolean(recipe?.grain);
 
 /** Back to none: no vignette at all (V2's "Reset vignette" also kept no colour, blur or shape). */
@@ -110,4 +134,4 @@ export const noVignettePatch = (): Partial<PhotoEdit> => ({ vignette: undefined 
 
 export const gradeChanged = (recipe: PhotoEdit | null | undefined): boolean => Boolean(recipe?.grade) && !isNeutralGrade(recipe!.grade);
 export const effectsChanged = (recipe: PhotoEdit | null | undefined): boolean =>
-  Boolean(recipe && (recipe.dehaze || recipe.vignette || recipe.grain));
+  Boolean(recipe && (recipe.dehaze || recipe.vignette || recipe.grain || hasGlow(recipe.glow) || hasZoomBurst(recipe.zoomBurst)));
