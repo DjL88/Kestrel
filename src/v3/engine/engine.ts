@@ -1894,10 +1894,10 @@ export function createV3Engine(): V3Engine {
   };
 
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
-  const openSource = async (rec: Rec, forExport: boolean) => {
+  const openSource = async (rec: Rec, forExport: boolean, pinned?: { recoveryEv: number | undefined }) => {
     const startedAt = now();
     try {
-      return await developSource(rec, forExport);
+      return await developSource(rec, forExport, pinned);
     } finally {
       measureSince('v3:develop', startedAt, { id: rec.id, forExport });
     }
@@ -1933,7 +1933,7 @@ export function createV3Engine(): V3Engine {
     return half;
   };
 
-  const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize; recoveryEv?: number }> => {
+  const developSource = async (rec: Rec, forExport: boolean, pinned?: { recoveryEv: number | undefined }): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize; recoveryEv?: number }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
@@ -1941,7 +1941,7 @@ export function createV3Engine(): V3Engine {
     const linked = isLinked(rec.file) ? rec.file : null;
     // Highlights brought back (the recipe's develop input, highlightRecovery.ts): the edit, the 100% view and the export all
     // develop with it (natively in the apps, WebAssembly in the browser); a linked original is developed from disk with it.
-    const recoveryEv = rec.kind === 'raw' ? recoveryEvOf(currentRecipe(rec)) : undefined;
+    const recoveryEv = pinned ? pinned.recoveryEv : detailDevelopEv(rec, currentRecipe(rec));
     const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native'
       && (recoveryEv === undefined ? linked?.developFullNative : linked?.developRecoveryNative) ? linked : null;
     // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
@@ -2718,6 +2718,12 @@ export function createV3Engine(): V3Engine {
     syncSubject(rec, step);
     rec.strength = step.strength;
     const recipeChanged = !before || JSON.stringify(before) !== JSON.stringify(step.recipe);
+    if (detail?.id === rec.id && detail.recoveryEv !== detailDevelopEv(rec, step.recipe)) {
+      // A different sensor develop, not a finish change: invalidate even replies already in flight. Dropping the
+      // former stage also releases its foreground slot, so it cannot hold up the new develop.
+      detailSeq += 1;
+      dropDetail();
+    }
     const auto = rec.photo.edit.auto;
     const patch: Partial<V3EditState> = {
       recipe: step.recipe, strength: step.strength, framing: step.framing ?? null,
@@ -3149,8 +3155,12 @@ export function createV3Engine(): V3Engine {
    * zooms out where the device says it has room (roomyDevice), so zooming in again is instant; it is let go for another
    * photo, for an export when nobody is looking at it, and on a device that does not say it has room.
    */
+  const detailDevelopEv = (rec: Rec, recipe: PhotoEdit | null) => rec.kind === 'raw' ? recoveryEvOf(recipe) : undefined;
+
   interface DetailState {
     id: string;
+    /** An input to sensor development, not part of the reusable edit stage or finish. */
+    recoveryEv: number | undefined;
     state: 'waiting' | 'making' | 'ready' | 'failed';
     ready: Promise<boolean>;
     /** Set once the lock is granted, until the stage is made (or fails). */
@@ -3269,7 +3279,7 @@ export function createV3Engine(): V3Engine {
     let resolveReady!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => { resolveReady = resolve; });
     const session: DetailState = {
-      id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
+      id: rec.id, recoveryEv: detailDevelopEv(rec, recipe), state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() }, ...(areaRects ? { area: true } : {}),
     };
     // The region on screen and the subject, for the worker to stage around (regionDetail.ts regionFor).
     const area = areaRects ? { rects: areaRects.map((r) => ({ ...r })), subject: refinedSubject(rec.photo)?.box ?? null, step } : undefined;
@@ -3301,7 +3311,8 @@ export function createV3Engine(): V3Engine {
             mark('v3:region-refused', { id: rec.id, why: keyOf(error, 'region develop failed') });
             return null;
           }) : null;
-          const opened = regional ?? await openSource(rec, true);
+          const opened = regional ?? await openSource(rec, true, { recoveryEv: session.recoveryEv });
+          if (detail !== session || session.recoveryEv !== detailDevelopEv(rec, currentRecipe(rec))) throw new Error('superseded');
           if (detail !== session) throw new Error('superseded');
           set({ step: 'staging', progress: 0.4, startedAt: now() });
           reply = await askEdit('foreground', {
@@ -3350,6 +3361,7 @@ export function createV3Engine(): V3Engine {
     // Looking closely: foreground detail takes priority; background work may resume once ready with room in the pool.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
+    const recoveryEv = detailDevelopEv(rec, recipe);
     // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
     // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
     // 'outside' for them, and the whole picture is developed).
@@ -3360,12 +3372,12 @@ export function createV3Engine(): V3Engine {
     // replace the viewport after a slider change. Other recipes and very coarse steps keep the full-stage path.
     const area = (step <= 1 || step === 2 || step === 4) && develop.route() === 'native' && areaSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      let d = detail && detail.id === id ? detail : null;
+      let d = detail && detail.id === id && detail.recoveryEv === recoveryEv ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
       if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined, step);
       const ok = await d.ready;
-      if (!ok || seq !== detailSeq) return [];
+      if (!ok || seq !== detailSeq || recoveryEv !== detailDevelopEv(rec, currentRecipe(rec))) return [];
       const started = now();
       let streamed = 0;
       const receive: Waiting['onTile'] = onTile && (({ id: photoId, rect, bitmap }) => {
