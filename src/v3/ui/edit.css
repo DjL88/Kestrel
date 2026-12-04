@@ -234,7 +234,9 @@
 .v3-edit-place[data-sheet] .v3-picture-status .v3-legend { display: none; }
 .v3-edit-place[data-sheet] .v3-picture-tools .v3-button { padding: 0 10px; }
 .v3-edit-place[data-sheet] .v3-canvas-wrap { min-height: 0; }
-.v3-edit-place .v3-edit-dock[data-dock="sheet"] { overflow: hidden; }
+/* Only the sheet body scrolls. Hidden overflow on the outer dock can still scroll when a control
+   gets focus (such as the Colour Pop picker), sliding the photo above the viewport. */
+.v3-edit-place .v3-edit-dock[data-dock="sheet"] { overflow: clip; }
 .v3-edit-place[data-sheet] .v3-edit-picture { gap: 4px; }
 .v3-edit-place[data-sheet] .v3-picture-tools, .v3-edit-place[data-sheet] .v3-canvas-bar { gap: 4px; flex-wrap: nowrap; overflow-x: auto; }
 .v3-edit-place[data-sheet="full"] .v3-canvas-wrap { min-height: 96px; }

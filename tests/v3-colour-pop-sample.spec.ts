@@ -75,15 +75,24 @@ test('Colour Pop samples the photo with keyboard and pointer, widens the range, 
   await page.waitForTimeout(800);
   await trigger.click();
   await expect(point).toBeEnabled();
-  const box = await surface.boundingBox();
-  expect(box).not.toBeNull();
-  const neutral = { x: box!.x + box!.width * 0.5, y: box!.y + box!.height * 0.07 };
-  const purple = { x: box!.x + box!.width * 0.85, y: box!.y + box!.height * 0.34 };
-  if (t.project.name === 'phone') await page.touchscreen.tap(neutral.x, neutral.y);
-  else await page.mouse.click(neutral.x, neutral.y);
+  if (t.project.name === 'phone') {
+    // The sheet scrolls to its newly focused control, but must not scroll the photo off screen with it.
+    const dock = page.locator('.v3-edit-dock[data-dock="sheet"]');
+    await expect.poll(() => dock.evaluate(node => node.scrollTop)).toBe(0);
+  }
+  const sampleAt = async (fx: number, fy: number) => {
+    const point = await surface.evaluate((node, [x, y]) => {
+      const r = node.getBoundingClientRect();
+      const point = { x: r.left + r.width * x, y: r.top + r.height * y };
+      return { ...point, hitsPhoto: node.contains(document.elementFromPoint(point.x, point.y)) };
+    }, [fx, fy]);
+    expect(point.hitsPhoto, 'the eyedropper can reach the visible photo').toBe(true);
+    if (t.project.name === 'phone') await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+  };
+  await sampleAt(0.50, 0.07);
   await expect(page.getByTestId('v3-pop-pick-status')).toContainText('No clear colour');
-  if (t.project.name === 'phone') await page.touchscreen.tap(purple.x, purple.y);
-  else await page.mouse.click(purple.x, purple.y);
+  await sampleAt(0.85, 0.34);
   await expect(selector.locator('option:checked')).toHaveText(/Sampled: magenta/i);
   await expect.poll(() => chroma(0.85)).toBeGreaterThan(80);
   await expect.poll(() => chroma(0.5)).toBeLessThan(5);
