@@ -61,3 +61,13 @@ test('four in-camera stars are four visible shapes, not a number and a symbol', 
   assert.ok(html.indexOf('v3-camera-stars') < html.indexOf('v3-tile-badges'), 'stars sit above the crowded status row');
   assert.doesNotMatch(card({ exif: { cameraRating: 4 }, rating: 2 }), /v3-camera-stars/, 'the InFlight rating takes precedence');
 });
+
+test('Choose shows a confident model name without a question mark and leaves tentative names out', () => {
+  for (const compact of [false, true]) {
+    const sure = card({ subjectName: { name: 'Atlantic puffin', source: 'model', sure: true } }, compact);
+    assert.match(sure, /data-testid="v3-tile-subject" data-mark="suggested"/);
+    assert.doesNotMatch(sure, /v3-tile-subject-mark/);
+    const tentative = card({ subjectName: { name: 'Atlantic puffin', source: 'model', sure: false } }, compact);
+    assert.doesNotMatch(tentative, /Atlantic puffin|v3-tile-subject-mark/);
+  }
+});
