@@ -418,7 +418,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       <p className="v3-muted v3-small" id="v3-share-edit-receipt-note">{T.shareEditReceiptNote}</p>
       </section>
       <details className="v3-share-save-advanced" data-testid="v3-share-save-advanced">
-        <summary>{T.saveAdvanced}{prefs.overlayCopy ? ` · ${T.alsoOverlayCopy}` : ''}</summary>
+        <summary>{T.shareAdvanced}{prefs.overlayCopy ? ` · ${T.alsoOverlayCopy}` : ''}</summary>
         <label className="v3-check">
           <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
           <span>{T.alsoOverlayCopy}</span>

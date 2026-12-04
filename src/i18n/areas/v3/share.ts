@@ -142,7 +142,7 @@ export const share = {
   saveFormatHeading: "Format and quality",
   saveSizeHeading: "Size",
   saveMetadataHeading: "Metadata",
-  saveAdvanced: "Advanced",
+  shareAdvanced: "Advanced",
   saveTiffNote: "16-bit TIFF: Your frame only; other formats save as JPEG.",
   saveProgress: "Saving {done} of {total} files",
   saveDone: "Saved {count} files. Originals untouched.",

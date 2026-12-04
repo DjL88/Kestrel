@@ -38,6 +38,8 @@
 .v3-segment:hover { background: var(--bg-surface-hover); }
 .v3-segment[aria-pressed="true"] { border-color: var(--text-primary); font-weight: 800; }
 .v3-group-hint { font-size: 13px; }
+.v3-choose.is-phone .v3-groupbar:has(.v3-group-hint) { flex-wrap: wrap; }
+.v3-choose.is-phone .v3-group-hint { flex-basis: 100%; }
 .v3-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .v3-group-current { font-size: 15px; margin-right: 4px; }
 .v3-group-actions .v3-button { min-height: var(--v3-target, 44px); }
