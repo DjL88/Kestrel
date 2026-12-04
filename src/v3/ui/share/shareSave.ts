@@ -30,7 +30,7 @@ import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type PhotoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { platformFit, shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
-import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
+import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportEdit, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { engineSaveKey, saveOneFile, startSavingFiles, stoppingOnDecline, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
@@ -230,6 +230,12 @@ export function startShareSave(
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
+  // Save the edits shown when the person asked, before choosing a folder or waiting for another file.
+  const editsAtSave = new Map<string, V3ExportEdit>();
+  const requested = new Set(order);
+  for (const p of photos) {
+    if (requested.has(p.id) && p.edit.recipe) editsAtSave.set(p.id, { recipe: p.edit.recipe, framing: p.edit.framing ?? null });
+  }
   const jobId: string = engine.startTask({
     kind: 'share',
     name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
@@ -273,7 +279,7 @@ export function startShareSave(
         const engineIds = order.filter((id) => engineOutputs.some((o) => o.photoId === id));
         const names = new Map(photos.map((p) => [p.id, p.name]));
         const got = await engine.exportNow({
-          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true, cloud: options.cloud,
+          photoIds: engineIds, editsAtSave, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true, cloud: options.cloud,
         }, (p) => report(done + engineFilesSettled(engineOutputs, p).done, outputs.length), signal);
         const settled = engineFilesSettled(engineOutputs, got);
         for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
@@ -302,7 +308,7 @@ export function startShareSave(
           const runOutputs = outputs.filter((o) => run.includes(o.photoId));
           const before = done;
           const got = await engine.exportNow(
-            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true },
+            { photoIds: run, editsAtSave, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true },
             (p) => { done = before + engineFilesSettled(runOutputs, p).done; step(); }, signal,
           );
           const settled = engineFilesSettled(runOutputs, got);
@@ -324,7 +330,7 @@ export function startShareSave(
         // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
         const engineFiles = batched.has(id) ? [] : list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
-          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true }, () => undefined, signal);
+          const got = await engine.exportNow({ photoIds: [id], editsAtSave, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true }, () => undefined, signal);
           // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
           const settled = engineFilesSettled(engineFiles, got);
           for (const out of engineFiles) if (settled.saved.has(out.photoId)) made.push(out);

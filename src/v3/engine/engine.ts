@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportEdit, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import type { V3Place } from '../contract';
@@ -3644,6 +3644,22 @@ export function createV3Engine(): V3Engine {
     onStep: (step: V3JobStep | null, part: number) => void = () => undefined,
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
+    // History replaces these values on edit; the request keeps the versions it started with.
+    const editsAtSave = new Map<string, V3ExportEdit>();
+    for (const id of ids) {
+      const supplied = request.editsAtSave?.get(id);
+      const rec = byId.get(id);
+      const recipe = rec && currentRecipe(rec);
+      if (supplied) editsAtSave.set(id, supplied);
+      else if (recipe && rec) editsAtSave.set(id, { recipe, framing: currentFraming(rec) });
+    }
+    const exportEdit = (rec: Rec): V3ExportEdit => {
+      const saved = editsAtSave.get(rec.id);
+      if (saved) return saved;
+      const prepared = { recipe: currentRecipe(rec) ?? { ...DEFAULT_EDIT }, framing: currentFraming(rec) };
+      editsAtSave.set(rec.id, prepared); // also reused if a cloud attempt falls back to this device
+      return prepared;
+    };
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
     const route = request.cloud ?? null;
     const tally: V3CloudTally | null = route ? { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 0 } : null;
@@ -3679,9 +3695,8 @@ export function createV3Engine(): V3Engine {
       // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
       await developForExport(rec, signal);
       if (signal?.aborted) throw new Error('msgExportCancelled');
-      const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
       // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
-      const framing = currentFraming(rec);
+      const { recipe, framing } = exportEdit(rec);
       onStepHere('waiting', 0);
       const queuedAt = now();
       // Where the memory holds one more full-size picture (developPool.editBeside), the slot is held for the develop only:
@@ -3696,7 +3711,7 @@ export function createV3Engine(): V3Engine {
         if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
         trimDetailForRoom();
         onStepHere('developing', 0.05);
-        return openSource(rec, true);
+        return openSource(rec, true, { recoveryEv: detailDevelopEv(rec, recipe) });
       };
       const editIt = (opened: Awaited<ReturnType<typeof openSource>>) => {
         if (signal?.aborted) throw new Error('msgExportCancelled');
@@ -3816,8 +3831,7 @@ export function createV3Engine(): V3Engine {
         if (!linkNow.online || linkNow.service === 'unreachable') { back('No connection to the service.', linkNow.online ? linkNow.reason ?? 'offline' : 'offline'); return; }
         await developForExport(rec, signal);
         if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
-        const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
-        const framing = currentFraming(rec);
+        const { recipe, framing } = exportEdit(rec);
         const frame = framing && !isWholeFrame(framing) ? framing : undefined;
         if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
         // A desktop project's linked original is read now (it refuses a file changed on disk since it was added).
