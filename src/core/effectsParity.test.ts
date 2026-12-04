@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 import { finishStageRgb16, master16Blocker, shrinkRgb16, type Rgb16Image } from './master16';
 import { applyGlowRgb16, validGlow } from './glow';
-import { applyZoomBurstRgb16, validZoomBurst } from './zoomBurstEdit';
+import { validZoomBurst } from './zoomBurstEdit';
+import { applyZoomBurstRgb16 } from './zoomBurstApply';
 import type { Mask } from './maskTypes';
 
 /**
