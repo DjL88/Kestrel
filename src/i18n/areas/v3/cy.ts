@@ -289,4 +289,20 @@ export const cy: AreaTranslation<typeof source> = {
   errorHeading: "Aeth rhywbeth o'i le",
   errorBody: "Mae'ch rhai gwreiddiol yn ddiogel. Ail-lwythwch y dudalen i barhau.",
   reload: "Ail-lwytho",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Geiriau allweddol",
+  keywordsPlaceholder: "Ychwanegu geiriau allweddol",
+  tipKeywords: "Defnyddiwch atalnodau rhwng geiriau. I'w grwpio: Adar > Glas y dorlan. Chwiliwch am keyword:Adar.",
+  keywordRemove: "Tynnu'r gair allweddol {name}",
+  collectionsLabel: "Casgliadau",
+  collectionRemove: "Tynnu o {name}",
+  tipCollectionShow: "Chwiliwch am in:\"{name}\" i weld y casgliad.",
+  bulkTags: "Geiriau allweddol a chasgliadau…",
+  tipBulkTags: "Ychwanegu geiriau allweddol neu gasgliad at y lluniau a ddewiswyd. Nid yw'r lluniau gwreiddiol yn newid.",
+  bulkTagsHeading: "Geiriau allweddol a chasgliadau · {count}",
+  bulkTagsCollection: "Ychwanegu at gasgliad",
+  bulkTagsCollectionPlaceholder: "Enw'r casgliad",
+  bulkTagsApply: "Ychwanegu",
+  bulkTagsDone: "Lluniau wedi'u diweddaru: {count}",
 };
