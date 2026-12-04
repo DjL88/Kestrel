@@ -114,9 +114,16 @@ const fromPicked = (photo: PickedPhoto): V3LinkedFile | null =>
   photo.path ? linkedFile({ path: photo.path, name: nameOfPath(photo.path), size: photo.size, lastModified: photo.lastModified }) : null;
 
 /** The system dialog for photos, or for a folder (looked through, nested folders too). Linked, never copied. */
-export async function pickLinkedFiles(kind: 'files' | 'folder'): Promise<{ files: V3LinkedFile[]; unreadable: string[] } | 'cancelled'> {
+export async function pickLinkedFiles(kind: 'files' | 'folder', progress: {
+  /** The dialog closed with a choice; the (possibly long) listing starts now. */
+  onChosen?: () => void;
+  /** Photos looked at so far and the whole, once the whole is known. */
+  onProgress?: (done: number, total: number) => void;
+} = {}): Promise<{ files: V3LinkedFile[]; unreadable: string[] } | 'cancelled'> {
   const unreadable: string[] = [];
-  const picked = kind === 'files' ? await pickPhotosNatively((name) => unreadable.push(name)) : await pickFolderNatively();
+  const picked = kind === 'files'
+    ? await pickPhotosNatively((name) => unreadable.push(name), { onChosen: () => progress.onChosen?.(), onProgress: progress.onProgress })
+    : await pickFolderNatively({ onChosen: () => progress.onChosen?.(), onProgress: progress.onProgress });
   if (picked === 'cancelled') return picked;
   return { files: picked.map(fromPicked).filter((file): file is V3LinkedFile => file !== null), unreadable };
 }

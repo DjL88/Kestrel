@@ -251,12 +251,17 @@ export function linkedRangeOpener(path: string, expectedSize: number | undefined
 }
 
 /** Ask the desktop app to choose photos. They are linked, not copied. */
-export async function pickPhotosNatively(onUnreadable?: (name: string) => void): Promise<PickedPhoto[] | 'cancelled'> {
+export async function pickPhotosNatively(onUnreadable?: (name: string) => void, progress: {
+  /** Called once photos are chosen, before each one's size and time is read, so progress can show at once. */
+  onChosen?: (count: number) => void;
+  onProgress?: (done: number, total: number) => void;
+} = {}): Promise<PickedPhoto[] | 'cancelled'> {
   if (!isDesktopApp()) return 'cancelled';
   const { open } = await import('@tauri-apps/plugin-dialog');
   const chosen = await open({ multiple: true, directory: false, title: 'Choose photos', filters: [{ name: 'Photos', extensions }] });
   const paths = Array.isArray(chosen) ? chosen : typeof chosen === 'string' ? [chosen] : [];
   if (!paths.length) return 'cancelled';
+  progress.onChosen?.(paths.length);
   if (!onUnreadable) return Promise.all(paths.map((path) => linkedPhoto(path)));
   const photos: PickedPhoto[] = [];
   // An unavailable file (e.g. a card was removed) must not discard the other explicitly selected originals.
@@ -267,6 +272,7 @@ export async function pickPhotosNatively(onUnreadable?: (name: string) => void):
       if (result.status === 'fulfilled') photos.push(result.value);
       else onUnreadable(baseName(batch[i]));
     });
+    progress.onProgress?.(Math.min(index + 8, paths.length), paths.length);
   }
   return photos;
 }
