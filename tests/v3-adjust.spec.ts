@@ -273,7 +273,7 @@ test('More › History: named steps, choose one to go back, Esc walks back to th
   await page.keyboard.press('End');
   await page.waitForTimeout(APART);
 
-  await tab(page, 'More');
+  await tab(page, 'Tools');
   await expect(page.getByTestId('v3-more-curve')).toBeEnabled();
   await page.getByTestId('v3-more-history').click();
   const steps = page.getByTestId('v3-history-step');

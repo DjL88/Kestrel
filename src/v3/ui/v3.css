@@ -42,6 +42,9 @@ html, body { margin: 0; background: #0e1116; }
 .v3-narrow-only { display: none; }
 .v3-section-heading { font-size: 15px; }
 .v3-small-heading { font-size: 13px; font-weight: 700; color: var(--text-secondary); letter-spacing: 0.02em; }
+.v3-section { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border, currentColor); }
+.v3-section:first-child { border-top: 0; padding-top: 0; }
+.v3-section > .v3-small-heading, .v3-section > .v3-section-hint { margin: 0; }
 
 /* Buttons: 44 px targets, pills for the primary action and filters (as in the wireframes). */
 .v3-button, .v3-primary, .v3-filter, .v3-step, .v3-star, .v3-pick, .v3-icon-button, .v3-step-photo {
