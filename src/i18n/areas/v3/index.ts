@@ -8,6 +8,7 @@ import { byoAiDrafts } from './byoAiDrafts';
 import { startupDrafts } from './startupDrafts';
 import { lutWordsDrafts } from './lutWordsDrafts';
 import { importListingDrafts } from './importListingDrafts';
+import { shareMenusDrafts } from './shareMenusDrafts';
 import { syncWordsDrafts } from './syncWordsDrafts';
 import { plansDrafts } from './plansDrafts';
 import { combineDrafts } from './combineDrafts';
@@ -91,7 +92,7 @@ import { styleAreasDrafts } from './styleAreasDrafts';
 import { builtInStyleDrafts } from './builtInStyleDrafts';
 
 /** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
-const FRAGMENT_DRAFTS = [lensFringeDrafts, builtInStyleDrafts, motionBlurDrafts, placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts, accountMenuDrafts, accountScreenDrafts, placeNamesDrafts, finishToolsDrafts, graphicsDrafts, chooseParityDrafts, shareSplitDrafts, autoCorrectDrafts, projectsMoreDrafts, whiteBalanceDrafts, commandSearchDrafts, styleAreasDrafts, reopenWordsDrafts, settingsTabsDrafts, clientPicksWordsDrafts, driveShareWordsDrafts, photoBarDrafts, lrPresetDrafts, usageDrafts, shareOverlayDrafts, liveShootDrafts, jobControlsDrafts, copyToDrafts, combineDrafts, plansDrafts, drivesDrafts, syncWordsDrafts, brightDetailDrafts, explainEditDrafts, homeWordsDrafts, byoAiDrafts, startupDrafts, lutWordsDrafts, importListingDrafts] as const;
+const FRAGMENT_DRAFTS = [lensFringeDrafts, builtInStyleDrafts, motionBlurDrafts, placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts, accountMenuDrafts, accountScreenDrafts, placeNamesDrafts, finishToolsDrafts, graphicsDrafts, chooseParityDrafts, shareSplitDrafts, autoCorrectDrafts, projectsMoreDrafts, whiteBalanceDrafts, commandSearchDrafts, styleAreasDrafts, reopenWordsDrafts, settingsTabsDrafts, clientPicksWordsDrafts, driveShareWordsDrafts, photoBarDrafts, lrPresetDrafts, usageDrafts, shareOverlayDrafts, liveShootDrafts, jobControlsDrafts, copyToDrafts, combineDrafts, plansDrafts, drivesDrafts, syncWordsDrafts, brightDetailDrafts, explainEditDrafts, homeWordsDrafts, byoAiDrafts, startupDrafts, lutWordsDrafts, importListingDrafts, shareMenusDrafts] as const;
 const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
   Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code]), maskAtmosphereDrafts[code]) as T;
 
