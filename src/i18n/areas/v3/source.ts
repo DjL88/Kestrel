@@ -9,6 +9,7 @@ import { motionBlurWords } from './motionBlurWords';
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
 import { brightDetail } from './brightDetail';
+import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
 import { startup } from './startup';
@@ -502,5 +503,6 @@ export const source = {
   ...homeWords,
   ...syncWords,
   ...brightDetail,
+  ...explainEdit,
   ...motionBlurWords,
 };
