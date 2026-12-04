@@ -72,8 +72,8 @@ test('the subject field: a plain name, "Not sure — check" beside it, typed ove
   const errors = await open(page);
   await addPhotos(page, ['puffin-1.jpg', 'shag-1.jpg']);
   await pickAll(page, phone, ['puffin-1.jpg', 'shag-1.jpg']);
-  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /European Shag, Not sure/, { timeout: 30_000 });
-  await expect(tile(page, 'puffin-1.jpg')).toHaveAttribute('aria-label', /Atlantic Puffin/);
+  await expect(tile(page, 'puffin-1.jpg')).toHaveAttribute('aria-label', /Atlantic Puffin/, { timeout: 30_000 });
+  await expect(tile(page, 'shag-1.jpg').getByTestId('v3-tile-subject')).toHaveCount(0);
   await expect(tile(page, 'puffin-1.jpg')).not.toHaveAttribute('aria-label', /not sure|May be/i);
 
   // Open the unsure one: on a computer it is in This photo; on a phone a tap opens it full screen.

@@ -37,14 +37,13 @@ test('subject filters reveal a matching frame inside a folded burst', async ({ p
   const cover = await tiles.getAttribute('aria-label');
   const target = cover?.startsWith('bird.jpg,') ? 'plane.jpg' : 'bird.jpg';
   const kind = target === 'plane.jpg' ? 'aircraft' : 'bird';
-  const chip = page.locator(`[data-testid="v3-subject-chip"][data-kind="${kind}"]`);
-  await chip.click();
-  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('v3-subject-select').selectOption(kind);
+  await expect(page.getByTestId('v3-subject-select')).toHaveValue(kind);
   await expect(tiles).toHaveCount(1);
   await expect(tiles).toHaveAttribute('aria-label', new RegExp(`^${target.replace('.', '\\.')},`));
   await page.getByLabel('Stack bursts').uncheck();
   await expect(tiles).toHaveCount(1);
-  await chip.click();
+  await page.getByTestId('v3-subject-select').selectOption('');
   await expect(tiles).toHaveCount(2);
   await page.getByLabel('Stack bursts').check();
   await expect(tiles).toHaveCount(1);

@@ -10,6 +10,9 @@
  * found again on each photo and placed in the same one engine call. A step that cannot be placed on this photo (no
  * subject, or one found only roughly) is skipped and said in words. The Library (StylesLibrary.tsx) lists reviewed
  * shared styles, kept on the device for offline use, and shares one of yours only after you agree.
+ *
+ * Hovering or focusing a style shows the photo as it is now in its preview, labelled Before in words (B4). Colour LUTs
+ * (.cube) are behind their own disclosure here (LutSection.tsx, B6).
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { framingKey } from '../../../core/maskTypes';
@@ -28,6 +31,7 @@ import { CommitSlider } from '../CommitSlider';
 import type { EditTabSlotProps } from '../editTabSlots';
 import { cachedLibrary } from '../styleLibraryClient';
 import { T, percent, say } from '../text';
+import { LutSection } from './LutSection';
 import { StylesLibrary } from './StylesLibrary';
 import { AREA_WORDS, SKIP_WORDS, areasLine, genreWord, sourceWord, styleName } from './styleWords';
 import { ToolFrame } from './toolKit';
@@ -198,7 +202,13 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
       <li key={style.id} className="v3-style-row" data-testid="v3-style">
         <button type="button" className="v3-style-apply" data-applied={on} disabled={!ready} data-style-id={style.id}
           onClick={() => put(style, on && applied ? applied.strength : 1)}>
-          {previews.get(style.id) ? <img src={previews.get(style.id)} alt="" width={PREVIEW_PX} height={PREVIEW_PX} /> : <span className="v3-style-thumb" aria-hidden="true" />}
+          {previews.get(style.id) ? (
+            <span className="v3-style-thumbs" data-testid="v3-style-thumbs">
+              <img className="v3-style-after" src={previews.get(style.id)} alt="" width={PREVIEW_PX} height={PREVIEW_PX} />
+              {photo.thumbUrl && <img className="v3-style-before" src={photo.thumbUrl} alt="" width={PREVIEW_PX} height={PREVIEW_PX} />}
+              {photo.thumbUrl && <span className="v3-style-before-word" aria-hidden="true">{T.stylesBefore}</span>}
+            </span>
+          ) : <span className="v3-style-thumb" aria-hidden="true" />}
           <span className="v3-style-words">
             <b>{styleName(style)}</b>
             <span className="v3-muted">{sourceWord(style)}{style.genres[0] ? ` · ${genreWord(style.genres[0])}` : ''}</span>
@@ -263,6 +273,8 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
 
       <StylesLibrary styles={library} onStyles={setLibrary} mine={mine} ready={ready}
         appliedId={isOn ? current?.id ?? null : null} onApply={(style) => put(style, 1)} />
+
+      <LutSection engine={engine} id={id} recipe={recipe} ready={ready} />
 
       {deleting && (
         <div className="v3-tool-confirm" role="group" aria-label={say('stylesDeleteAsk', { name: deleting.name })}

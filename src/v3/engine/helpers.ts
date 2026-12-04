@@ -16,6 +16,7 @@ import { validCurve, validMixer } from '../../core/curveMixer';
 import { cleanSubjectName } from '../../core/subjectName';
 import { sanitiseCollections, sanitiseKeywords } from '../../core/keywordsCollections';
 import { validHeal } from '../../core/heal';
+import { cleanLutRef } from '../../core/cubeLut';
 import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
 import type { V3AutoPart, V3AutoResult, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
@@ -274,7 +275,7 @@ export function sanitiseAuto(value: unknown): V3AutoResult | null {
 
 /** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
 const MANUAL_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
-  curve: validCurve, mixer: validMixer, masks: validMasks, heal: validHeal,
+  curve: validCurve, mixer: validMixer, masks: validMasks, heal: validHeal, lut: (v: unknown) => cleanLutRef(v) !== undefined,
 };
 
 /**

@@ -27,6 +27,7 @@ test('a newly placed watermark becomes visible and is saved as shown without swi
 
   if (info.project.name === 'desktop') {
     await openSaveSettings(page);
+    await page.getByTestId('v3-share-save-advanced').locator('summary').click();
     await page.getByTestId('v3-share-overlay-copy').uncheck();
     await closeSaveSettings(page);
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('v3-share-save').click()]);

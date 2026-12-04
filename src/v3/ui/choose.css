@@ -38,6 +38,9 @@
 .v3-segment:hover { background: var(--bg-surface-hover); }
 .v3-segment[aria-pressed="true"] { border-color: var(--text-primary); font-weight: 800; }
 .v3-group-hint { font-size: 13px; }
+.v3-choose.is-phone .v3-groupbar:has(.v3-group-hint) { flex-wrap: wrap; }
+.v3-choose.is-phone .v3-group-hint { flex-basis: 100%; }
+.v3-choose.is-phone .v3-group-current { display: none; } /* the group header below already names it */
 .v3-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .v3-group-current { font-size: 15px; margin-right: 4px; }
 .v3-group-actions .v3-button { min-height: var(--v3-target, 44px); }
@@ -208,10 +211,7 @@
 @media (forced-colors: active) { .v3-burst-frame.is-current { border-color: CanvasText; } }
 
 /* What the background pipeline found: the Subjects chip row, readiness badges, the "This photo" line, a pack's consent. */
-.v3-subject-chips { gap: 6px; }
-.v3-subject-chips .v3-filter { min-height: 36px; padding: 2px 12px; font-size: 13px; }
-.v3-subject-chips .v3-filter[aria-pressed="true"] { padding: 1px 11px; }
-.v3-choose.is-phone .v3-subject-chips { margin: 0 12px; flex-wrap: nowrap; overflow-x: auto; }
+.v3-subject-chips select { max-width: 14rem; }
 .v3-badge-word.v3-ready { font-weight: 600; }
 .v3-badge-word.v3-ready:not(.is-ready) { font-style: italic; color: var(--text-secondary); }
 .v3-found-line { margin: 0; font-weight: 600; }

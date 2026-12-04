@@ -19,9 +19,9 @@ export const DEFAULT_EDIT_PARTS: readonly EditPart[] = ['light', 'colour', 'deta
 /** The part each recipe field belongs to. */
 export const FIELD_PART: Readonly<Record<keyof PhotoEdit, EditPart>> = {
   exposure: 'light', brightness: 'light', contrast: 'light', highlights: 'light', shadows: 'light', whites: 'light', blacks: 'light',
-  rolloff: 'light', curve: 'light', dehaze: 'light', vignette: 'light', recoveryEv: 'light',
+  rolloff: 'light', curve: 'light', dehaze: 'light', vignette: 'light', glow: 'light', zoomBurst: 'light', recoveryEv: 'light',
   warmth: 'colour', tint: 'colour', colour: 'colour', vibrance: 'colour', mixer: 'colour', grade: 'colour', channelCurves: 'colour',
-  calibration: 'colour', whiteBalance: 'colour',
+  calibration: 'colour', whiteBalance: 'colour', lut: 'colour',
   texture: 'detail', clarity: 'detail', sharpen: 'detail', captureSharpen: 'detail', deblur: 'detail', denoise: 'detail',
   denoiseLuminance: 'detail', denoiseZones: 'detail', denoiseOwn: 'detail', trueDetailAi: 'detail', upscale: 'detail', lens: 'detail',
   lateralCa: 'detail', defringe: 'detail', grain: 'detail',

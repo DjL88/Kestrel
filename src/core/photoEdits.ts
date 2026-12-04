@@ -2,6 +2,8 @@ import { hasDenoiseZones, type DenoiseZones } from './denoiseZones';
 import type { TrueDetailAi } from './trueDetailAi';
 import { hasActiveMasks, type Mask } from './maskTypes';
 import { hasHeal, type HealSpot } from './heal';
+import { hasGlow, type Glow } from './glow';
+import { hasZoomBurst, type ZoomBurst } from './zoomBurstEdit';
 /** Optional tonal controls. Each runs from -2 to 2 and an absent value means 0. */
 export const TONE_CONTROLS = [
   { key: 'brightness', label: 'Brightness' },
@@ -24,6 +26,7 @@ import { hasLensCorrection, type LensCorrection } from './lensCorrection';
 import { isNeutralWhiteBalance, whiteBalanceGains, type WhiteBalanceEdit } from './asShotWhite';
 import { applyCurveLut, curveLut, isNeutralCurve, isNeutralMixer, mixerParams, mixPixel, type ColourMixer, type CurvePoint } from './curveMixer';
 import { calibrationMatrix, isNeutralCalibration, type Calibration } from './calibration';
+import { lutIsOn, type LutRef } from './cubeLut';
 import { hasFinishing, type Grain, type Vignette } from './finishing';
 import { channelCurveLuts, gradeParams, gradePixel, isNeutralChannelCurves, isNeutralGrade, type ChannelCurves, type ColourGrade } from './colourGrade';
 
@@ -92,10 +95,16 @@ export interface PhotoEdit {
   lateralCa?: LateralCa;
   /** Lens: take the colour out of purple or green fringes beside strong edges. Runs first, after lateralCa. */
   defringe?: Defringe;
+  /** Effects: Orton-style soft glow of the bright areas (src/core/glow.ts). A finishing pass after masks, before vignette. */
+  glow?: Glow;
+  /** Effects: radial zoom streaks from the frame centre (src/core/zoomBurstEdit.ts). After glow, before vignette. */
+  zoomBurst?: ZoomBurst;
   /** Advanced: film-like grain anchored to the photo. A finishing pass after masks. */
   grain?: Grain;
   /** White balance in kelvin against the camera's as-shot estimate (RAW only). Multiplies with Warmth and Tint. */
   whiteBalance?: WhiteBalanceEdit;
+  /** A creative colour lookup table (.cube), by reference: the table is kept once on the device (src/core/cubeLut.ts). After masks, before vignette and grain. Absent = none. */
+  lut?: LutRef;
   /** Local adjustments. They run after the whole-photo edit, in order. */
   masks?: Mask[];
   /** Spot healing: areas covered with pixels copied from nearby in the same photo (src/core/heal.ts). Never generated. */
@@ -119,7 +128,7 @@ export function isNeutralTone(edit: PhotoEdit): boolean {
 export const NOISE_CONTROL = { key: 'denoise', label: 'Noise reduction' } as const;
 
 export function isNeutralEdit(edit: PhotoEdit): boolean {
-  return !edit.denoise && !edit.denoiseLuminance && !edit.denoiseOwn && !hasDenoiseZones(edit.denoiseZones) && !edit.trueDetailAi && !edit.upscale && !edit.dehaze && !hasCaptureDetail(edit) && !hasFringeEdit(edit) && !hasLensCorrection(edit.lens) && !hasFinishing(edit) && isNeutralTone(edit) && DETAIL_CONTROLS.every(({ key }) => !edit[key]) && !hasActiveMasks(edit.masks) && !hasHeal(edit.heal);
+  return !edit.denoise && !edit.denoiseLuminance && !edit.denoiseOwn && !hasDenoiseZones(edit.denoiseZones) && !edit.trueDetailAi && !edit.upscale && !edit.dehaze && !hasCaptureDetail(edit) && !hasFringeEdit(edit) && !hasLensCorrection(edit.lens) && !hasFinishing(edit) && !lutIsOn(edit.lut) && !hasGlow(edit.glow) && !hasZoomBurst(edit.zoomBurst) && isNeutralTone(edit) && DETAIL_CONTROLS.every(({ key }) => !edit[key]) && !hasActiveMasks(edit.masks) && !hasHeal(edit.heal);
 }
 
 /** Nothing to keep: neutral, and no masks at all (an empty mask is still kept so it can be adjusted). */

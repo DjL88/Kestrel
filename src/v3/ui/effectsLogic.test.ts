@@ -49,7 +49,9 @@ test('Colour grading: a hue is always named in words (V2\'s families, now shared
 });
 
 test('Effects: V2\'s scale and defaults; shape is kept with the vignette; off stores no field', () => {
-  assert.deepEqual(effectValues(base), { dehaze: 0, vignette: 0, vignetteSize: 50, vignetteFeather: 50, grain: 0, grainSize: 25, grainRoughness: 0 });
+  assert.deepEqual(effectValues(base), { dehaze: 0, vignette: 0, vignetteSize: 50, vignetteFeather: 50, grain: 0, grainSize: 25, grainRoughness: 0, glow: 0, glowSize: 40, zoomBurst: 0 });
+  assert.deepEqual(effectPatch(base, "zoomBurst", 60), { zoomBurst: { amount: 0.6 } });
+  assert.deepEqual(effectPatch(base, "zoomBurst", 0), { zoomBurst: undefined });
   const hazy = effectPatch(base, 'dehaze', 40);
   assert.deepEqual(Object.keys(hazy).sort(), ['dehaze', 'grain', 'vignette']);
   assert.equal(hazy.dehaze, 0.4);

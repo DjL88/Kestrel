@@ -4,12 +4,12 @@
  * streaks carry background colour only and the subject leaves no ghost.
  */
 import {
-  type EffectImage, type EffectMask, type FrameWindow, backgroundPlate as backgroundPlateImport, clamp as clampImport, featherMask as featherMaskImport, pctToPx as pctToPxImport, sampleBilinear as sampleBilinearImport, wholeFrame as wholeFrameImport,
+  type EffectImage, type EffectMask, type FrameWindow, backgroundPlate, clamp, featherMask, pctToPx, sampleBilinear as sampleBilinearImport, wholeFrame,
 } from './common';
 
-// Local copies of imported helpers: some module loaders turn every imported name into a getter call, which is
-// slow inside per-pixel loops.
-const backgroundPlate = backgroundPlateImport, clamp = clampImport, featherMask = featherMaskImport, pctToPx = pctToPxImport, sampleBilinear = sampleBilinearImport, wholeFrame = wholeFrameImport;
+// No module-level copies of imported helpers: master16 reaches this module through zoomBurstApply while common.ts is
+// still loading (an import cycle), so a copy taken at load time would read an uninitialised binding. The per-pixel
+// helper is copied inside radialBlur instead, at call time, so its loop still avoids a getter per call.
 
 export interface ZoomBurstParams {
   /** 0..100: how strong the zoom streaks are. */
@@ -30,6 +30,7 @@ export const zoomMinScale = (amount: number) => 1 - 0.3 * clamp(amount / 100, 0,
  * minScale. Built from pair-averaging passes, like the line blur, so cost grows with log2 of the streak length.
  */
 export function radialBlur(src: Float32Array, w: number, h: number, cx: number, cy: number, minScale: number): Float32Array {
+  const sampleBilinear = sampleBilinearImport;
   const far = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
   const streak = far * (1 - minScale);
   const k = streak < 1 ? 0 : Math.min(9, Math.ceil(Math.log2(Math.max(2, streak))));
