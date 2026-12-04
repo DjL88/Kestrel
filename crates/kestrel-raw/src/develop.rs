@@ -303,8 +303,8 @@ fn develop_jpeg_sized(bytes: &[u8], half: bool) -> Result<Vec<u8>, String> {
             .develop_intermediate(&raw)
             .map_err(|error| format!("This RAW file could not be developed: {error}"))?
             .to_dynamic_image()
-            .ok_or_else(|| "This RAW file produced no picture.".to_string())?
-            .to_rgb8(),
+            .ok_or_else(|| "This RAW file produced no picture.".to_string())
+            .map(|picture| crate::scene_develop::to_rgb8_dithered(&picture.to_rgb16()))?,
     };
     let rgb = apply_orientation(rgb8, orientation);
     let mut out = Vec::with_capacity((rgb.width() * rgb.height()) as usize / 4);
