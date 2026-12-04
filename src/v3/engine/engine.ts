@@ -501,6 +501,8 @@ export function createV3Engine(): V3Engine {
    * subject below the frames with one, so Best is never the bare branch after the bird left. Regrouped when it changes.
    */
   const subjectSeenOf = new Map<string, SubjectSeen>();
+  /** The subject kind named per photo: a still kind among moving-subject frames is a missed shot (cullGrouping.ts). */
+  const subjectKindOf = new Map<string, SubjectKind>();
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
     // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
@@ -522,6 +524,11 @@ export function createV3Engine(): V3Engine {
       const seen = subjectSeenFrom(pipeline.readiness(id), pipeline.results(id));
       if ((subjectSeenOf.get(id) ?? 'unknown') !== seen) {
         if (seen === 'unknown') subjectSeenOf.delete(id); else subjectSeenOf.set(id, seen);
+        scheduleRegroup();
+      }
+      const kind: SubjectKind | null = isSubjectKind(found?.kind) ? found!.kind as SubjectKind : null;
+      if ((subjectKindOf.get(id) ?? null) !== kind) {
+        if (kind) subjectKindOf.set(id, kind); else subjectKindOf.delete(id);
         scheduleRegroup();
       }
       // The name follows the new suggestion, except a name the person gave: that is never overwritten (subjectName.ts).
@@ -1458,6 +1465,7 @@ export function createV3Engine(): V3Engine {
         ...burstExtras(m as { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }),
         // Did the subject models find anything here (absent: unknown, as with every model off)?
         ...(subjectSeenOf.has(rec.id) ? { subjectSeen: subjectSeenOf.get(rec.id)! } : {}),
+        ...(subjectKindOf.has(rec.id) ? { subjectKind: subjectKindOf.get(rec.id)! } : {}),
       };
     });
     let places: Map<string, GroupPlace>;

@@ -31,6 +31,7 @@
  * Deterministic: the same items always give the same groups.
  */
 import { dhashDistance, maskedHashDistance } from './cullSignals';
+import { isMovingKind, isStillKind, type SubjectKind } from './subjectKinds';
 
 export interface GroupInput {
   id: string; order: number; takenAt?: number; dhash: string; meanLab: [number, number, number]; score: number;
@@ -51,6 +52,13 @@ export interface GroupInput {
    * 'unknown' otherwise (a box only away from the focus box may be the background, so it is never 'yes').
    */
   subjectSeen?: SubjectSeen;
+  /**
+   * Optional: what kind of subject the models named (subjectKinds.ts). Among similar frames of a scene where a moving
+   * subject (a bird, an animal) was found, a frame named only as a still background kind (plant, scene, sky ...) is a
+   * missed shot, the bird gone from the branch, and is treated as empty (owner, 4 Dec 2026: 100 kingfisher frames gave
+   * bare branches as "plants" for variety). A plant shot in its own scene is untouched, so mixed shoots still work.
+   */
+  subjectKind?: SubjectKind | null;
 }
 export type SubjectSeen = 'yes' | 'no' | 'unknown';
 export interface GroupPlace {
@@ -158,6 +166,10 @@ function subBurstEnds(group: Group, item: GroupInput, at: number): boolean {
 const scoreOf = (item: GroupInput) => (finite(item.score) ? item.score : -Infinity);
 /** 1 when the models found no subject in the frame, else 0 (seen or unknown: unknown counts as present). */
 const emptyOf = (item: GroupInput) => (item.subjectSeen === 'no' ? 1 : 0);
+/** A frame with a moving subject found at the focus point. */
+const movingHere = (item: GroupInput) => item.subjectSeen === 'yes' && isMovingKind(item.subjectKind ?? null);
+/** Empty, or named only as a still background kind in a scene where a moving subject was found. */
+const emptyIn = (item: GroupInput, movingScene: boolean) => (emptyOf(item) || (movingScene && !movingHere(item) && isStillKind(item.subjectKind ?? null)) ? 1 : 0);
 
 /** Place every photo in a group and a scene. Keys are the input ids; a repeated id is placed once (its first entry). */
 export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace> {
@@ -248,6 +260,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
   const runFirst = new Map<number, string>();
   const sceneOf = new Map<Group, number>();
   const sceneHasSubject = new Set<number>();
+  const sceneHasMoving = new Set<number>();
   for (const group of groups) {
     const lab = meanLabOf(group.members);
     if (previous && previousLab) {
@@ -258,6 +271,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     previousLab = lab;
     sceneOf.set(group, scene);
     if (group.members.some((m) => m.subjectSeen === 'yes')) sceneHasSubject.add(scene);
+    if (group.members.some(movingHere)) sceneHasMoving.add(scene);
   }
   for (const group of groups) {
     const scene = sceneOf.get(group)!;
@@ -270,11 +284,13 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     // A frame the models found empty comes after every frame with a subject (or not yet known), before detail: the
     // sharpest frame of a burst can be the bare branch once the bird has gone. The 5 % bands are measured among the
     // frames with a subject, so an empty frame's detail never sets the bar for them.
-    const withSubject = group.members.filter((m) => !emptyOf(m));
+    const movingScene = sceneHasMoving.has(scene);
+    const empty = (m: GroupInput) => emptyIn(m, movingScene);
+    const withSubject = group.members.filter((m) => !empty(m));
     const contenders = withSubject.length ? withSubject : group.members;
     const sharpest = Math.max(0, ...contenders.map((m) => (finite(m.detail) ? m.detail : 0)));
     const detailBand = (m: GroupInput) => (sharpest > 0 && finite(m.detail) ? Math.floor(Math.max(0, 1 - m.detail / sharpest) / DETAIL_TIE) : 0);
-    const measuredOrder = (a: GroupInput, b: GroupInput) => emptyOf(a) - emptyOf(b) || detailBand(a) - detailBand(b)
+    const measuredOrder = (a: GroupInput, b: GroupInput) => empty(a) - empty(b) || detailBand(a) - detailBand(b)
       || Math.floor(scoreOf(b)) - Math.floor(scoreOf(a)) || a.order - b.order;
     const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || measuredOrder(a, b));
     const measuredRank = new Map(group.members.slice().sort(measuredOrder).map((member, rank) => [member.id, rank]));
@@ -282,7 +298,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     const subjectHere = sceneHasSubject.has(scene);
     ranked.forEach((member, rank) => places.set(member.id, {
       groupId, groupRank: rank, groupSize: ranked.length, scene, sequenceId: runFirst.get(group.run)!, measuredRank: measuredRank.get(member.id)!, ...(tied > 1 ? { tiedTop: tied } : {}),
-      ...(subjectHere && emptyOf(member) ? { subjectElsewhere: true as const } : {}),
+      ...(subjectHere && empty(member) ? { subjectElsewhere: true as const } : {}),
     }));
   }
   return places;
