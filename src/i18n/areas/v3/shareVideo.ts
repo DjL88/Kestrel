@@ -152,4 +152,5 @@ export const shareVideo = {
   collagePdfEnlarged: "Not saved: a frame would be enlarged.",
   collagePdfUnsupported: "The PDF can't print turned or shaped frames or a caption yet: save this page as a JPEG.",
   videoSaved: "Video saved. Originals untouched.",
+  videoResetDefaults: "Reset to defaults",
 };
