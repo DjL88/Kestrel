@@ -190,10 +190,11 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
       )}
 
       <p className="v3-hint">{T.frameHint}</p>
-      {changed && <p className="v3-studio-pending" data-testid="v3-frame-pending">{T.framePending}</p>}
-      <div className="v3-row v3-studio-row">
-        <button type="button" className="v3-primary" disabled={!changed} onClick={done} data-testid="v3-frame-done">{T.frameDone}</button>
+      {/* The one action bar every Edit sub-panel uses: sticky at the bottom, so Done never scrolls out of sight. */}
+      <div className="v3-panel-actions" data-testid="v3-frame-actions">
+        {changed && <p className="v3-studio-pending" data-testid="v3-frame-pending">{T.framePending}</p>}
         <button type="button" className="v3-button" disabled={!changed} aria-keyshortcuts="Escape" onClick={() => setPending(saved)} data-testid="v3-frame-cancel">{T.cancel}</button>
+        <button type="button" className="v3-primary" disabled={!changed} onClick={done} data-testid="v3-frame-done">{T.frameDone}</button>
       </div>
     </div>
   );

@@ -654,18 +654,24 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             </fieldset>
           )}
 
-          {confirmRemove ? (
-            <div className="v3-row v3-studio-row" role="group" data-testid="v3-mask-confirm">
-              <span>{say('maskRemoveConfirm', { name: nameOf(selected) })}</span>
-              <button type="button" className="v3-button" data-testid="v3-mask-remove-yes"
-                onClick={() => { const n = numberOf(selected.id); select(null); commit(removeLayer(masks, selected.id), say('histMaskRemoved', { n })); }}>
-                {T.maskRemove}
-              </button>
-              <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(false)}>{T.cancel}</button>
-            </div>
-          ) : (
-            <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(true)} data-testid="v3-mask-remove">{T.maskRemove}</button>
-          )}
+          {/* Sticky action bar (as on Frame): Remove (confirmed, one Undo step) and Done stay in view however long the area is. */}
+          <div className="v3-panel-actions" role="group" aria-label={nameOf(selected)} data-testid="v3-mask-actions">
+            {confirmRemove ? (
+              <>
+                <span data-testid="v3-mask-confirm">{say('maskRemoveConfirm', { name: nameOf(selected) })}</span>
+                <button type="button" className="v3-button" data-testid="v3-mask-remove-yes"
+                  onClick={() => { const n = numberOf(selected.id); select(null); commit(removeLayer(masks, selected.id), say('histMaskRemoved', { n })); }}>
+                  {T.maskRemove}
+                </button>
+                <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(false)}>{T.cancel}</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(true)} data-testid="v3-mask-remove">{T.maskRemove}</button>
+                <button type="button" className="v3-primary" onClick={() => select(null)} data-testid="v3-mask-done">{T.frameDone}</button>
+              </>
+            )}
+          </div>
         </section>
       )}
     </div>

@@ -14,7 +14,8 @@ import { AUTO_MASK_IDS as AUTO_MASK_ID_LIST, recipeWithParts, type AutoPartId } 
 import { MAX_MASKS, validMasks, type Mask } from '../../core/maskTypes';
 import { isRangeHelper, V3_MAX_LAYERS, type MaskBuild, type MaskRefusal } from '../../core/v3Masks';
 import type { PhotoEdit } from '../../core/photoEdits';
-import type { PhotoFraming } from '../../core/photoFraming';
+import { DEFAULT_FRAMING, type PhotoFraming } from '../../core/photoFraming';
+import { baseRect, cleanBaseFrame } from '../../core/v3Framing';
 import type { V3EditState } from '../contract';
 import type { SliderField, SliderSpec } from './sliders';
 
@@ -298,4 +299,17 @@ export class HistoryLog {
 export function walkDirection(now: number, target: number): 'undo' | 'redo' | null {
   if (now === target) return null;
   return now < 0 || target < now ? 'undo' : 'redo';
+}
+
+/**
+ * The saved base frame as a rectangle on the stored (unturned) picture, 0..1, for the Edit canvas outside the Frame tab;
+ * null when there is no frame, it is the whole photo, or the size is unknown. Without it a frame saved with Done changed
+ * the recipe and the export but the canvas kept showing the whole photo, so the crop looked unsaved (owner, 4 Dec 2026).
+ */
+export function savedFrameRect(framing: PhotoFraming | null | undefined, width: number, height: number): { x0: number; y0: number; x1: number; y1: number; straighten: number } | null {
+  if (!framing || !(width > 0) || !(height > 0)) return null;
+  const clean = cleanBaseFrame(framing);
+  if (JSON.stringify(clean) === JSON.stringify(cleanBaseFrame(DEFAULT_FRAMING))) return null;
+  const rect = uprightToStored(baseRect(width, height, clean), clean.turns);
+  return { ...rect, straighten: clean.turns % 2 ? 0 : clean.straighten };
 }
