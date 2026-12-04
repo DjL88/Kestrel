@@ -5,6 +5,7 @@ import { validCaptureSharpen } from '../../core/captureSharpen';
 import { validGrade, validChannelCurves } from '../../core/colourGrade';
 import { validCurve, validMixer } from '../../core/curveMixer';
 import { validDenoiseZones } from '../../core/denoiseZones';
+import { cleanLutRef } from '../../core/cubeLut';
 import { validGrain, validVignette } from '../../core/finishing';
 import { validDefringe, validLateralCa } from '../../core/fringe';
 import { validHeal } from '../../core/heal';
@@ -71,7 +72,7 @@ const recipeChecks = new Map<string, (v: unknown) => boolean>(Object.entries({
   grade: validGrade, channelCurves: validChannelCurves, curve: validCurve, mixer: validMixer,
   denoiseZones: validDenoiseZones, grain: validGrain, vignette: validVignette, defringe: validDefringe,
   lateralCa: validLateralCa, heal: validHeal, lens: validLens, masks: validMasks, trueDetailAi: validTrueDetailAi,
-  upscale: (v: unknown) => v === 2 || v === 4,
+  upscale: (v: unknown) => v === 2 || v === 4, lut: (v: unknown) => cleanLutRef(v) !== undefined,
 }));
 const validRecipe = (v: unknown) => object(v) && Object.entries(v).every(([key, value]) =>
   sliders.has(key) ? typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 32

@@ -17,6 +17,7 @@ import { validDehaze } from './dehaze';
 import { validCaptureSharpen, validDeblur } from './captureSharpen';
 import { validDefringe, validLateralCa } from './fringe';
 import { validLens } from './lensCorrection';
+import { cleanLutRef } from './cubeLut';
 import { validGrain, validVignette } from './finishing';
 import { validAsShot, validWhiteBalance } from './asShotWhite';
 import { isRawCodec } from './pictureSource';
@@ -78,7 +79,7 @@ function recipeIsValid(value: unknown): boolean {
     (edit.captureSharpen !== undefined && !validCaptureSharpen(edit.captureSharpen)) || (edit.deblur !== undefined && !validDeblur(edit.deblur)) ||
     (edit.lens !== undefined && !validLens(edit.lens)) ||
     (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) || (edit.defringe !== undefined && !validDefringe(edit.defringe)) ||
-    (edit.vignette !== undefined && !validVignette(edit.vignette)) || (edit.grain !== undefined && !validGrain(edit.grain)) ||
+    (edit.vignette !== undefined && !validVignette(edit.vignette)) || (edit.grain !== undefined && !validGrain(edit.grain)) || (edit.lut !== undefined && !cleanLutRef(edit.lut)) ||
     (edit.whiteBalance !== undefined && !validWhiteBalance(edit.whiteBalance)) ||
     (edit.masks !== undefined && !validMasks(edit.masks)) || (edit.heal !== undefined && !validHeal(edit.heal)))) return false;
   const framing = value.framing;

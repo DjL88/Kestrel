@@ -32,6 +32,8 @@ import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem }
 import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
+import { loadStoredLuts } from '../../providers/lutStore';
+import { lutById } from '../../core/cubeLut';
 import { rangedMeasureInputs } from './rangedMeasure';
 import { asShotWhiteInBrowser, closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { areaSafe, regionFor, regionSafe } from './regionDetail';
@@ -73,7 +75,7 @@ import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type {
   EditHelperPorts, EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, NativeStageAnswer, NativeStageAsk, ScreenJob, ScreenReply,
-  ThreadsJob,
+  ThreadsJob, LutMessage,
 } from './protocol';
 import { editStageRust, rustStageEnabled } from '../../providers/editStage';
 import { WORKING_COPY_MADE } from './protocol';
@@ -1794,11 +1796,30 @@ export function createV3Engine(): V3Engine {
     return worker;
   };
 
+  let lutsRead = false;
+  const lutsSent = new WeakMap<Worker, Set<string>>();
+  const sendLut = (worker: Worker, id: string | undefined) => {
+    const lut = id ? lutById(id) : undefined;
+    if (!lut) return;
+    const sent = lutsSent.get(worker) ?? new Set<string>();
+    lutsSent.set(worker, sent);
+    if (sent.has(lut.id)) return;
+    sent.add(lut.id);
+    worker.postMessage({ type: 'lut', lut } satisfies LutMessage);
+  };
+
   const askEdit = (
     lane: Lane, job: Exclude<EditJob, { type: 'forget' }>, transfer: Transferable[], timeoutMs: number, onProgress?: (progress: number) => void,
   ): Promise<EditReply> => {
     if (disposed) return Promise.reject(new Error('msgEditFailed'));
+    // A recipe's .cube LUT (by reference): read the kept tables once, then hand the table to this worker before the job.
+    const lutId = 'recipe' in job ? job.recipe?.lut?.id : undefined;
+    if (lutId && !lutById(lutId) && !lutsRead) {
+      lutsRead = true;
+      return loadStoredLuts().then(() => askEdit(lane, job, transfer, timeoutMs, onProgress));
+    }
     const worker = ensureLane(lane);
+    sendLut(worker, lutId);
     const state = lanes[lane];
     const cls: JobClass = job.type;
     return new Promise<EditReply>((resolve, reject) => {

@@ -113,3 +113,33 @@ test('save as my style, rename, export, delete, import it back, and read a commu
   await page.getByTestId('v3-style-file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"nope":1}') });
   await expect(page.getByTestId('v3-style-note')).toHaveText('That file is not a Kestrel styles file.');
 });
+
+test('a .cube LUT is checked, kept on the device, put on with an amount as one Undo step, and a bad file is refused in words', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openStyles(page);
+  await page.getByTestId('v3-luts').locator('summary').click();
+  await expect(page.getByTestId('v3-lut-amount')).toHaveCount(0);
+
+  // A refused file says why and changes nothing.
+  await page.getByTestId('v3-lut-file').setInputFiles({ name: 'broken.cube', mimeType: 'text/plain', buffer: Buffer.from('LUT_3D_SIZE 2\n0 0 0\n') });
+  await expect(page.getByTestId('v3-lut-note')).toHaveText('That file is not a usable .cube LUT.');
+  await expect(page.getByTestId('v3-lut-amount')).toHaveCount(0);
+
+  // A synthetic 2-point 3D LUT that swaps red and blue.
+  const rows: string[] = [];
+  for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) rows.push(`${b} ${g} ${r}`);
+  await page.getByTestId('v3-lut-file').setInputFiles({ name: 'swap.cube', mimeType: 'text/plain', buffer: Buffer.from(`TITLE "Swap"\nLUT_3D_SIZE 2\n${rows.join('\n')}\n`) });
+  await expect(page.getByTestId('v3-lut-note')).toContainText('Added');
+  await expect(page.getByTestId('v3-lut')).toHaveCount(1);
+  await expect(page.getByTestId('v3-lut-amount')).toBeVisible();
+
+  await undo(page);
+  await expect(page.getByTestId('v3-lut-amount')).toHaveCount(0);
+  await undo(page, true);
+  await expect(page.getByTestId('v3-lut-amount')).toBeVisible();
+  await page.getByTestId('v3-lut-remove').click();
+  await expect(page.getByTestId('v3-lut-amount')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

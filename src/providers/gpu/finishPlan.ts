@@ -13,6 +13,7 @@
  *     starts at tone (`cpuBefore`).
  * A picture larger than GPU_MAX_PIXELS also stays on the main processor (the 100% view's own tiles are a later step).
  */
+import { lutIsOn } from '../../core/cubeLut';
 import { CURVE_LUT_SIZE } from '../../core/curveMixer';
 import { airlightGrid, ADD_STRENGTH, DARK_RADIUS, MIN_TRANSMISSION, STRENGTH, validDehaze } from '../../core/dehaze';
 import { hasCaptureDetail } from '../../core/captureSharpen';
@@ -29,7 +30,7 @@ export const GPU_MAX_PIXELS = 8_400_000;
 /** Each dispatch covers at most this square, so no single submission runs near the ~2 s Windows graphics timeout. */
 export const GPU_TILE_EDGE = 2048;
 
-export type GpuFinishUnsupported = 'masks' | 'too-large' | 'empty';
+export type GpuFinishUnsupported = 'masks' | 'lut' | 'too-large' | 'empty';
 
 /** Offsets into the static table buffer (`staticTables`). */
 export const TABLE = {
@@ -101,6 +102,8 @@ export function planGpuFinish(edit: PhotoEdit, width: number, height: number, im
   if (!(width > 0 && height > 0)) return { ok: false, reason: 'empty' };
   if (width * height > GPU_MAX_PIXELS) return { ok: false, reason: 'too-large' };
   if (needsMasks(edit)) return { ok: false, reason: 'masks' };
+  // A .cube LUT is not ported to the graphics processor: the exact CPU finish runs, so the screen matches every export.
+  if (lutIsOn(edit.lut)) return { ok: false, reason: 'lut' };
   const onMainProcessor: string[] = [];
   const cpuBefore = hasCaptureDetail(edit);
   if (cpuBefore) onMainProcessor.push('dehaze and capture detail (capture sharpening is not ported)');
