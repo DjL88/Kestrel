@@ -118,6 +118,8 @@ export const adjust = {
   maskShow: "Show",
   maskInvert: "Invert",
   tipMaskInvert: "Swap the area and the rest of the photo.",
+  maskAffectsInside: "Inside the area",
+  maskAffectsOutside: "Outside the area",
   maskFeather: "Feather",
   tipMaskFeather: "Softens the area's edge.",
   maskLimit: "Limit to brightness",
