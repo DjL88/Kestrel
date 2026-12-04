@@ -66,12 +66,12 @@ export function tileSubject(photo: Pick<V3Photo, 'found' | 'subjectName'>, names
 export function tileLabel(photo: V3Photo, selected = false, compact = false, burstOpen = false): string {
   const parts: string[] = [photo.name];
   const file = captureFileLabel(photo.kind, Boolean(photo.pairedWith));
-  if (file) parts.push(file);
   if (!photo.thumbUrl) parts.push(photo.stage === 'unreadable' ? T.unreadable : T.noPreview);
   // A folded burst shows "×4" after the tier; a burst opened in place shows this frame's rank ("Best", "2 of 4").
   const burstShown = photo.groupSize <= 1 ? null : !burstOpen ? say('chBurstCount', { count: photo.groupSize })
     : photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize });
   parts.push(burstShown ? `${tierWord(photo).word} ${burstShown}` : tierWord(photo).word);
+  if (file) parts.push(file);
   if (photo.noSubject) parts.push(T.chNoSubject);
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
@@ -214,6 +214,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             </span>
           )}
           {!compact && <Stars rating={photo.rating} />}
+          {fileLabel && ' '}
           {fileLabel && <span className="v3-badge-word v3-file-kind" data-testid="v3-file-kind" data-file-kind={fileLabel}>{fileLabel}</span>}
         </span>
         {showBadges && (
