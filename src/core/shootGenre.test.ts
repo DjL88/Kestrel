@@ -32,3 +32,35 @@ describe('shoot genre', () => {
     assert.equal(isShootGenre('portrait'), false);
   });
 });
+
+import { choosePicks, type PickItem } from './shootPicks';
+import { genreRankScore, setCurrentShootGenre, currentShootGenre } from './shootGenre';
+
+describe('genre in pick ranking', () => {
+  const items: PickItem[] = [
+    { id: 'empty-high', order: 0, score: 90, decision: null, rating: 0, groupId: 'a', groupRank: 0, scene: 0 },
+    { id: 'sharp', order: 1, score: 85, decision: null, rating: 0, groupId: 'b', groupRank: 0, scene: 0 },
+    { id: 'missed', order: 2, score: 88, decision: null, rating: 0, groupId: 'c', groupRank: 0, scene: 0 },
+  ];
+  const req = { count: 1, spreadBursts: true, spreadScenes: false };
+  const none = { subjectFound: null, subjectSharpness: null, detail: null };
+  it('Auto adds no genreScore and ranks byte-identically to before', () => {
+    assert.equal(items.every((i) => genreRankScore(i.score, none, 'auto') === i.score), true);
+    const withAuto = items.map((i) => ({ ...i, genreScore: genreRankScore(i.score, none, 'auto')! }));
+    assert.equal(JSON.stringify(choosePicks(withAuto, { ...req, count: 3 })), JSON.stringify(choosePicks(items, { ...req, count: 3 })));
+  });
+  it('a genre reorders frames of equal standing by its score', () => {
+    const birds = items.map((i) => ({ ...i, genreScore: genreRankScore(i.score, { ...none, subjectFound: i.id === 'missed' ? false : null }, 'birds')! }));
+    assert.deepEqual(choosePicks(items, { ...req, count: 2 }).ids, ['empty-high', 'missed']);
+    assert.deepEqual(choosePicks(birds, { ...req, count: 2 }).ids, ['empty-high', 'sharp']);
+  });
+  it('never beats the person\u2019s standing', () => {
+    const starred = items.map((i) => (i.id === 'missed' ? { ...i, rating: 1, genreScore: 0 } : { ...i, genreScore: 100 }));
+    assert.deepEqual(choosePicks(starred, req).ids, ['missed']);
+  });
+  it('current genre is in memory and resets to Auto', () => {
+    setCurrentShootGenre('aviation');
+    assert.equal(currentShootGenre(), 'aviation');
+    setCurrentShootGenre(undefined); assert.equal(currentShootGenre(), 'auto');
+  });
+});

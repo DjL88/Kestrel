@@ -17,6 +17,11 @@ export interface PickItem {
    * same standing, whatever its score, so it is never a burst's Pick while a frame with the bird is there. Never dropped.
    */
   subjectElsewhere?: boolean;
+  /**
+   * X9 genre modes (shootGenre.ts genreRankScore): the number a chosen genre ranks by in place of `score`, after the
+   * person's standing and the subject-elsewhere rule. Absent on Auto, so Auto ranks exactly as before.
+   */
+  genreScore?: number;
 }
 
 /** Score at or above which the best frame of its group is suggested as 'best'. */
@@ -102,7 +107,7 @@ export function choosePicks(items: readonly PickItem[], request: { count: number
       item,
       standing,
       scene: request.spreadScenes && finite(item.scene) ? item.scene : 0,
-      score: finite(item.score) ? item.score : -Infinity,
+      score: finite(item.genreScore) ? item.genreScore : finite(item.score) ? item.score : -Infinity,
       empty: item.subjectElsewhere ? 1 : 0,
     });
   }

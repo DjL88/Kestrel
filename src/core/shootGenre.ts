@@ -54,22 +54,36 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
  * no scan has scored (it stays after every scored frame, as today). Auto returns the cull score unchanged.
  */
 export function genreOrderScore(frame: GenreOrderInput, genre: ShootGenre): number | null {
-  const base = finite(frame.cullScore) && frame.cullScore >= 0 && frame.cullScore <= 100 ? frame.cullScore : null;
+  const obs = frame.cullObservation;
+  const subjects = obs && Array.isArray(obs.subjects) ? obs.subjects : null;
+  return genreRankScore(frame.cullScore, {
+    subjectFound: subjects ? subjects.length > 0 : null,
+    subjectSharpness: subjects && subjects.length
+      ? Math.max(...subjects.map((s) => (finite(s.sharpness) ? Math.min(Math.max(s.sharpness, 0), 100) : 0))) : null,
+    detail: obs?.preview && finite(obs.preview.detail) ? obs.preview.detail : null,
+  }, genre);
+}
+
+/** What a genre may re-weight: null where the scan did not measure it (then it adds nothing). Sharpness and detail 0..100. */
+export interface GenreSignals { subjectFound: boolean | null; subjectSharpness: number | null; detail: number | null }
+
+/** The shared ordering rule. Auto (or an unknown genre) returns the score unchanged; null for an unscored frame. */
+export function genreRankScore(cullScore: number | undefined, signals: GenreSignals, genre: ShootGenre): number | null {
+  const base = finite(cullScore) && cullScore >= 0 && cullScore <= 100 ? cullScore : null;
   if (base === null) return null;
   if (genre === 'auto' || !isShootGenre(genre)) return base;
   const t = GENRE_TUNING[genre];
-  const obs = frame.cullObservation;
   let score = base;
-  if (obs && Array.isArray(obs.subjects)) {
-    if (obs.subjects.length === 0) score -= t.missedShot;
-    else {
-      const best = Math.max(...obs.subjects.map((s) => (finite(s.sharpness) ? Math.min(Math.max(s.sharpness, 0), 100) : 0)));
-      score += (t.subjectSharpness - 1) * best;
-    }
-  }
-  if (obs?.preview && finite(obs.preview.detail)) score += t.backgroundDetail * Math.min(Math.max(obs.preview.detail, 0), 100);
+  if (signals.subjectFound === false) score -= t.missedShot;
+  else if (signals.subjectFound && finite(signals.subjectSharpness)) score += (t.subjectSharpness - 1) * Math.min(Math.max(signals.subjectSharpness, 0), 100);
+  if (finite(signals.detail)) score += t.backgroundDetail * Math.min(Math.max(signals.detail, 0), 100);
   return score;
 }
+
+/** The genre of the live shoot running now, in memory only (never saved): the next shoot, or a reload, starts on Auto. */
+let currentGenre: ShootGenre = 'auto';
+export function setCurrentShootGenre(genre: ShootGenre | undefined): void { currentGenre = isShootGenre(genre) ? genre : 'auto'; }
+export function currentShootGenre(): ShootGenre { return currentGenre; }
 
 /** Frames in review order for a genre: highest first, unscored last, ties keep their order. Never drops one. */
 export function orderForGenre<T extends GenreOrderInput>(frames: readonly T[], genre: ShootGenre): T[] {
