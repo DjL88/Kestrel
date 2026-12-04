@@ -1,4 +1,5 @@
 /** Messages between the V3 engine and its workers. Types only. */
+import type { CubeLut } from '../../core/cubeLut';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { PhotoFraming } from '../../core/photoFraming';
 import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect, V3SubjectResult } from '../contract';
@@ -219,6 +220,9 @@ export interface NativeStageAnswer { type: 'native-staged'; ask: number; buffer?
  * Sent to each edit worker before any job where it cannot start its own tone helpers (the app shells): the page has
  * started them and hands over one end of a channel to each (tonePool.ts `portHelper`). Never queued or answered.
  */
+/** Not a job: a .cube table a recipe refers to (src/core/cubeLut.ts), sent once to each edit worker before the first job that needs it. */
+export interface LutMessage { type: 'lut'; lut: CubeLut }
+
 export interface EditHelperPorts { type: 'helper-ports'; ports: MessagePort[] }
 
 export type EditJob = AnalyseJob | AdoptJob | OutlineJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;

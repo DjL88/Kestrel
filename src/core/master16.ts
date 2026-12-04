@@ -8,6 +8,7 @@ import { applyCaptureDetailRgb16, deconvolutionParams, deconvolutionReach, valid
 import { applyFringe, hasFringeEdit, validDefringe, validLateralCa } from './fringe';
 import { applyLensCorrection, hasLensCorrection, validLens } from './lensCorrection';
 import { applyHeal, validHeal } from './heal';
+import { applyLutRgb16, cleanLutRef } from './cubeLut';
 import { applyFinishingRgb16, validGrain, validVignette } from './finishing';
 import { validWhiteBalance } from './asShotWhite';
 import { applyGlowRgb16, hasGlow, validGlow } from './glow';
@@ -131,6 +132,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     if (edit.lens !== undefined && !validLens(edit.lens)) return 'The saved lens correction is invalid, so no 16-bit TIFF was made.';
     if (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) return 'The saved colour edge correction is invalid, so no 16-bit TIFF was made.';
     if (edit.defringe !== undefined && !validDefringe(edit.defringe)) return 'The saved fringe removal is invalid, so no 16-bit TIFF was made.';
+    if (edit.lut !== undefined && !cleanLutRef(edit.lut)) return 'The saved LUT reference is invalid, so no 16-bit TIFF was made.';
     if (edit.glow !== undefined && !validGlow(edit.glow)) return 'The saved glow is invalid, so no 16-bit TIFF was made.';
     if (edit.zoomBurst !== undefined && !validZoomBurst(edit.zoomBurst)) return 'The saved zoom burst is invalid, so no 16-bit TIFF was made.';
     if (edit.grain !== undefined && !validGrain(edit.grain)) return 'The saved grain is invalid, so no 16-bit TIFF was made.';
@@ -635,6 +637,7 @@ export function finishBeforeToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageE
 export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
   applyDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
+  applyLutRgb16(image.data, edit.lut);
   applyGlowRgb16(image.data, image.width, image.height, edit.glow);
   applyZoomBurstRgb16(image.data, image.width, image.height, edit.zoomBurst);
   applyFinishingRgb16(image.data, image.width, image.height, edit);
