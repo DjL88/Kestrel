@@ -18,6 +18,7 @@ import { dragOverride, planShape } from '../../../core/shareShapes';
 import type { ShapeOverride } from '../../../core/v3Framing';
 import type { V3Photo } from '../../contract';
 import { Icon } from '../Icons';
+import { SegmentedRadio } from '../SegmentedRadio';
 import { photoBase, photoFacts, sourceCut, WHOLE, type PhotoBase } from '../sharePlan';
 import { sharePlace } from '../placeWords';
 import { T, num, say } from '../text';
@@ -474,24 +475,22 @@ export function CarouselPanelControls({ settings, onSettings, picks, footer, mar
   const howWords = { wide: T.carouselOneWide, grid: T.carouselGrid, several: T.carouselSeveral } as const;
   return (
     <div className="v3-share-carousel-panel">
-      <div className="v3-share-seg v3-share-seg-stack" role="radiogroup" aria-label={T.carouselHow}>
-        {(['wide', 'grid', 'several'] as const).map((how) => (
-          <button key={how} type="button" role="radio" aria-checked={settings.how === how} title={how === 'grid' ? T.carouselGridTip : howWords[how]}
-            onClick={() => set({ how, offset: null, active: 0 })} data-testid={`v3-share-how-${how}`}>
-            {howWords[how]}
-          </button>
-        ))}
-      </div>
+      <SegmentedRadio label={T.carouselHow} value={settings.how} stacked
+        options={(['wide', 'grid', 'several'] as const).map((how) => ({
+          value: how, label: howWords[how], title: how === 'grid' ? T.carouselGridTip : howWords[how], testId: `v3-share-how-${how}`,
+        }))}
+        onChange={(how) => set({ how, offset: null, active: 0 })} />
       {settings.how === 'grid' && (
         <>
-          <div className="v3-share-seg" role="radiogroup" aria-label={T.carouselGrid}>
-            {COMMON_GRIDS.map((g) => (
-              <button key={`${g.rows}x${g.cols}`} type="button" role="radio" aria-checked={rows === g.rows && cols === g.cols} title={say('gridSizeTip', { rows: g.rows, cols: g.cols })}
-                onClick={() => setGrid(g.rows, g.cols)} data-testid={`v3-share-grid-${g.rows}x${g.cols}`}>
-                {say('gridSize', { rows: g.rows, cols: g.cols })}
-              </button>
-            ))}
-          </div>
+          <SegmentedRadio label={T.carouselGrid} value={`${rows}x${cols}`}
+            options={COMMON_GRIDS.map((g) => ({
+              value: `${g.rows}x${g.cols}`, label: say('gridSize', { rows: g.rows, cols: g.cols }),
+              title: say('gridSizeTip', { rows: g.rows, cols: g.cols }), testId: `v3-share-grid-${g.rows}x${g.cols}`,
+            }))}
+            onChange={(value) => {
+              const preset = COMMON_GRIDS.find((g) => `${g.rows}x${g.cols}` === value);
+              if (preset) setGrid(preset.rows, preset.cols);
+            }} />
           <div className="v3-row v3-share-count">
             <span>{T.gridRows}</span>
             <button type="button" className="v3-button v3-small" aria-label={T.gridFewerRows} title={T.gridFewerRows} disabled={rows <= MIN_GRID || (rows - 1) * cols < 2} onClick={() => setGrid(rows - 1, cols)}>−</button>
@@ -514,13 +513,9 @@ export function CarouselPanelControls({ settings, onSettings, picks, footer, mar
         </div>
       )}
       <h3 className="v3-small-heading">{T.carouselShape}</h3>
-      <div className="v3-share-seg" role="radiogroup" aria-label={T.carouselShape}>
-        {(['45', '11', '916'] as const).map((shape) => (
-          <button key={shape} type="button" role="radio" aria-checked={settings.shape === shape} onClick={() => set({ shape, offset: null })}>
-            {shape === '45' ? '4:5' : shape === '11' ? '1:1' : '9:16'}
-          </button>
-        ))}
-      </div>
+      <SegmentedRadio label={T.carouselShape} value={settings.shape}
+        options={([{ value: '45', label: '4:5' }, { value: '11', label: '1:1' }, { value: '916', label: '9:16' }] as const)}
+        onChange={(shape) => set({ shape, offset: null })} />
       {settings.how === 'wide' && (
         <label className="v3-check">
           <input type="checkbox" checked={settings.keepOff} onChange={(event) => set({ keepOff: event.currentTarget.checked, offset: null })} />
