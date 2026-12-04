@@ -98,15 +98,20 @@ for (const size of SIZES) {
         await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
         problems.push(...await layoutProblems(page, `Edit › ${tab}`));
       }
-      const tools = await page.locator('[data-more-tool]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-more-tool')!));
+      const more = page.getByTestId('v3-more');
+      await expect(more.getByRole('button')).toHaveCount(9);
+      const tools = await more.locator('[data-more-tool]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-more-tool')!));
       for (const tool of tools) {
-        await page.getByRole('tab', { name: /^More/ }).first().click();
-        const row = page.locator(`[data-more-tool="${tool}"]`);
-        if (!(await row.isVisible())) continue;
-        await row.click();
-        problems.push(...await layoutProblems(page, `Edit › More › ${tool}`));
-        const back = page.getByTestId('v3-tool-back');
-        if (await back.isVisible()) await back.click(); else await page.keyboard.press('Escape');
+        await test.step(`Check More › ${tool}`, async () => {
+          const row = more.locator(`[data-more-tool="${tool}"]`);
+          await row.click();
+          // Check that the pointer click actually opened the tool, including rows by the histogram.
+          const back = page.getByTestId('v3-tool-back');
+          await expect(back).toBeVisible();
+          problems.push(...await layoutProblems(page, `Edit › More › ${tool}`));
+          await back.click();
+          await expect(row).toBeFocused();
+        });
       }
 
       // Share, Jobs and Settings.
