@@ -960,7 +960,7 @@ export function createV3Engine(): V3Engine {
     for (const { n, saved } of pending) {
       if (copiesOf(root).some((copy) => copy.copyNumber === n)) continue;
       const rec = addCopy(root, n, saved);
-      if (rec.photo.picked && rec.restoredRecipe && !needsRedraw(rec)) queueEdit(rec, false);
+      if (rec.photo.picked && rec.restoredRecipe && !needsRedraw(rec) && autoQueueAllowed(rec)) queueEdit(rec, false);
     }
     scheduleRegroup();
   };
@@ -1056,7 +1056,8 @@ export function createV3Engine(): V3Engine {
     if (rec.photo.stage !== 'measured' || rec.touched.edit) { rec.editRestored = false; return; }
     if (!rec.photo.picked) return; // not a pick now: edited if it is picked again by hand
     rec.editRestored = false;
-    if (waitingForEdit(rec)) queueEdit(rec, false);
+    // Unticked "Auto edit all": a reopened pick waits to be opened, prepared by hand, not edited in the background.
+    if (waitingForEdit(rec) && autoQueueAllowed(rec)) queueEdit(rec, false);
   };
 
   // ---------------------------------------------------------------- measure pool
@@ -2460,20 +2461,27 @@ export function createV3Engine(): V3Engine {
     changed();
   };
 
+  /**
+   * Edit by hand: the batch stops after the photo it is on (its receipt says it was stopped and counts only what was
+   * really edited), and nothing else waits in the background. Each pick not prepared yet is prepared by hand. Edits
+   * already made stay, each still undoable.
+   */
+  const stopAutoEditing = () => {
+    if (editJobId) stopJob(editJobId);
+    for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+    for (const rec of recs) {
+      if (!rec.photo.picked || !editable(rec) || rec.history || preparing(rec)) continue;
+      setRoute(rec, true);
+    }
+  };
+
+  /** Unticked "Auto edit all": no pick is edited automatically in the background (owner, 4 Dec). */
+  const autoQueueAllowed = (_rec: Rec) => autoByDefault;
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
-    if (!auto) {
-      // Edit by hand: the batch stops after the photo it is on (its receipt says it was stopped and counts only what was
-      // really edited), and nothing else waits in the background. Each pick not prepared yet is prepared by hand.
-      if (editJobId) stopJob(editJobId);
-      for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
-      for (const rec of recs) {
-        if (!rec.photo.picked || !editable(rec) || rec.history || preparing(rec)) continue;
-        setRoute(rec, true);
-      }
-      return;
-    }
+    if (!auto) { stopAutoEditing(); return; }
     // Auto edit all: every pick, including those opened as shot by hand and not touched since (Auto is applied to each,
     // one Undo step). A pick with hand changes keeps them, and its route.
     for (const rec of recs) {
@@ -2509,7 +2517,17 @@ export function createV3Engine(): V3Engine {
   };
 
   /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
-  const setEditRoute = (auto: boolean) => { autoByDefault = auto !== false; };
+  /**
+   * The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet.
+   * Unticking it is authoritative (owner, 4 Dec: "unticking auto-edit doesn't seem to stop auto-edit"): a running
+   * "Editing your best" stops after the photo it is on and nothing more waits in the background. Ticking it again
+   * starts nothing by itself; "Edit 50 picks" does.
+   */
+  const setEditRoute = (auto: boolean) => {
+    const on = auto !== false;
+    autoByDefault = on;
+    if (!on) stopAutoEditing();
+  };
 
   const editNow = (id: string) => {
     const rec = byId.get(id);
