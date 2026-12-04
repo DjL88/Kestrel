@@ -20,6 +20,7 @@ import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horiz
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
 import { addWays, driveIcon, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
 import { useDriveStates } from './DrivesSection';
+import { useOnline } from './useAccount';
 import { pickFromGoogleDrive } from '../../providers/cloudPhotoSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import type { V3Snapshot } from '../contract';
@@ -87,7 +88,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   const states = useDriveStates();
   const connected = onAddLinked ? DRIVES.filter((kind) => states[kind] === 'signedIn') : [];
   const [lastUsed, setLastUsed] = useState(readLastWay);
-  const ways = addWays({ canPickFolders: folders, connected, lastUsed });
+  const online = useOnline();
+  const ways = addWays({ canPickFolders: folders, connected, lastUsed, online });
   const [browsing, setBrowsing] = useState<DriveKind | null>(null);
   /** Google Drive: Google's own Picker in its window; what it says while that is open, or why it did not open. */
   const [picking, setPicking] = useState<{ kind: DriveKind; text: 'addWayPicking' | 'addWayPickFailed' } | null>(null);
