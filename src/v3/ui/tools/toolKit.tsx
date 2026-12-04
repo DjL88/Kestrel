@@ -1,5 +1,5 @@
 /**
- * Small shared parts of the P6b More tools: the tool frame ("‹ More", the title, Esc goes back one level), a one-line
+ * Small shared parts of the P6b More tools: the tool frame ("‹ Tools", the title, Esc goes back one level), a one-line
  * tooltip that also reaches screen readers and keyboard focus, and a slider that drafts while it moves and commits once
  * when it is let go (one Undo step).
  */
@@ -26,8 +26,8 @@ export function ToolFrame({ title, tip, onBack, children, testId }: { title: str
   return (
     <section className="v3-tool" data-testid={testId} aria-label={title} onKeyDown={onKeyDown}>
       <header className="v3-tool-head">
-        <button ref={back} type="button" className="v3-button v3-small v3-tool-back" onClick={onBack} aria-label={T.toolsBackLabel} data-testid="v3-tool-back">
-          <span aria-hidden="true">‹ </span>{T.toolsBack}
+        <button ref={back} type="button" className="v3-button v3-small v3-tool-back" onClick={onBack} aria-label={T.toolsBackToToolsLabel} data-testid="v3-tool-back">
+          <span aria-hidden="true">‹ </span>{T.toolsBackToTools}
         </button>
         <h3 className="v3-tool-title">{title}</h3>
       </header>

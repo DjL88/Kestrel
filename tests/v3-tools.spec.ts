@@ -133,7 +133,7 @@ async function goToPhoto(page: Page, name: string) {
 }
 
 async function openMore(page: Page) {
-  await page.getByRole('tab', { name: /^More/ }).click();
+  await page.getByRole('tab', { name: /^Tools/ }).click();
   await expect(page.getByTestId('v3-more-tools')).toBeVisible();
 }
 
@@ -165,7 +165,7 @@ test('More lists the tools; the curve point moves with the keyboard, one Undo st
   await expect(curve).toHaveAttribute('data-points', '[[0,0],[1,1]]');
   await page.getByTestId('v3-curve-add').click();
   await expect(page.getByTestId('v3-curve-point')).toHaveCount(3);
-  await expect(page.getByRole('tab', { name: /^More/ })).toContainText('Changed', { timeout: 30_000 });
+  await expect(page.getByRole('tab', { name: /^Tools/ })).toContainText('Changed', { timeout: 30_000 });
 
   const middle = page.getByTestId('v3-curve-point').nth(1);
   await middle.focus();
@@ -214,7 +214,7 @@ test('Colour mixer: eight named colours; End goes to the top, Backspace back to 
   await page.keyboard.press('End');
   await expect(saturation).toHaveValue('100');
   await expect(bands.nth(1)).toHaveAttribute('aria-label', 'Orange, changed', { timeout: 30_000 });
-  await expect(page.getByRole('tab', { name: /^More/ })).toContainText('Changed');
+  await expect(page.getByRole('tab', { name: /^Tools/ })).toContainText('Changed');
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
   await shot(page, 'mixer');
 
@@ -263,7 +263,7 @@ test('Spot heal: a spot placed by keyboard covers the dust in the exact picture;
   await expect.poll(() => exactSeq(page), { timeout: 60_000 }).toBeGreaterThan(seq);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
   await expect.poll(brightness, { timeout: 60_000 }).toBeLessThan(before - 40);
-  await expect(page.getByRole('tab', { name: /^More/ })).toContainText('Changed');
+  await expect(page.getByRole('tab', { name: /^Tools/ })).toContainText('Changed');
   await shot(page, 'heal');
 
   await page.getByTestId('v3-heal-next').click();
@@ -336,9 +336,9 @@ test('Copy to similar: same camera within 15 minutes, asks first, then the simil
   await expect(page.getByTestId('v3-copy-done')).toHaveText('Copied to 1. Undo works on each.');
 
   await goToPhoto(page, 'tools-2.jpg');
-  await expect(page.getByRole('tab', { name: /^More/ })).toContainText('Changed');
+  await expect(page.getByRole('tab', { name: /^Tools/ })).toContainText('Changed');
   await goToPhoto(page, 'tools-3.jpg');
-  await expect(page.getByRole('tab', { name: /^More/ })).not.toContainText('Changed');
+  await expect(page.getByRole('tab', { name: /^Tools/ })).not.toContainText('Changed');
 });
 
 test('Detail at 100% opens the photo at 100% round the subject', async ({ page }) => {

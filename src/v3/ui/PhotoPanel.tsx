@@ -1,6 +1,6 @@
 /**
  * The Edit panel: five fixed tabs at the top, the tool in between, and the histogram fixed at the foot (always shown on a
- * computer and tablet; on a phone a slim strip switched on under More). The tabs: Auto | Adjust | Masks | Frame | More, that
+ * computer and tablet; on a phone a slim strip switched on under More). The tabs: Auto | Adjust | Masks | Frame | Tools, that
  * never reorder or rename. A tab holding changes on this photo shows a dot, and "Changed" for screen readers, in space it
  * always keeps (so no tab ever changes width). Auto is open at rest.
  * Alt+1…5 opens a tab; the arrow keys move along the tab row.
@@ -25,7 +25,7 @@ import { T, say, type TextKey } from './text';
 export type SheetHeight = 'peek' | 'half' | 'full';
 export const SHEET_HEIGHTS: readonly SheetHeight[] = ['peek', 'half', 'full'];
 
-const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabMore' };
+const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabTools' };
 const AUTO_MASKS = new Set(AUTO_MASK_IDS);
 /** Recipe fields set from More's tools (Tone curve, Colour mixer, Colour grading, Effects, Spot heal), not Adjust. */
 const MORE_FIELDS = new Set(['curve', 'mixer', 'heal', 'grade', 'dehaze', 'vignette', 'grain', 'glow', 'zoomBurst']);

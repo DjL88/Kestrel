@@ -14,7 +14,7 @@ const listed = {
 
 async function openStyles(page: Page) {
   await openEdit(page, 1);
-  await page.getByRole('tab', { name: /^More/ }).click();
+  await page.getByRole('tab', { name: /^Tools/ }).click();
   await page.getByTestId('v3-more-styles').click();
   await expect(page.getByTestId('v3-tool-styles')).toBeVisible();
 }

@@ -59,7 +59,7 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   await page.getByRole('button', { name: /^Edit 4 picks?\b/ }).first().click();
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
-  for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'More']) {
+  for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'Tools']) {
     await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
     await scan(page, `Edit · ${tab}`, seen);
   }
