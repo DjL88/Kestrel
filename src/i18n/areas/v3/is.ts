@@ -289,4 +289,20 @@ export const is: AreaTranslation<typeof source> = {
   errorHeading: "Eitthvað fór úrskeiðis",
   errorBody: "Frumritin þín eru örugg. Hladdu síðunni aftur inn til að halda áfram.",
   reload: "Endurhlaða",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Lykilorð",
+  keywordsPlaceholder: "Bæta við lykilorðum",
+  tipKeywords: "Skildu lykilorð að með kommum. Flokkaðu svona: Fuglar > Sjófuglar. Leitaðu að keyword:Fuglar.",
+  keywordRemove: "Fjarlægja lykilorðið {name}",
+  collectionsLabel: "Söfn",
+  collectionRemove: "Fjarlægja úr {name}",
+  tipCollectionShow: "Leitaðu að in:\"{name}\" til að sjá safnið.",
+  bulkTags: "Lykilorð og söfn…",
+  tipBulkTags: "Bættu lykilorðum eða safni við valdar myndir. Frumritin breytast ekki.",
+  bulkTagsHeading: "Lykilorð og söfn · {count}",
+  bulkTagsCollection: "Bæta við safn",
+  bulkTagsCollectionPlaceholder: "Heiti safns",
+  bulkTagsApply: "Bæta við",
+  bulkTagsDone: "Uppfærðar myndir: {count}",
 };

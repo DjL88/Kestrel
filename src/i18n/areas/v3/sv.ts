@@ -289,4 +289,20 @@ export const sv: AreaTranslation<typeof source> = {
   errorHeading: "Något gick fel",
   errorBody: "Dina original är säkra. Ladda om sidan för att fortsätta.",
   reload: "Ladda om",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Nyckelord",
+  keywordsPlaceholder: "Lägg till nyckelord",
+  tipKeywords: "Skilj nyckelord med kommatecken. Gruppera så här: Fåglar > Kungsfiskare. Sök på keyword:Fåglar.",
+  keywordRemove: "Ta bort nyckelordet {name}",
+  collectionsLabel: "Samlingar",
+  collectionRemove: "Ta bort från {name}",
+  tipCollectionShow: "Sök på in:\"{name}\" för att se samlingen.",
+  bulkTags: "Nyckelord och samlingar…",
+  tipBulkTags: "Lägg till nyckelord eller en samling för de valda bilderna. Originalen ändras inte.",
+  bulkTagsHeading: "Nyckelord och samlingar · {count}",
+  bulkTagsCollection: "Lägg till i en samling",
+  bulkTagsCollectionPlaceholder: "Samlingens namn",
+  bulkTagsApply: "Lägg till",
+  bulkTagsDone: "Uppdaterade bilder: {count}",
 };

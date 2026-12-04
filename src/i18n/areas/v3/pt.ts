@@ -289,4 +289,20 @@ export const pt: AreaTranslation<typeof source> = {
   errorHeading: "Algo correu mal",
   errorBody: "Os seus originais estão seguros. Recarregue a página para continuar.",
   reload: "Recarregar",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Palavras-chave",
+  keywordsPlaceholder: "Adicionar palavras-chave",
+  tipKeywords: "Separe as palavras-chave com vírgulas. Para agrupar: Aves > Guarda-rios. Pesquise keyword:Aves.",
+  keywordRemove: "Remover a palavra-chave {name}",
+  collectionsLabel: "Coleções",
+  collectionRemove: "Remover de {name}",
+  tipCollectionShow: "Pesquise in:\"{name}\" para ver a coleção.",
+  bulkTags: "Palavras-chave e coleções…",
+  tipBulkTags: "Adicione palavras-chave ou uma coleção às fotos escolhidas. Os originais não mudam.",
+  bulkTagsHeading: "Palavras-chave e coleções · {count}",
+  bulkTagsCollection: "Adicionar a uma coleção",
+  bulkTagsCollectionPlaceholder: "Nome da coleção",
+  bulkTagsApply: "Adicionar",
+  bulkTagsDone: "Fotos atualizadas: {count}",
 };
