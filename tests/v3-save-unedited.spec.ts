@@ -7,13 +7,17 @@ import { closeSaveSettings, openSaveSettings } from './v3-share-helpers';
 interface Probe extends Window { __inflightV3: { engine: V3Engine } }
 
 for (const format of ['JPEG', '16-bit TIFF']) {
-  test(`exports an unedited pick at source size as ${format} without Auto or opening Edit`, async ({ page }) => {
+  test(`exports an unedited pick at source size as ${format} without Auto or opening Edit`, async ({ page }, info) => {
     await page.goto('/v3.html?v3speed=1');
     await expect(page.getByTestId('v3-heading')).toBeVisible();
     const W = 3001, H = 2001; // larger than the 2,560 px review copy
     await addEditPhotos(page, 1, { width: W, height: H });
+    // On touch the desktop photo panel is hidden; Select exposes the same action.
+    const phone = info.project.name === 'phone';
+    if (phone) await page.getByRole('button', { name: 'Select', exact: true }).tap();
     await page.getByTestId('v3-tile').first().click();
-    await page.getByRole('button', { name: /Add to picks/i }).first().click();
+    const picking = phone ? page.getByTestId('v3-selection-bar') : page;
+    await picking.getByRole('button', { name: /Add to picks/i }).first().click();
     const photo = () => page.evaluate(() => {
       const photo = (window as unknown as Probe).__inflightV3.engine.snapshot().photos[0];
       return { status: photo.edit.status, recipe: !!photo.edit.recipe };
