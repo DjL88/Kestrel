@@ -147,18 +147,26 @@ pub fn develop_rgb16_recovery_from(bytes: &[u8], ev: f32, mut default: ImageBuff
     };
     let ev = ev.max(-crate::scene_develop::RECOVERY_MAX_EV);
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+    let orientation = settled.as_ref().map_or_else(|| raw.orientation.to_u16(), |settings| settings.orientation(&raw));
+    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    let half_size = ((frame_w / 2) as u32, (frame_h / 2) as u32);
+    let turned = (5..=8).contains(&orientation);
+    let upright_half = if turned { (half_size.1, half_size.0) } else { half_size };
+    if default.dimensions() != upright_half || half_size.0 == 0 || half_size.1 == 0 {
+        return develop_rgb16_recovery(bytes, ev, true);
+    }
+    let full = if turned { (frame_h as u32, frame_w as u32) } else { (frame_w as u32, frame_h as u32) };
+    if !crate::highlight_fill::needs_recovery(&default) {
+        return Ok((default, full));
+    }
     let lens = correct_sensor(bytes, &mut raw);
     let base = crate::scene_develop::Look::for_camera_look();
     let darker = crate::scene_develop::Look { baseline_ev: base.baseline_ev + ev, ..base };
     let Some(mut dark) = develop_corrected(&raw, &lens, &darker, true)? else { return develop_rgb16_recovery(bytes, ev, true) };
-    look.apply(&mut dark);
-    let orientation = settled.as_ref().map_or_else(|| raw.orientation.to_u16(), |settings| settings.orientation(&raw));
-    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
-    let (w, h) = dark.dimensions();
-    if (w as usize, h as usize) != (frame_w / 2, frame_h / 2) || (w as usize) >= frame_w {
+    if dark.dimensions() != half_size {
         return develop_rgb16_recovery(bytes, ev, true);
     }
-    let full = if (5..=8).contains(&orientation) { (frame_h as u32, frame_w as u32) } else { (frame_w as u32, frame_h as u32) };
+    look.apply(&mut dark);
     drop(raw);
     // Every step of the fill is per pixel or reads the whole picture's histogram, so filling the upright pictures gives
     // the same result as filling before turning them.
@@ -182,28 +190,30 @@ pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(Imag
     let ev = ev.max(-crate::scene_develop::RECOVERY_MAX_EV);
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
     let lens = correct_sensor(bytes, &mut raw);
+    let (_, _, frame_size) = crate::scene_develop::picture_frame(&raw);
+    let default = match develop_as_shot_settled(bytes, &raw, &lens, half)? {
+        // The fill cannot change this picture. Use the corrected As shot pixels,
+        // not sensor maxima or the embedded preview, so borderline output stays identical.
+        Some((display, settings)) if !crate::highlight_fill::needs_recovery(&display) => {
+            let orientation = settings.orientation(&raw);
+            drop(raw);
+            return Ok(upright_recovery_result(display, orientation, frame_size, half));
+        }
+        default => default,
+    };
+
     let base = crate::scene_develop::Look::for_camera_look();
     let darker = crate::scene_develop::Look { baseline_ev: base.baseline_ev + ev, ..base };
-    // The default develop first. At half size its camera look is the one fitted on the half-size camera-look develop,
-    // which is exactly the look the darker pass needs: reused, so the half-size recovery is two develops, not three.
-    // At full size the look is still fitted on the half-size develop, so the export and the editing copy match.
-    //
-    // The darker develop does not need the look until it is applied, so on native builds it runs beside the default one
-    // (rayon; one thread in WebAssembly, where this is the same work in sequence). It is made for the camera look, the
-    // usual case; a file without one is developed again with Kestrel's own look, lowered alike, as before.
+    // At half size reuse the settled look; at full size fit on the half-size picture as before.
+    // Work that is still required for clipped photos may run in parallel on native.
     let own = crate::scene_develop::Look { baseline_ev: crate::scene_develop::Look::default().baseline_ev + ev, ..Default::default() };
-    // At full size, the look's half-size fit runs beside them too.
     let fit_half = || if half { None } else {
         crate::camera_look::embedded_preview(bytes).and_then(|preview| {
             let fitted_on = develop_corrected(&raw, &lens, &base, true).ok().flatten()?;
             crate::camera_look::fit(&fitted_on, &preview)
         })
     };
-    let (default, (darker_dev, fitted)) = rayon::join(
-        || develop_as_shot_settled(bytes, &raw, &lens, half),
-        || rayon::join(|| develop_corrected(&raw, &lens, &darker, half), fit_half),
-    );
-    let default = default?;
+    let (darker_dev, fitted) = rayon::join(|| develop_corrected(&raw, &lens, &darker, half), fit_half);
     let look = match (&default, half) {
         (Some((_, settled)), true) if settled.for_camera_look => settled.camera_look.clone(),
         (_, true) => None,
@@ -222,12 +232,17 @@ pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(Imag
         Some((mut default, settings)) => { crate::highlight_fill::fill_highlights(&mut default, &rgb16); (default, settings.orientation(&raw)) }
         None => (rgb16, raw.orientation.to_u16()),
     };
-    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    drop(raw);
+    Ok(upright_recovery_result(rgb16, orientation, frame_size, half))
+}
+
+fn upright_recovery_result(
+    rgb16: ImageBuffer<Rgb<u16>, Vec<u16>>, orientation: u16, (frame_w, frame_h): (usize, usize), half: bool,
+) -> (ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)) {
     let (w, h) = rgb16.dimensions();
     let full = if half && (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
     let full = if (5..=8).contains(&orientation) { (full.1, full.0) } else { full };
-    drop(raw);
-    Ok((apply_orientation(rgb16, orientation), full))
+    (apply_orientation(rgb16, orientation), full)
 }
 
 /// How far a recovery develop would lower this RAW's exposure (EV, 0 to -3; 0 = nothing recorded above white).
@@ -919,6 +934,18 @@ mod tests {
             checked += 1;
         }
         eprintln!("{checked} real files: recovery from the kept default = recovery develop");
+    }
+
+    #[test]
+    fn recovery_of_an_unclipped_raw_keeps_both_16_bit_sizes_exact() {
+        let bytes = include_bytes!("../../../tests/fixtures/synthetic-z8.dng");
+        for half in [true, false] {
+            let (default, full) = super::develop_rgb16_sized(bytes, half).unwrap();
+            assert!(!crate::highlight_fill::needs_recovery(&default));
+            let (recovered, reported_size) = super::develop_rgb16_recovery(bytes, -1.0, half).unwrap();
+            assert_eq!(reported_size, full);
+            assert!(recovered.as_raw() == default.as_raw(), "half={half}");
+        }
     }
 
     #[test]

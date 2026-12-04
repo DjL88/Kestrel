@@ -25,10 +25,19 @@ pub const FILL_TOP: f64 = 0.985;
 /// Pixels below this (in both develops) fit the brightness curve.
 const FIT_BELOW: f64 = 0.93;
 const BINS: usize = 512;
+const MIN_WHITE_PIXELS: usize = 64;
 
 #[inline]
 fn luma(p: [u16; 3]) -> f64 {
     (0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64) / 65535.0
+}
+
+/// Whether the default reaches the minimum white population required by the fill.
+pub(crate) fn needs_recovery(default: &Rgb16) -> bool {
+    default.as_raw().chunks_exact(3)
+        .filter(|p| luma([p[0], p[1], p[2]]) >= FILL_FULL)
+        .take(MIN_WHITE_PIXELS)
+        .count() == MIN_WHITE_PIXELS
 }
 
 #[inline]
@@ -67,7 +76,7 @@ fn fit_curve(default: &Rgb16, recovery: &Rgb16) -> Option<Curve> {
         for i in 0..BINS { sum[i] += s[i]; count[i] += c[i]; white[i] += wh[i]; }
     }
     let total_white: u64 = white.iter().sum();
-    if total_white < 64 {
+    if total_white < MIN_WHITE_PIXELS as u64 {
         return None; // nothing blown: nothing to fill
     }
     // Mean default luma per recovery bin, made monotone; empty bins take the last value.
@@ -166,6 +175,23 @@ mod tests {
         let b = out.get_pixel(181, 10).0[0] as i32;
         assert!((a - b).abs() > 20, "texture: {a} vs {b}");
         assert!(out.get_pixel(199, 10).0[0] < 65535);
+    }
+
+    #[test]
+    fn preflight_matches_fill_at_the_exact_white_population_boundary() {
+        for n in [0, 1, 63, 64, 65] {
+            let default = pic(128, 2, |x, y| {
+                if y == 0 && x < n { [64552; 3] }
+                else if y == 0 { [64551; 3] }
+                else { [65535, 32768, 32768] } // saturated red alone is not a white pixel
+            });
+            let recovery = pic(128, 2, |x, _| [32000 + (x % 4) as u16; 3]);
+            let mut out = default.clone();
+            let needs = needs_recovery(&default);
+            assert_eq!(needs, n >= 64, "{n} white pixels");
+            assert_eq!(fill_highlights(&mut out, &recovery), needs);
+            if !needs { assert_eq!(out, default); }
+        }
     }
 
     #[test]
