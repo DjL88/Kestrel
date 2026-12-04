@@ -12,6 +12,7 @@
  * the built-in similar-colour selection.
  */
 import { gradeHueFamily } from '../../../core/colourGrade';
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { COLOUR_POP_CHOICES, COLOUR_POP_WIDTH, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
 import { defaultOval, ovalFromDrag, visibleCentre } from '../../../core/ovalPlacement';
@@ -97,7 +98,7 @@ let lastSelected: { photo: string; mask: string } | null = null;
 const placementFor = (area: Mask | null | undefined): PlaceMode | null =>
   area?.kind === 'radial' ? 'oval' : area?.kind === 'linear' ? 'gradient' : area?.kind === 'brush' ? 'brush' : null;
 
-export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
+export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen, actionsHost }: EditTabSlotProps) {
   const tell = useSay();
   const settings = useV3Settings();
   const coverageId = useId();
@@ -409,6 +410,26 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     </>
   );
 
+  const actions = selected && (
+    <div className="v3-panel-actions" role="group" aria-label={nameOf(selected)} data-testid="v3-mask-actions">
+      {confirmRemove ? (
+        <>
+          <span data-testid="v3-mask-confirm">{say('maskRemoveConfirm', { name: nameOf(selected) })}</span>
+          <button type="button" className="v3-button" data-testid="v3-mask-remove-yes"
+            onClick={() => { const n = numberOf(selected.id); select(null); commit(removeLayer(masks, selected.id), say('histMaskRemoved', { n })); }}>
+            {T.maskRemove}
+          </button>
+          <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(false)}>{T.cancel}</button>
+        </>
+      ) : (
+        <>
+          <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(true)} data-testid="v3-mask-remove">{T.maskRemove}</button>
+          <button type="button" className="v3-primary" onClick={() => select(null)} data-testid="v3-mask-done">{T.frameDone}</button>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <div className="v3-masks" data-testid="v3-masks" data-processing={processing ? "yes" : "no"}>
       {processing && <p className="v3-hint" role="status" data-testid="v3-mask-processing">{photo.edit.status === "queued" ? T.statusQueued : say("summaryWorking", { done: 0, total: 1 })}</p>}
@@ -669,24 +690,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             </fieldset>
           )}
 
-          {/* Sticky action bar (as on Frame): Remove (confirmed, one Undo step) and Done stay in view however long the area is. */}
-          <div className="v3-panel-actions" role="group" aria-label={nameOf(selected)} data-testid="v3-mask-actions">
-            {confirmRemove ? (
-              <>
-                <span data-testid="v3-mask-confirm">{say('maskRemoveConfirm', { name: nameOf(selected) })}</span>
-                <button type="button" className="v3-button" data-testid="v3-mask-remove-yes"
-                  onClick={() => { const n = numberOf(selected.id); select(null); commit(removeLayer(masks, selected.id), say('histMaskRemoved', { n })); }}>
-                  {T.maskRemove}
-                </button>
-                <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(false)}>{T.cancel}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(true)} data-testid="v3-mask-remove">{T.maskRemove}</button>
-                <button type="button" className="v3-primary" onClick={() => select(null)} data-testid="v3-mask-done">{T.frameDone}</button>
-              </>
-            )}
-          </div>
+          {actionsHost && actions ? createPortal(actions, actionsHost) : actions}
         </section>
       )}
     </div>

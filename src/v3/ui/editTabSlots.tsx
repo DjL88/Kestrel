@@ -41,6 +41,8 @@ export interface EditTabSlotProps {
   onCommit: () => void;
   /** Ask the canvas to route pen and mouse strokes to this tab (null gives the photo back to pan and zoom). */
   setPen: (pen: PhotoPen | null) => void;
+  /** On a touch sheet, pin mask actions outside the scrolling tool body. */
+  actionsHost?: HTMLElement | null;
 }
 
 /** P6a's tab bodies (Adjust, Masks, Frame, More with History). Auto is P5's own tab and is not listed. */
