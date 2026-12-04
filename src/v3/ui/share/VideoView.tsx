@@ -275,8 +275,8 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
 }
 
 /** The Video panel (desktop dock) or sheet (phone). */
-export function VideoPanelControls({ settings, onSettings, preview, photo, phone, support, mark = null }: {
-  settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview; photo: V3Photo; phone: boolean; support: VideoSupport;
+export function VideoPanelControls({ settings, onSettings, onReset, preview, photo, phone, support, mark = null }: {
+  settings: VideoSettings; onSettings: (s: VideoSettings) => void; onReset?: () => void; preview: VideoPreview; photo: V3Photo; phone: boolean; support: VideoSupport;
   mark?: CarouselMark | null;
 }) {
   const plan = preview.plan && preview.plan.ok ? preview.plan : null;
@@ -339,6 +339,7 @@ export function VideoPanelControls({ settings, onSettings, preview, photo, phone
       <p className="v3-muted v3-small">{phone ? T.videoSilentPhone : T.videoSilent}</p>
       {support.state === 'checking' && <p className="v3-muted v3-small" role="status">{T.videoChecking}</p>}
       {support.state === 'no' && <p className="v3-small" role="status" data-testid="v3-video-unsupported"><Icon name="warning" size={14} /> {T.videoNoEncoder}</p>}
+      {onReset && <button type="button" className="v3-button v3-small" title={T.videoResetDefaults} onClick={onReset} data-testid="v3-video-reset-defaults">{T.videoResetDefaults}</button>}
     </div>
   );
 }

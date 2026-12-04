@@ -165,6 +165,7 @@ Enregistrer le PDF · {size}
 Non enregistré : un cadre serait agrandi.
 Le PDF ne peut pas encore imprimer les cadres tournés ou découpés ni la légende : enregistrez cette page en JPEG.
 Vidéo enregistrée. Originaux intacts.
+Rétablir les réglages par défaut
 `,
   de: `
 Video
@@ -308,6 +309,7 @@ PDF speichern · {size}
 Nicht gespeichert: ein Rahmen würde vergrößert.
 Das PDF kann gedrehte oder zugeschnittene Rahmen und Bildunterschriften noch nicht drucken: Speichere diese Seite als JPEG.
 Video gespeichert. Originale unberührt.
+Auf Standard zurücksetzen
 `,
   es: `
 Vídeo
@@ -451,6 +453,7 @@ Guardar PDF · {size}
 No guardado: un marco se ampliaría.
 El PDF aún no puede imprimir marcos girados o recortados ni un pie de foto: guarda esta página como JPEG.
 Vídeo guardado. Originales intactos.
+Restablecer valores predeterminados
 `,
   it: `
 Video
@@ -594,6 +597,7 @@ Salva PDF · {size}
 Non salvato: una cornice verrebbe ingrandita.
 Il PDF non può ancora stampare cornici ruotate o sagomate né una didascalia: salva questa pagina come JPEG.
 Video salvato. Originali intatti.
+Ripristina predefiniti
 `,
   pt: `
 Vídeo
@@ -737,6 +741,7 @@ Guardar PDF · {size}
 Não guardado: uma moldura seria ampliada.
 O PDF ainda não consegue imprimir molduras rodadas ou recortadas nem uma legenda: guarde esta página como JPEG.
 Vídeo guardado. Originais intactos.
+Repor predefinições
 `,
   nl: `
 Video
@@ -880,6 +885,7 @@ PDF bewaren · {size}
 Niet bewaard: een kader zou worden vergroot.
 De pdf kan gedraaide of gevormde kaders en een bijschrift nog niet afdrukken: bewaar deze pagina als JPEG.
 Video bewaard. Originelen onaangeroerd.
+Standaardwaarden herstellen
 `,
   da: `
 Video
@@ -1023,6 +1029,7 @@ Gem PDF · {size}
 Ikke gemt: en ramme ville blive forstørret.
 PDF'en kan endnu ikke udskrive drejede eller formede rammer eller en billedtekst: gem siden som JPEG.
 Video gemt. Originaler urørte.
+Nulstil til standard
 `,
   sv: `
 Video
@@ -1166,6 +1173,7 @@ Spara PDF · {size}
 Inte sparad: en ram skulle förstoras.
 PDF:en kan ännu inte skriva ut vridna eller formade ramar eller en bildtext: spara sidan som JPEG.
 Video sparad. Originalen orörda.
+Återställ standard
 `,
   nb: `
 Video
@@ -1309,6 +1317,7 @@ Lagre PDF · {size}
 Ikke lagret: en ramme ville blitt forstørret.
 PDF-en kan ennå ikke skrive ut roterte eller formede rammer eller en bildetekst: lagre siden som JPEG.
 Video lagret. Originalene urørt.
+Tilbakestill til standard
 `,
   fi: `
 Video
@@ -1452,6 +1461,7 @@ Tallenna PDF · {size}
 Ei tallennettu: kehys suurennettaisiin.
 PDF ei vielä osaa tulostaa käännettyjä tai muotoiltuja kehyksiä eikä kuvatekstiä: tallenna sivu JPEG-muodossa.
 Video tallennettu. Alkuperäiset koskemattomia.
+Palauta oletukset
 `,
   is: `
 Myndband
@@ -1595,6 +1605,7 @@ Vista PDF · {size}
 Ekki vistað: rammi yrði stækkaður.
 PDF-skjalið getur ekki enn prentað snúna eða mótaða ramma né myndatexta: vistaðu síðuna sem JPEG.
 Myndband vistað. Frumrit ósnert.
+Endurstilla sjálfgildi
 `,
   cy: `
 Fideo
@@ -1738,6 +1749,7 @@ Cadw PDF · {size}
 Heb ei gadw: byddai ffrâm yn cael ei chwyddo.
 Ni all y PDF argraffu fframiau wedi'u troi neu eu siapio na chapsiwn eto: cadwch y dudalen hon fel JPEG.
 Fideo wedi'i gadw. Y gwreiddiolion heb eu cyffwrdd.
+Ailosod i’r rhagosodiadau
 `,
   ga: `
 Físeán
@@ -1881,6 +1893,7 @@ Sábháil PDF · {size}
 Níor sábháladh: mhéadófaí fráma.
 Ní féidir leis an PDF frámaí casta nó múnlaithe ná fotheideal a phriontáil fós: sábháil an leathanach seo mar JPEG.
 Físeán sábháilte. Na bunleaganacha gan teagmháil.
+Athshocraigh go réamhshocruithe
 `,
   gd: `
 Bhidio
@@ -2024,6 +2037,7 @@ Sàbhail PDF · {size}
 Cha deach a shàbhaladh: rachadh frèam a mheudachadh.
 Chan urrainn don PDF frèaman air an tionndadh no air an cumadh no fo-thiotal a chlò-bhualadh fhathast: sàbhail an duilleag seo mar JPEG.
 Bhidio air a shàbhaladh. Na tùsail gun bhuntainn.
+Till gu na bun-roghainnean
 `,
 };
 

@@ -49,7 +49,10 @@ import { countFiles, saveCollage, saveCollagePdf, sharePrintJpeg, startCarouselS
 import { pdfCheck } from '../collageEdit';
 import { cameraDetailsFor, cameraDetailsPatch, rememberSave, useKeptShares, useLastSave, useShareHistory, useSharePrefs } from './shareState';
 import { useReducedMotion } from '../useMedia';
-import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
+import { picturesFor } from '../videoPlan';
+import { useShareView, useVideoFor } from './shareView';
+import { shareKey } from '../shareKeep';
+import { restoredPhotoKey } from '../../engine/projectBackup';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
 import { startVideoJob, videoSupport } from './videoSave';
 import { useCloudSave } from './CloudConfirm';
@@ -127,9 +130,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
   const ready = useMemo(() => picks.filter(exportableByDefault), [picks]);
   const allIds = useMemo(() => picks.map((p) => p.id), [picks]);
-  const [mode, setMode] = useState<Mode>('formats');
+  const [mode, setMode] = useShareView<Mode>('mode', 'formats');
   const videoModeButton = useRef<HTMLButtonElement>(null);
-  const [currentId, setCurrentId] = useState<string | null>(startId);
+  const [currentId, setCurrentId] = useShareView<string | null>('current', startId ?? null);
+  useEffect(() => { if (startId) setCurrentId(startId); }, [startId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (currentId && picks.some((p) => p.id === currentId)) onCurrent?.(currentId); }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = Math.max(0, picks.findIndex((p) => p.id === currentId));
   const current = picks[index] ?? null;
@@ -142,9 +146,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   // Each photo's set-up comes back after a reload, and every change is kept (shareKeep.ts).
   useKeptShares(picks, storedDoc);
   const lastSave = useLastSave();
-  const [tab, setTab] = useState<FinishTab>('overlay');
-  const [scope, setScope] = useState<ApplyScope>('selected');
-  const [focus, setFocus] = useState<string | null>('frame');
+  const [tab, setTab] = useShareView<FinishTab>('tab', 'overlay');
+  const [scope, setScope] = useShareView<ApplyScope>('scope', 'selected');
+  const [focus, setFocus] = useShareView<string | null>('focus', 'frame');
   // Finishing targets are a selection for this editing session, not a Save or Undo preference.
   const [finishSelection, setFinishSelection] = useState<ReadonlyMap<string, readonly string[]>>(() => new Map());
   /** Copy on a shape: its text and watermark, kept while Share is open, to paste on other shapes and photos. */
@@ -155,10 +159,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const wheres = useRef(new Map<string, { text: PartWhere | null; mark: PartWhere | null }>());
   const [adding, setAdding] = useState(false);
   const [print, setPrint] = useState<{ name: string; shape: string; make: (signal: AbortSignal) => Promise<Blob> } | null>(null);
-  const [which, setWhich] = useState<'this' | 'all'>('all');
-  const [carousel, setCarousel] = useState<CarouselSettings>(DEFAULT_CAROUSEL);
-  const [collage, setCollage] = useState<CollageState | null>(null);
-  const [video, setVideo] = useState<VideoSettings>(DEFAULT_VIDEO);
+  const [which, setWhich] = useShareView<'this' | 'all'>('which', 'all');
+  const [carousel, setCarousel] = useShareView<CarouselSettings>('carousel', DEFAULT_CAROUSEL);
+  const [collage, setCollage] = useShareView<CollageState | null>('collage', null);
+  const [video, setVideo, resetVideo] = useVideoFor(current ? (current.backupProjectId ? restoredPhotoKey(current.backupProjectId, shareKey(current)) : shareKey(current)) : null);
   const [support, setSupport] = useState<VideoSupport>({ state: 'checking' });
   const reducedMotion = useReducedMotion();
   const [saveSettings, setSaveSettings] = useState(false);
@@ -592,7 +596,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     stage = <CarouselView settings={carousel} onSettings={setCarousel} current={current} picks={picks} phone={phone} mark={shareMark} />;
   } else if (mode === 'video') {
     title = T.videoTitle;
-    panel = <VideoPanelControls settings={video} onSettings={setVideo} preview={videoPreview} photo={current} phone={phone} support={support} mark={shareMark} />;
+    panel = <VideoPanelControls settings={video} onSettings={setVideo} onReset={resetVideo} preview={videoPreview} photo={current} phone={phone} support={support} mark={shareMark} />;
     stage = <VideoView settings={video} onSettings={setVideo} preview={videoPreview} rows={videoRows} phone={phone} reducedMotion={reducedMotion} mark={shareMark} />;
   } else {
     title = T.shareModeCollage;
