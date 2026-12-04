@@ -43,7 +43,7 @@ const send = (message: EditJob | EditHostMessage) => (g.onmessage as (event: { d
 const answer = async (job: number, ms = 20_000): Promise<EditReply> => {
   const start = Date.now();
   for (;;) {
-    const found = replies.find((r) => r.job === job && r.type !== 'started' && r.type !== 'progress');
+    const found = replies.find((r) => r.job === job && r.type !== 'started' && r.type !== 'progress' && r.type !== 'tile-part');
     if (found) return found;
     if (Date.now() - start > ms) throw new Error(`no answer to job ${job}`);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -145,6 +145,39 @@ test('the edit worker: helpers only where the host can start them, and a cancell
         assert.deepEqual(reply.tiles.map(({ rect, bitmap }) => [rect, bitmap.width, bitmap.height]), [[rects[0], 8, 8]]);
       }
     } finally {
+      send({ type: 'forget', detailOnly: true, id });
+      delete g.ImageData;
+      delete g.createImageBitmap;
+    }
+  });
+
+  await t.test('the first transferable arrives while the second bitmap is still being made', async () => {
+    const id = 'stream';
+    assert.equal((await answer(open(id))).type, 'detail-ready');
+    g.ImageData = class { constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {} };
+    let conversions = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    g.createImageBitmap = async (image: { width: number; height: number }) => {
+      if (++conversions === 2) await held;
+      return { width: image.width, height: image.height };
+    };
+    const rects = [{ x: 32, y: 0, width: 16, height: 16 }, { x: 0, y: 0, width: 16, height: 16 }];
+    const job = (nextJob += 1);
+    const parts = () => replies.filter((r): r is Extract<EditReply, { type: 'tile-part' }> => r.job === job && r.type === 'tile-part');
+    try {
+      send({ type: 'tile', id, job, recipe, rects, stream: true });
+      const start = Date.now();
+      while (conversions < 2 && Date.now() - start < 2000) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.deepEqual(parts().map((part) => part.rect), [rects[0]]);
+      assert.equal(replies.some((reply) => reply.job === job && reply.type === 'tiles'), false);
+      release();
+      const terminal = await answer(job);
+      assert.equal(terminal.type, 'tiles');
+      if (terminal.type === 'tiles') assert.deepEqual(terminal.tiles, []);
+      assert.deepEqual(parts().map((part) => part.rect), rects);
+    } finally {
+      release();
       send({ type: 'forget', detailOnly: true, id });
       delete g.ImageData;
       delete g.createImageBitmap;

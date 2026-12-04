@@ -381,13 +381,28 @@ async function tiles(job: DetailTilesJob) {
   if (!detail || detail.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   const started = performance.now();
-  const held = detail.holds, full = { width: detail.width, height: detail.height };
-  const made = detail.tiles(job.recipe, job.rects, job.step ?? 1, (rects) => regionCovers(held, rects, full));
+  const session = detail, held = session.holds, full = { width: session.width, height: session.height };
+  const made = session.iterateTiles(job.recipe, job.rects, job.step ?? 1, (rects) => regionCovers(held, rects, full));
   if (made === 'outside') { post({ type: 'outside', job: job.job, id: job.id }); return; }
   if (!made) { detail = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
-  const out: { rect: (typeof made)[number]['rect']; bitmap: ImageBitmap }[] = [];
-  for (const tile of made) out.push({ rect: tile.rect, bitmap: await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height) });
-  post({ type: 'tiles', job: job.job, id: job.id, tiles: out, ms: performance.now() - started }, out.map((t) => t.bitmap));
+  const out: { rect: DetailTilesJob['rects'][number]; bitmap: ImageBitmap }[] = [];
+  let sent = false;
+  try {
+    for (const tile of made) {
+      const bitmap = await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height);
+      if (detail !== session) {
+        bitmap.close();
+        post({ type: 'superseded', job: job.job });
+        return;
+      }
+      if (job.stream) post({ type: 'tile-part', job: job.job, id: job.id, rect: tile.rect, bitmap }, [bitmap]);
+      else out.push({ rect: tile.rect, bitmap });
+    }
+    post({ type: 'tiles', job: job.job, id: job.id, tiles: out, ms: performance.now() - started }, out.map((t) => t.bitmap));
+    sent = true; // ownership moved to the page
+  } finally {
+    if (!sent) for (const tile of out) tile.bitmap.close();
+  }
 }
 
 async function exportOne(job: ExportJob) {
