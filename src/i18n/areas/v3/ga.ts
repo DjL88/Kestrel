@@ -289,4 +289,20 @@ export const ga: AreaTranslation<typeof source> = {
   errorHeading: "Chuaigh rud éigin mícheart",
   errorBody: "Tá do bhunchóipeanna slán. Athlódáil an leathanach le leanúint ort.",
   reload: "Athlódáil",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Eochairfhocail",
+  keywordsPlaceholder: "Cuir eochairfhocail leis",
+  tipKeywords: "Cuir camóga idir focail. Le grúpáil: Éin > Cruidín. Cuardaigh keyword:Éin.",
+  keywordRemove: "Bain an eochairfhocal {name}",
+  collectionsLabel: "Bailiúcháin",
+  collectionRemove: "Bain as {name}",
+  tipCollectionShow: "Cuardaigh in:\"{name}\" chun an bailiúchán a fheiceáil.",
+  bulkTags: "Eochairfhocail agus bailiúcháin…",
+  tipBulkTags: "Cuir eochairfhocail nó bailiúchán leis na grianghraif roghnaithe. Ní athraítear na bunleaganacha.",
+  bulkTagsHeading: "Eochairfhocail agus bailiúcháin · {count}",
+  bulkTagsCollection: "Cuir le bailiúchán",
+  bulkTagsCollectionPlaceholder: "Ainm an bhailiúcháin",
+  bulkTagsApply: "Cuir leis",
+  bulkTagsDone: "Grianghraif nuashonraithe: {count}",
 };

@@ -1,4 +1,5 @@
 import { noticeAfterClear } from '../ui/utils/noticeTiming';
+import { setCurrentShootGenre } from '../../core/shootGenre';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { applyImportBatch, createImportHandoff, readPendingImport, writePendingImport, type ImportBatch, type ImportHandoff } from './importHandoff';
@@ -4256,12 +4257,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           return false;
         }
         if (!started || stale()) { if (started) stopLiveFolder(); return false; }
+        setCurrentShootGenre(choice.genre); // X9: orders this shoot's suggestions; in memory only
         liveLook.current = look;
         setLiveLookName(look?.name ?? null);
         if (choice.room && canOpenShootRoom()) void shootRoom.open(title);
         return true;
       },
-      stopLiveShoot: () => { liveStartToken.current++; stopLiveFolder(); shootRoom.close(); },
+      stopLiveShoot: () => { liveStartToken.current++; setCurrentShootGenre('auto'); stopLiveFolder(); shootRoom.close(); },
     } : {}),
     importDroppedPhotos: (files) => { if (files.length) void importPhotos(files); },
     backUpProjectNow: () => {

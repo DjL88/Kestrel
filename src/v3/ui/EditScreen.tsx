@@ -12,6 +12,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { copiedEdit, setCopiedEdit } from './editClipboard';
+import { readLightroomPreset } from '../../core/lightroomPreset';
+import { namedStep } from './historyStore';
 import { skyClipFromPreview, burstSharpness, type Rgba } from './checksInput';
 import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
@@ -288,6 +290,21 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     if (engine.copyEditTo(from, [id]) > 0) tell('info', T.msgEditPasted);
   };
 
+  // Lightroom develop preset (.xmp): only the sliders Kestrel has are applied, as one named Undo step; every setting
+  // not applied is named in the message (src/core/lightroomPreset.ts). The file is only read, never written.
+  const presetInput = useRef<HTMLInputElement>(null);
+  const applyLrPreset = async (file: File) => {
+    if (!id) return;
+    const read = readLightroomPreset(await file.text());
+    if ('error' in read) { tell('info', T.lrPresetUnreadable); return; }
+    const name = read.name ?? file.name.replace(/\.xmp$/i, '');
+    const left = read.unmapped.join(', ');
+    const count = Object.keys(read.values).length;
+    if (!count) { tell('info', say('lrPresetNothing', { name, left })); return; }
+    namedStep(engine, id, say('lrPresetStep', { name }), () => engine.updateRecipe(id, read.values));
+    tell('done', left ? say('lrPresetApplied', { name, count, left }) : say('lrPresetAppliedAll', { name, count }));
+  };
+
   useRegisterCommands({
     'photo.next': (phase) => { if (phase === 'press' && !grid) go(1); },
     'photo.prev': (phase) => { if (phase === 'press' && !grid) go(-1); },
@@ -435,6 +452,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     { id: 'fullScreen', label: fullScreen ? T.fullScreenExit : T.fullScreen, icon: fullScreen ? 'collapse' : 'expand', keys: 'F', onPick: toggleFullScreen },
     { id: 'copyEdit', label: T.ctxCopyEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyC', macKeys), lineBefore: true, onPick: copyEdit },
     { id: 'pasteEdit', label: T.ctxPasteEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyV', macKeys), onPick: pasteEdit },
+    { id: 'lrPreset', label: T.ctxApplyLrPreset, icon: 'copy', onPick: () => presetInput.current?.click() },
     { id: 'makeCopy', label: T.copyMake, icon: 'add', keys: chordLabel('Mod+Quote', macKeys), disabled: current.stage !== 'measured', onPick: makeCopy },
     { id: 'export', label: T.shareThisPhoto, icon: 'export', lineBefore: true, onPick: onExport },
   ];
@@ -497,6 +515,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         </div>
       </DockLayout>
 
+      <input ref={presetInput} type="file" accept=".xmp" hidden aria-hidden="true" tabIndex={-1} data-testid="v3-lr-preset-input"
+        onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void applyLrPreset(file); }} />
       {menuAt && <ContextMenu at={menuAt} items={photoMenu} label={T.ctxPhotoMenu} onClose={closeMenu} testId="v3-photo-menu" />}
       {grid && (
         <PicksGrid picks={picks} currentId={current.id} onChoose={setCurrentId} onClose={() => setGrid(false)}>

@@ -14,6 +14,7 @@ import { commit, newShareDoc, redo, seedPhotos, startHistory, undo, type PhotoSh
 import type { V3ExportFormat, V3Photo } from '../../contract';
 import { indexedDbBackend } from '../../engine/persistence';
 import { restoredPhotoKey } from '../../engine/projectBackup';
+import { resetShareView } from './shareView';
 import { SHARE_DB, SHARE_STORE, openShareKeep, shareKey, type ShareKeep } from '../shareKeep';
 
 let history: ShareHistory = startHistory(newShareDoc());
@@ -87,7 +88,7 @@ export function useLastSave(): string[] | null {
 }
 
 /** For tests and Start again: a fresh document. */
-export function resetShare() { history = startHistory(newShareDoc()); looked.clear(); lastSaveIds = null; changed(); }
+export function resetShare() { history = startHistory(newShareDoc()); looked.clear(); lastSaveIds = null; resetShareView(); changed(); }
 
 /**
  * The watermark library (V2's WatermarkLibrary): the person's own logos (PNG or SVG) and signatures, kept in this

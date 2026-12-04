@@ -289,4 +289,20 @@ export const nl: AreaTranslation<typeof source> = {
   errorHeading: "Er ging iets mis",
   errorBody: "Je originelen zijn veilig. Laad de pagina opnieuw om verder te gaan.",
   reload: "Opnieuw laden",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Trefwoorden",
+  keywordsPlaceholder: "Trefwoorden toevoegen",
+  tipKeywords: "Scheid trefwoorden met komma's. Om te groeperen: Vogels > IJsvogel. Zoek op keyword:Vogels.",
+  keywordRemove: "Trefwoord {name} verwijderen",
+  collectionsLabel: "Verzamelingen",
+  collectionRemove: "Uit {name} verwijderen",
+  tipCollectionShow: "Zoek op in:\"{name}\" om de verzameling te zien.",
+  bulkTags: "Trefwoorden en verzamelingen…",
+  tipBulkTags: "Voeg trefwoorden of een verzameling toe aan de gekozen foto's. De originelen blijven ongewijzigd.",
+  bulkTagsHeading: "Trefwoorden en verzamelingen · {count}",
+  bulkTagsCollection: "Toevoegen aan een verzameling",
+  bulkTagsCollectionPlaceholder: "Naam van de verzameling",
+  bulkTagsApply: "Toevoegen",
+  bulkTagsDone: "Bijgewerkte foto's: {count}",
 };

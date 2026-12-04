@@ -1,3 +1,4 @@
+import type { ShootGenre } from './shootGenre';
 import { FTP_INBOX_PORT, FTP_INBOX_USER, ftpInboxPassword } from './ftpInboxPassword';
 
 /**
@@ -8,7 +9,11 @@ import { FTP_INBOX_PORT, FTP_INBOX_USER, ftpInboxPassword } from './ftpInboxPass
 export interface FtpCredentials { user: string; password: string; port: number }
 /** 'wifi': the camera's own Wi-Fi link (PTP/IP, src/core/ptpIp.ts); 'ftp': the camera sends to InFlight's FTP inbox. */
 export type LiveShootSource = 'ftp' | 'folder' | 'usb' | 'wifi';
-export interface LiveShootChoice { source: LiveShootSource; lookId: string | null; room: boolean }
+export interface LiveShootChoice {
+  source: LiveShootSource; lookId: string | null; room: boolean;
+  /** X9: this shoot's genre (src/core/shootGenre.ts). Per shoot only: never saved, so the next shoot starts on Auto. */
+  genre?: ShootGenre;
+}
 
 export const FTP_CREDENTIALS_KEY = 'kestrel.liveShoot.ftp.v1';
 export const LIVE_SHOOT_CHOICE_KEY = 'kestrel.liveShoot.choice.v1';

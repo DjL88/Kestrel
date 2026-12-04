@@ -201,7 +201,7 @@ test('right-click on the photo: a menu at the pointer with its keys; Esc closes 
   await canvas.click({ button: 'right' });
   const menu = page.getByTestId('v3-photo-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveCount(8);
+  await expect(menu.getByRole('menuitem')).toHaveCount(9); // includes Apply Lightroom preset
   await expect(page.getByTestId('v3-ctx-before')).toBeFocused(); // the first item takes focus, so the keys work at once
   await expect(page.getByTestId('v3-ctx-copyEdit')).toContainText(/Ctrl\+Shift\+C|Cmd\+Shift\+C/);
   await page.keyboard.press('Escape');

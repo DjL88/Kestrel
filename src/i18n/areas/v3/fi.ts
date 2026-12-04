@@ -289,4 +289,20 @@ export const fi: AreaTranslation<typeof source> = {
   errorHeading: "Jokin meni vikaan",
   errorBody: "Alkuperäiset kuvasi ovat turvassa. Lataa sivu uudelleen jatkaaksesi.",
   reload: "Lataa uudelleen",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Avainsanat",
+  keywordsPlaceholder: "Lisää avainsanoja",
+  tipKeywords: "Erota avainsanat pilkuilla. Ryhmittele näin: Linnut > Kuningaskalastaja. Hae keyword:Linnut.",
+  keywordRemove: "Poista avainsana {name}",
+  collectionsLabel: "Kokoelmat",
+  collectionRemove: "Poista kokoelmasta {name}",
+  tipCollectionShow: "Näet kokoelman haulla in:\"{name}\".",
+  bulkTags: "Avainsanat ja kokoelmat…",
+  tipBulkTags: "Lisää avainsanoja tai kokoelma valituille kuville. Alkuperäiset kuvat eivät muutu.",
+  bulkTagsHeading: "Avainsanat ja kokoelmat · {count}",
+  bulkTagsCollection: "Lisää kokoelmaan",
+  bulkTagsCollectionPlaceholder: "Kokoelman nimi",
+  bulkTagsApply: "Lisää",
+  bulkTagsDone: "Päivitetyt kuvat: {count}",
 };

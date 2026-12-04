@@ -289,4 +289,20 @@ export const fr: AreaTranslation<typeof source> = {
   errorHeading: "Un problème est survenu",
   errorBody: "Vos originaux sont en sécurité. Rechargez la page pour continuer.",
   reload: "Recharger",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Mots-clés",
+  keywordsPlaceholder: "Ajouter des mots-clés",
+  tipKeywords: "Séparez les mots-clés par des virgules. Pour les grouper : Oiseaux > Martin-pêcheur. Cherchez keyword:Oiseaux.",
+  keywordRemove: "Retirer le mot-clé {name}",
+  collectionsLabel: "Collections",
+  collectionRemove: "Retirer de {name}",
+  tipCollectionShow: "Cherchez in:\"{name}\" pour voir la collection.",
+  bulkTags: "Mots-clés et collections…",
+  tipBulkTags: "Ajoutez des mots-clés ou une collection aux photos choisies. Les originaux ne changent pas.",
+  bulkTagsHeading: "Mots-clés et collections · {count}",
+  bulkTagsCollection: "Ajouter à une collection",
+  bulkTagsCollectionPlaceholder: "Nom de la collection",
+  bulkTagsApply: "Ajouter",
+  bulkTagsDone: "Photos mises à jour : {count}",
 };

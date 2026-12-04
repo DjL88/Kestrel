@@ -289,4 +289,20 @@ export const gd: AreaTranslation<typeof source> = {
   errorHeading: "Chaidh rudeigin ceàrr",
   errorBody: "Tha na tùsan agad sàbhailte. Ath-luchdaich an duilleag gus leantainn ort.",
   reload: "Ath-luchdaich",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Faclan-luirg",
+  keywordsPlaceholder: "Cuir faclan-luirg ris",
+  tipKeywords: "Cuir cromagan eadar faclan. Airson buidhnean: Eòin > Eòin-mhara. Lorg keyword:Eòin.",
+  keywordRemove: "Thoir air falbh am facal-luirg {name}",
+  collectionsLabel: "Cruinneachaidhean",
+  collectionRemove: "Thoir air falbh à {name}",
+  tipCollectionShow: "Lorg in:\"{name}\" gus an cruinneachadh fhaicinn.",
+  bulkTags: "Faclan-luirg is cruinneachaidhean…",
+  tipBulkTags: "Cuir faclan-luirg no cruinneachadh ris na dealbhan a thagh thu. Cha tèid na dealbhan tùsail atharrachadh.",
+  bulkTagsHeading: "Faclan-luirg is cruinneachaidhean · {count}",
+  bulkTagsCollection: "Cuir ri cruinneachadh",
+  bulkTagsCollectionPlaceholder: "Ainm a' chruinneachaidh",
+  bulkTagsApply: "Cuir ris",
+  bulkTagsDone: "Dealbhan air an ùrachadh: {count}",
 };

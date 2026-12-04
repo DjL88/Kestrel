@@ -107,16 +107,24 @@ export function laneFor(cls: JobClass, forPhotoOnScreen: boolean): Lane {
   return 'foreground';
 }
 
+/** Foreground jobs that are short and for the photo on screen: an export may queue behind them, never the reverse. */
+const SHORT_FOREGROUND: ReadonlySet<JobClass> = new Set<JobClass>(['adopt', 'render', 'tile', 'proxy', 'encode', 'outline']);
+
 /**
- * The lane for one export file, given the jobs each lane is still running or holding. Exports belong on the background
- * lane, unless it is still busy with the pick queue's edits while the foreground lane is idle: a worker runs one job at a
- * time, so the file the person asked for would wait for that edit after its own full-size slot was granted (a phone save
- * took 12.9 s during "Editing your best", release-candidate walkthrough, 1 Dec 2026). Both lanes run the same worker, so
- * the file is the same, byte for byte. Hand-overs of finished working copies ('adopt', a few milliseconds) count as idle.
+ * The lane for one export file, given the jobs each lane is still running or holding. A worker runs its jobs one at a
+ * time, in the order they were posted, so a file put on the background lane waits for every pick-queue analyse already
+ * posted there, after its own full-size slot was granted (a phone save took 12.9 s during "Editing your best",
+ * release-candidate walkthrough, 1 Dec 2026). So an export never queues behind background analyses:
+ * - background lane empty or only exporting: the background lane, as before;
+ * - background lane holding analyses: the foreground lane, unless the foreground is itself running long work (a 100%
+ *   detail stage, an editNow analyse or another export). Renders and tiles for the photo on screen already waiting run
+ *   first (they were posted first), so the photo on screen is still drawn before the file is made.
+ * Both lanes run the same worker, so the file is the same, byte for byte. Memory is unchanged: the heavy lock still
+ * grants the full-size slot (heavyLock.ts, export files before background edits).
  */
 export function exportLaneFor(foreground: readonly JobClass[], background: readonly JobClass[]): Lane {
-  const foregroundIdle = foreground.every((cls) => cls === 'adopt');
-  return background.length > 0 && foregroundIdle ? 'foreground' : 'background';
+  if (!background.some((cls) => cls === 'analyse')) return 'background';
+  return foreground.every((cls) => SHORT_FOREGROUND.has(cls)) ? 'foreground' : 'background';
 }
 
 /** Interaction state for the drag pause. */
