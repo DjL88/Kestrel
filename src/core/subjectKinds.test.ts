@@ -103,3 +103,35 @@ test('owner, 3 Dec 2026: a boxed bird is not a boat, and is a bird when the labe
   // No bird box: an aircraft label stands, even with a bird label behind it.
   assert.deepEqual(labelsTheSubjectAllows([{ label: 'aircraft', score: 0.09 }, { label: 'bird', score: 0.089 }], none, true)?.map((l) => l.label), ['aircraft', 'bird']);
 });
+
+test('owner, 4 Dec 2026: plants and landscapes fold into Scene unless the plant label is clear', async () => {
+  const { PLANT_CLEAR_COSINE } = await import('./subjectKinds');
+  assert.equal(kindOfLabels([{ label: 'landscape', score: 0.3 }]), 'scene', 'a landscape is a scene');
+  assert.equal(kindOfLabels([{ label: 'plant', score: 0.08 }, { label: 'bird', score: 0.075 }]), 'scene', 'a weak plant is the setting');
+  assert.equal(kindOfLabels([{ label: 'plant' }]), 'scene', 'no score: not clear');
+  assert.equal(kindOfLabels([{ label: 'flower', score: PLANT_CLEAR_COSINE + 0.03 }, { label: 'plant', score: PLANT_CLEAR_COSINE }]), 'flower');
+  assert.equal(kindOfLabels([{ label: 'flower', score: PLANT_CLEAR_COSINE + 0.01 }, { label: 'plant', score: PLANT_CLEAR_COSINE }]), 'scene', 'no clear lead');
+});
+
+test('owner, 4 Dec 2026: a boxed bird is never an insect or a butterfly', async () => {
+  const { labelsTheSubjectAllows } = await import('./subjectKinds');
+  const bird = { label: 'bird', source: 'detector' as const };
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'insect', score: 0.08 }, { label: 'songbird', score: 0.079 }], bird, true)?.map((l) => l.label), ['songbird', 'insect']);
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'butterfly', score: 0.08 }], bird, true), [], 'no bird label: unknown, not a butterfly');
+  const none = { label: null, source: 'focus-point' as const };
+  assert.deepEqual(labelsTheSubjectAllows([{ label: 'butterfly', score: 0.08 }], none, true)?.map((l) => l.label), ['butterfly']);
+});
+
+test('owner, 4 Dec 2026: an insect frame in a burst of birds is a bird; nothing else is guessed', async () => {
+  const { settledKinds } = await import('./subjectKinds');
+  const run = [
+    { id: 'a', groupId: 'g', kind: 'bird' as const }, { id: 'b', groupId: 'g', kind: 'bird' as const },
+    { id: 'c', groupId: 'g', kind: 'insect' as const }, { id: 'd', groupId: 'g', kind: null },
+    { id: 'e', groupId: 'h', kind: 'butterfly' as const }, { id: 'f', groupId: 'h', kind: 'butterfly' as const }, { id: 'i', groupId: 'h', kind: 'bird' as const },
+  ];
+  const out = settledKinds(run);
+  assert.equal(out.get('c'), 'bird');
+  assert.equal(out.get('d'), null, 'no kind stays unknown');
+  assert.equal(out.get('e'), 'butterfly', 'no clear bird majority: unchanged');
+  assert.equal(settledKinds([{ id: 'x', groupId: 'k', kind: 'insect' }, { id: 'y', groupId: 'k', kind: 'bird' }]).get('x'), 'insect', 'too small a run');
+});

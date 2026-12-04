@@ -72,7 +72,7 @@ import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
 import { groupWords, hasSpeciesGuess, pluralSpecies, useSpeciesNames } from './subjectWords';
 import { PackConsentLine } from './PacksSection';
-import { subjectChipWords, subjectOf } from './chooseGroups';
+import { shootKinds, subjectChipWords } from './chooseGroups';
 import { notYetPicked, type ClientPicked } from './clientPicksChoose';
 import { ClientPicksBar } from './ClientPicksBar';
 import './choose.css';
@@ -217,7 +217,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const orderOf = useCallback((photo: V3Photo) => order.get(photo.id) ?? 0, [order]);
   const byId = useMemo(() => new Map(snapshot.photos.map((photo) => [photo.id, photo])), [snapshot.photos]);
   const counts = useMemo(() => filterCounts(snapshot.photos), [snapshot.photos]);
-  const kinds = useMemo(() => kindCounts(snapshot.photos.map((photo) => subjectOf(photo).kind)), [snapshot.photos]);
+  const settled = useMemo(() => shootKinds(snapshot.photos), [snapshot.photos]);
+  const kinds = useMemo(() => kindCounts(snapshot.photos.map((photo) => settled.get(photo.id) ?? null)), [snapshot.photos, settled]);
   const kindShown = subjectKind && kinds.some((k) => k.kind === subjectKind) ? subjectKind : null;
   // Search by file name, camera and lens: before bursts fold, so a matching frame is never hidden behind its stack.
   const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
@@ -227,9 +228,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     // Keep the selected cover only while it still matches, even when the ranking changes in the background.
     return visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId, (photo) =>
       (!search || search.ids.has(photo.id))
-      && (!kindShown || subjectOf(photo).kind === kindShown)
+      && (!kindShown || settled.get(photo.id) === kindShown)
       && (!clientOnly || !clientPicks || clientPicks.ids.has(photo.id)));
-  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks]);
+  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks, settled]);
   // Cull-first: the photo on screen and the next frames in viewing order are measured before the rest of the import.
   useEffect(() => { engine.setCullAhead?.(cullAheadIds(shown.map((p) => p.id), selectedId)); }, [engine, shown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
@@ -680,7 +681,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
             <select value={kindShown ?? ''} data-testid="v3-subject-select"
               onChange={(event) => setSubjectKind((event.currentTarget.value || null) as SubjectKind | null)}>
               <option value="">{T.chFilterAll}</option>
-              {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies); return (
+              {kinds.map(({ kind }) => { const chip = subjectChipWords(kind, snapshot.photos, words, pluralSpecies, settled); return (
                 <option key={kind} value={kind} data-kind={kind} data-testid="v3-subject-chip">
                   {chip.count !== null ? `${chip.label} (${num(chip.count)})` : chip.label}
                 </option>

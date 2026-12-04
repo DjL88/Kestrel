@@ -90,7 +90,8 @@ test('the Subjects chip requires a confident species on every photo', async () =
   const { groupWords } = await import('./subjectWords');
   const { subjectChipWords } = await import('./chooseGroups');
   const words = groupWords();
-  const bird = (name: string | null, sure = true) => ({ found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null },
+  let id = 0;
+  const bird = (name: string | null, sure = true) => ({ id: String(++id), groupId: 'burst', found: { kind: 'bird', labels: ['waterbird'], species: null, subject: null },
     subjectName: name ? { name, sure, source: 'model' } : null }) as unknown as V3Photo;
   const en = (name: string) => pluralSpecies(name, undefined, 'en-GB');
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird(null), bird('White-throated Dipper')], words, en),
@@ -98,4 +99,8 @@ test('the Subjects chip requires a confident species on every photo', async () =
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('White-throated Dipper')], words, en), { label: 'White-throated Dippers', count: 2 });
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper', false), bird(null)], words, en), { label: 'Birds', count: 2 }, 'a "may be" never names it');
   assert.deepEqual(subjectChipWords('bird', [bird('White-throated Dipper'), bird('Grey Wagtail')], words, en), { label: 'Birds', count: 2 });
+  const oddFrame = { ...bird(null), found: { kind: 'insect', labels: ['insect'], species: null, subject: null } } as unknown as V3Photo;
+  const burst = [bird('White-throated Dipper'), bird('White-throated Dipper'), oddFrame];
+  assert.deepEqual(subjectChipWords('bird', burst, words, en), { label: 'Birds', count: 3 }, 'burst context changes the broad kind, never supplies a species');
+  assert.equal(subjectChipWords('insect', burst, words, en).count, 0);
 });

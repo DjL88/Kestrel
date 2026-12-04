@@ -44,10 +44,61 @@ export const SPECIES_SURE_SHARE = 0.85;
 export interface KindLabel { label: string; score?: number }
 export interface SpeciesGuess { common: string; scientific: string; share: number }
 
-/** The kind of the best label (the list is best first), or null when there is no label or it is not one we know. */
+/**
+ * A plant or flower label is kept as its own kind only when it is clear: at least this SigLIP 2 cosine (the reader's own
+ * floor is 0.06, src/core/subjectLabels.ts) and this lead over the next label. Below that it is the setting, a "Scene".
+ * Owner's Windows test, 4 Dec 2026: empty-branch frames from a bird shoot were grouped as "Plants", and Plants, Scenes
+ * and Landscapes overlapped. Not calibrated: conservative cut-offs, like the reader's.
+ */
+export const PLANT_CLEAR_COSINE = 0.12;
+export const PLANT_CLEAR_LEAD = 0.02;
+
+/** Kinds folded into "Scene": a landscape always, a plant or flower unless its label is clear. */
+function foldedKind(kind: SubjectKind, labels: readonly KindLabel[]): SubjectKind {
+  if (kind === 'landscape') return 'scene';
+  if (kind !== 'plant' && kind !== 'flower') return kind;
+  const best = labels[0]?.score, next = labels[1]?.score ?? 0;
+  const clear = typeof best === 'number' && Number.isFinite(best) && best >= PLANT_CLEAR_COSINE && best - next >= PLANT_CLEAR_LEAD;
+  return clear ? kind : 'scene';
+}
+
+/**
+ * The kind of the best label (the list is best first), or null when there is no label or it is not one we know.
+ * Landscapes, and plants or flowers without a clear label, are grouped as "Scene" (see PLANT_CLEAR_COSINE).
+ */
 export function kindOfLabels(labels: readonly KindLabel[] | null | undefined): SubjectKind | null {
   const best = labels?.[0]?.label;
-  return best ? KIND_OF_LABEL[best] ?? null : null;
+  const kind = best ? KIND_OF_LABEL[best] ?? null : null;
+  return kind && labels ? foldedKind(kind, labels) : kind;
+}
+
+/** Small living kinds the whole-frame labels give a small or blurred bird (owner, 4 Dec 2026: kingfishers as Insects). */
+const SMALL_LIVING: ReadonlySet<SubjectKind> = new Set(['insect', 'butterfly']);
+
+/**
+ * Kinds settled across a burst or look-alike run (photos sharing a group id). A frame labelled a small living kind
+ * (insect, butterfly) whose other frames in the same run are, by a clear majority of at least two, one other moving
+ * kind, takes that kind: the run is one subject, and a small or blurred bird reads as an insect. A frame with no kind is
+ * never given one, a run with no clear majority is left as it is, and nothing else is changed. Pure.
+ */
+export function settledKinds<P extends { id: string; groupId?: string | null; kind: SubjectKind | null }>(photos: readonly P[]): Map<string, SubjectKind | null> {
+  const out = new Map<string, SubjectKind | null>();
+  const runs = new Map<string, P[]>();
+  for (const photo of photos) {
+    out.set(photo.id, photo.kind);
+    if (photo.groupId) { const run = runs.get(photo.groupId) ?? []; run.push(photo); runs.set(photo.groupId, run); }
+  }
+  for (const run of runs.values()) {
+    if (run.length < 3) continue;
+    const counts = new Map<SubjectKind, number>();
+    for (const p of run) if (p.kind && isMovingKind(p.kind) && !SMALL_LIVING.has(p.kind)) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
+    const [lead, second] = [...counts].sort((a, b) => b[1] - a[1]);
+    if (!lead || lead[1] < 2 || (second && second[1] * 2 > lead[1])) continue;
+    const small = run.filter((p) => p.kind && SMALL_LIVING.has(p.kind)).length;
+    if (small >= lead[1]) continue;
+    for (const p of run) if (p.kind && SMALL_LIVING.has(p.kind)) out.set(p.id, lead[0]);
+  }
+  return out;
 }
 
 /** Kinds that describe a photo's background or setting rather than a subject the finder boxed. */
@@ -82,6 +133,12 @@ export function labelsTheSubjectAllows<L extends KindLabel>(labels: readonly L[]
   const boxed = subject && (subject.source === 'detector' || subject.source === 'detector-at-focus') ? subject.label?.toLowerCase() ?? null : null;
   if (boxed && FINDER_LIVING.has(boxed)) {
     if (BACKGROUND_KINDS.has(kind) || FINDER_SEES.has(kind) || kind === 'boat') return [];
+    // Owner's Windows test, 4 Dec 2026: kingfishers labelled Insects and Butterflies. The finder boxed a bird: a bird
+    // label among the near-tied ones leads; with none, an insect reading is not claimed (unknown, never a wrong kind).
+    if (boxed === 'bird' && SMALL_LIVING.has(kind)) {
+      const bird = labels.findIndex((label) => KIND_OF_LABEL[label.label] === 'bird');
+      return bird > 0 ? [labels[bird], ...labels.filter((_, i) => i !== bird)] : [];
+    }
     // Owner's Windows test, 3 Dec 2026: birds labelled Aircraft. When a living label is also among the near-tied labels,
     // the finder's box and that label agree, so it leads; a distant aircraft with no living reading keeps its label.
     if (kind === 'aircraft' || kind === 'helicopter') {
