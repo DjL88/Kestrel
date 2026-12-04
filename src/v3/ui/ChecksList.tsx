@@ -7,11 +7,13 @@ import { colourText } from '../../i18n/areas/colour';
 import { updateSettings, useV3Settings } from './settings';
 import { useEffect, useRef, useState } from 'react';
 import { CHECK_STATUS_MARK, type CheckLine, type PhotoCheck } from '../../core/photoChecks';
+import { adviceStep, type EditAdvice } from '../../core/explainEdit';
 import { planSkyFix, type SkyClipReport, type SkyFixPlan } from '../../core/clippedSky';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { shareSaid } from './Histogram';
 import type { OverlayId } from './overlays';
 import { T, known, say, type TextKey } from './text';
+import { language } from '../../i18n/messages';
 
 const CAST: Record<string, TextKey> = { warm: 'castWarm', cool: 'castCool', green: 'castGreen', magenta: 'castMagenta' };
 const FAMILY: Record<string, TextKey> = {
@@ -40,6 +42,18 @@ export function lineText(line: CheckLine): string {
     } else values[name] = value;
   }
   return say(line.key as TextKey, values);
+}
+
+const CONTROL: Record<EditAdvice['field'], TextKey> = { exposure: 'sliderExposure', highlights: 'sliderHighlights', shadows: 'sliderShadows' };
+const signed = new Intl.NumberFormat(language, { signDisplay: 'always', minimumFractionDigits: 1, maximumFractionDigits: 2 });
+
+/** X10: the reason in words with its measured number, and the words of its one step. */
+export function adviceText(advice: EditAdvice): { why: string; apply: string } {
+  const amount = signed.format(advice.delta).replace('-', '\u2212');
+  const values: Record<string, string | number> = { amount };
+  if (advice.values.stops !== undefined) values.stops = advice.values.stops;
+  if (advice.values.share !== undefined) values.share = shareSaid(advice.values.share);
+  return { why: say(advice.key, values), apply: say('explainApply', { control: T[CONTROL[advice.field]], amount }) };
 }
 
 const TITLE: Record<PhotoCheck['id'], TextKey> = { focus: 'checkFocus', light: 'checkLight', colour: 'checkColour' };
@@ -72,6 +86,9 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
                 <p><strong>{T[TITLE[check.id]]}</strong> · <span className="v3-check-word">{known(mark.wordKey)}</span></p>
                 <p>{lineText(check.line)}</p>
                 {check.notes.map((note, index) => <p key={index} className="v3-muted">{lineText(note)}</p>)}
+                {check.advice && recipe && !skyPlan && (
+                  <p data-testid={`v3-check-why-${check.id}`}>{adviceText(check.advice).why}</p>
+                )}
                 {check.id === 'colour' && (
                   <>
                     <label className="v3-switch-row">
@@ -98,6 +115,10 @@ export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
                   <button type="button" className="v3-chip" aria-pressed={showing} onClick={() => onOverlay(check.id)} data-testid={`v3-check-show-${check.id}`}>
                     {showing ? T.checkHide : T.checkShow}
                   </button>
+                )}
+                {check.advice && recipe && !skyPlan && (
+                  <button type="button" className="v3-chip is-strong" data-testid={`v3-check-step-${check.id}`}
+                    onClick={() => onFix(adviceStep(check.advice!, recipe))}>{adviceText(check.advice).apply}</button>
                 )}
                 {skyPlan && (
                   <button type="button" className="v3-chip is-strong" aria-expanded={fixOpen} aria-haspopup="dialog" onClick={() => setFixOpen((open) => !open)}
