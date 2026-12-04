@@ -136,11 +136,10 @@ test('Choose: one Show selector for counts and camera ratings; Group by Camera s
   }
   await expect(filter).toHaveValue('all');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3);
-  await page.getByTestId('v3-choose-more').click();
-  await page.getByTestId('v3-choose-more-menu').locator('[data-group-by="camera"]').click();
-  await expect(page.locator('.v3-segmented [data-group-by="camera"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('v3-group-by').selectOption('camera');
+  await expect(page.getByTestId('v3-group-by')).toHaveValue('camera');
   await expect(page.getByTestId('v3-group-current')).toHaveText('Camera not known');
-  await page.locator('.v3-segmented [data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
   expect(errors).toEqual([]);
 });
 

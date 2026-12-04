@@ -57,7 +57,7 @@ test('Choose keeps the viewed photo through resize and regroup, but reveals on H
     .toBeCloseTo(anchor!.offset, -1);
   await expect(selected).toHaveCount(0);
 
-  await page.getByTestId('v3-groupbar').locator('[data-group-by="none"]').click();
+  await page.getByTestId('v3-group-by').selectOption('none');
   await expect(anchored).toBeInViewport();
   await expect(selected).toHaveCount(0);
 
