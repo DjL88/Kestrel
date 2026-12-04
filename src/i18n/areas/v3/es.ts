@@ -289,4 +289,20 @@ export const es: AreaTranslation<typeof source> = {
   errorHeading: "Algo ha salido mal",
   errorBody: "Tus originales están a salvo. Recarga la página para continuar.",
   reload: "Recargar",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Palabras clave",
+  keywordsPlaceholder: "Añadir palabras clave",
+  tipKeywords: "Separa las palabras clave con comas. Para agruparlas: Aves > Martín pescador. Busca keyword:Aves.",
+  keywordRemove: "Quitar la palabra clave {name}",
+  collectionsLabel: "Colecciones",
+  collectionRemove: "Quitar de {name}",
+  tipCollectionShow: "Busca in:\"{name}\" para ver la colección.",
+  bulkTags: "Palabras clave y colecciones…",
+  tipBulkTags: "Añade palabras clave o una colección a las fotos elegidas. Los originales no cambian.",
+  bulkTagsHeading: "Palabras clave y colecciones · {count}",
+  bulkTagsCollection: "Añadir a una colección",
+  bulkTagsCollectionPlaceholder: "Nombre de la colección",
+  bulkTagsApply: "Añadir",
+  bulkTagsDone: "Fotos actualizadas: {count}",
 };

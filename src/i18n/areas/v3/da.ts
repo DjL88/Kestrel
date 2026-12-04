@@ -289,4 +289,20 @@ export const da: AreaTranslation<typeof source> = {
   errorHeading: "Noget gik galt",
   errorBody: "Dine originaler er i sikkerhed. Genindlæs siden for at fortsætte.",
   reload: "Genindlæs",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Nøgleord",
+  keywordsPlaceholder: "Tilføj nøgleord",
+  tipKeywords: "Adskil nøgleord med kommaer. Gruppér sådan: Fugle > Isfugl. Søg på keyword:Fugle.",
+  keywordRemove: "Fjern nøgleordet {name}",
+  collectionsLabel: "Samlinger",
+  collectionRemove: "Fjern fra {name}",
+  tipCollectionShow: "Søg på in:\"{name}\" for at se samlingen.",
+  bulkTags: "Nøgleord og samlinger…",
+  tipBulkTags: "Tilføj nøgleord eller en samling til de valgte billeder. Originalerne ændres ikke.",
+  bulkTagsHeading: "Nøgleord og samlinger · {count}",
+  bulkTagsCollection: "Tilføj til en samling",
+  bulkTagsCollectionPlaceholder: "Samlingens navn",
+  bulkTagsApply: "Tilføj",
+  bulkTagsDone: "Opdaterede billeder: {count}",
 };
