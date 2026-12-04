@@ -201,6 +201,29 @@ test('Edit by hand and Auto edit all: per pick, across a reload, never a batch l
   sent.length = 0;
   for (const table of tables.values()) table.clear();
 
+  await t.test('unticking Auto edit all while the batch runs stops it; ticking it again starts nothing by itself', async () => {
+    const { engine, id, photo } = await openShoot();
+    for (const name of NAMES) engine.setPicked(id(name), true);
+    holdBackground = true;
+    engine.editPicks({ auto: true });
+    await settle(() => sent.some((s) => s.lane === 'background' && s.job.type === 'analyse'));
+    engine.setEditRoute(false);
+    const job = engine.snapshot().jobs.find((j) => j.kind === 'edit-best')!;
+    assert.equal(job.status, 'stopped', 'the unticked box stops the batch');
+    assert.equal(engine.snapshot().photos.filter((p) => p.edit.status === 'queued').length, 0, 'nothing waits in the background');
+    releaseBackground();
+    await wait(150);
+    assert.equal(sent.filter((s) => s.lane === 'background' && s.job.type === 'analyse').length, 1, 'no more batch photos are analysed');
+    engine.setEditRoute(true);
+    await wait(100);
+    assert.equal(sent.filter((s) => s.lane === 'background' && s.job.type === 'analyse').length, 1, 'ticking it again queues nothing');
+    assert.equal(photo('a.jpg').picked, true, 'picks are untouched');
+    engine.dispose();
+  });
+
+  sent.length = 0;
+  for (const table of tables.values()) table.clear();
+
   await t.test('a pick with no route of its own yet takes the remembered setting the shell gives at start', async () => {
     const { engine, id, photo } = await openShoot();
     engine.setEditRoute(false);
