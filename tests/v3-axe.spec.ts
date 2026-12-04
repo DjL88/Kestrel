@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { openV3SettingsTab } from './v3-menu-helpers';
+import { openV3Keys, openV3SettingsTab } from './v3-menu-helpers';
 import { addEditPhotos } from './v3-edit-helpers';
 
 // Accessibility scan of every V3 place with axe-core (WCAG 2.2 A and AA rules), on the computer and the phone: Add,
@@ -26,12 +26,8 @@ async function place(page: Page, name: 'Add' | 'Choose' | 'Edit' | 'Share') {
 }
 
 async function openSettingsOrKeys(page: Page, which: 'Settings' | 'Keyboard shortcuts') {
-  if (await page.getByTestId('v3-more-menu').count()) {
-    await page.getByTestId('v3-more-menu').click();
-    await page.getByRole('menuitem', { name: which }).click();
-  } else {
-    await page.locator('.v3-rail').getByRole('button', { name: which }).first().click();
-  }
+  if (which === 'Settings') await page.getByTestId('v3-settings-button').first().click();
+  else await openV3Keys(page);
 }
 
 test('axe: no serious or critical accessibility findings in any V3 place', async ({ page }, testInfo) => {
@@ -83,7 +79,7 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await scan(page, 'Settings', seen);
   // Every tab of Settings this device shows (Shortcuts appears with a keyboard: the Escape above was one).
-  for (const tab of ['appearance', 'shortcuts', 'peripherals', 'own'] as const) {
+  for (const tab of ['appearance', 'files', 'learning', 'shortcuts', 'peripherals', 'own', 'about'] as const) {
     if (!(await page.getByTestId(`v3-settings-tab-${tab}`).count()) && !(await page.getByTestId('v3-sheet-back').count())) continue;
     await openV3SettingsTab(page, tab);
     await expect(page.getByTestId(`v3-settings-panel-${tab}`)).toBeVisible();

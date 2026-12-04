@@ -136,7 +136,7 @@ test.skip('with Open InFlight V3 on, the desktop app starts in V3 after a restar
 test('V3 Settings shows Build information: commit, build time and kind of build', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3SettingsTab(page, 'account'); // Build information is at the foot of Settings › Account
+  await openV3SettingsTab(page, 'about'); // Build information is in Settings › About and help
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
@@ -147,7 +147,7 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
 test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3SettingsTab(page, 'account');
+  await openV3SettingsTab(page, 'about');
   await expect(page.getByTestId('v3-build-information')).toBeVisible();
   await openV3SettingsTab(page, 'appearance'); // the graphics choice would be here, under Appearance
   await expect(page.getByTestId('v3-graphics')).toHaveCount(0);

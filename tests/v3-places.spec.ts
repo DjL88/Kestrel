@@ -83,16 +83,14 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
     for (const [name, id] of [['Add', 'add'], ['Choose', 'choose'], ['Edit', 'edit'], ['Export', 'share']] as const) {
       await placeButton(page, name).click();
       await expect.poll(() => currentPlace(page)).toBe(id);
-      await page.getByTestId('v3-more-menu').click();
-      await page.getByRole('menuitem', { name: 'Settings' }).click();
+      await expect(page.getByTestId('v3-settings-button')).toContainText('Settings');
+      await page.getByTestId('v3-settings-button').click();
       await expect(page.getByTestId('v3-settings')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('v3-settings')).toBeHidden();
     }
-    await page.getByTestId('v3-more-menu').click();
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('v3-more-menu-list')).toHaveCount(0);
-    await expect(page.getByTestId('v3-more-menu')).toBeFocused();
+    // Settings is a plain labelled button, not an icon-only menu (the account menu is retired).
+    await expect(page.getByTestId('v3-settings-button')).toHaveText('Settings');
     // Back on a phone goes one place towards Add.
     await placeButton(page, 'Export').click();
     await page.getByTestId('v3-back').click();
@@ -137,11 +135,9 @@ test('Settings › Shortcuts: from the menu and ?, traps focus, Esc gives focus 
   await open(page);
   // A key pressed outside a field means a real keyboard (a phone only offers Shortcuts then).
   await page.keyboard.press('Shift');
-  const menu = page.getByTestId('v3-more-menu');
-  await menu.click();
-  const opener = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
-  await opener.focus();
-  await opener.press('Enter');
+  const menu = page.getByTestId('v3-settings-button').first();
+  await openV3Settings(page);
+  await page.getByTestId('v3-settings-tab-shortcuts').click();
   const settings = page.getByTestId('v3-settings');
   const shortcuts = page.getByTestId('v3-shortcuts');
   await expect(shortcuts).toBeVisible();
@@ -260,7 +256,6 @@ test('reduced motion and calm motion: nothing in the shell has a transition or a
   });
   expect(await longest()).toBe(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
   await openV3SettingsTab(page, 'appearance');
   await page.getByTestId('v3-calm-motion').check();
@@ -434,7 +429,7 @@ test('pencil: a pen press is recognised, the shell switches to 48 px targets, an
   }
   await cdp.detach();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-input', 'pen');
-  const settings = page.getByTestId('v3-more-menu');
+  const settings = page.getByTestId('v3-settings-button').first();
   expect((await settings.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('Control+Comma'); // a mouse click would make the mouse the last input
   await page.getByTestId('v3-settings-tab-account').focus();

@@ -8,7 +8,7 @@ test('photo preparation and file preferences live together, not under Bring your
   const preferences = ['v3-combine-switch', 'v3-prewarm-switch', 'v3-place-in-files'];
 
   await openV3SettingsTab(page, 'own');
-  await expect(sheet.getByRole('heading', { name: 'Your own AI' })).toBeVisible();
+  await expect(sheet.getByTestId('v3-own-ai').getByRole('heading', { name: 'Your own AI' })).toBeVisible();
   for (const id of preferences) await expect(sheet.getByTestId(id)).toHaveCount(0);
 
   await openV3SettingsTab(page, 'appearance');

@@ -21,7 +21,7 @@ const OWN_HELPER = new Set([
   'v2.copilot.runReviewSub', 'v2.settings.tabs.aiProviders', 'v2.settings.aiProviders.intro',
   'v2.settingsMore.aiNotImplemented', 'v2.settingsMore.aiPlanned',
   // Settings › Bring your own: the tab's note names the person's own AI helper.
-  'v3.settingsTabOwnNote',
+  'v3.settingsTabOwnNote', 'v3.settingsTabOwn',
 ]);
 const INFLIGHT_OWN = new Set(['providers.inflight', 'inflightHint', 'inflightSummary', 'errors.signIn']);
 // V3's Settings › Your own AI and Edit › Auto › Second opinion (src/i18n/areas/v3/ownAi.ts) are all about the person's own AI.

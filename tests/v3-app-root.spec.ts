@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockDesktopBridge } from './desktopBridgeMock';
 import { openEdit } from './v3-edit-helpers';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 
 /**
  * InFlight is V3 only (src/core/appEntry.ts): the app's root opens V3, in a browser and in the desktop app (the Tauri
@@ -112,6 +112,7 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   await page.goto('/');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await openV3Settings(page);
+  await openV3SettingsTab(page, 'about');
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);

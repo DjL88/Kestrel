@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function appearance(page: Page) {
-  await page.getByTestId('v3-more-menu').click({ timeout: 15_000 });
-  await page.getByRole('menuitem', { name: 'Settings' }).click({ timeout: 15_000 });
+  await page.getByTestId('v3-settings-button').first().click({ timeout: 15_000 });
   await page.getByTestId('v3-settings-tab-appearance').click();
   const option = page.getByTestId('v3-settings').getByRole('switch', { name: 'Main colours', exact: true });
   await expect(option).toBeVisible();

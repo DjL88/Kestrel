@@ -37,7 +37,7 @@ import { LiveShootSetting } from './LiveShoot';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
 import { ShellIcon } from './ShellIcons';
-import { settingsTabsFor, tabWords, type SettingsTab } from './settingsTabs';
+import { SECTION_TAB, settingsTabsFor, tabWords, type SettingsTab } from './settingsTabs';
 import { ShortcutsSection } from './ShortcutsSection';
 import type { ShellLayout } from './dock/dockRules';
 import {
@@ -89,7 +89,7 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
 };
 
 export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, sync, learning: learningSection, engine, about = null,
-  layout, tab, onTab, keyboard, autoCorrect = null, usage = null, files = null }: {
+  layout, tab, onTab, keyboard, autoCorrect = null, usage = null, files = null, focusId = null }: {
   /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
   about?: AboutPart | null;
   open: boolean;
@@ -105,6 +105,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   usage?: ReactNode;
   /** Settings › Auto Correct (AutoCorrectSection.tsx); the tab shows only when it is given. */
   autoCorrect?: ReactNode;
+  /** A section to put focus on once its tab is open (its heading, or the section's id). */
+  focusId?: string | null;
   /** Optional Copy to section in Settings › Files, where copies of originals and finished edits go. */
   files?: ReactNode;
   onClose: () => void;
@@ -125,15 +127,20 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const tabList = useRef<HTMLDivElement>(null);
   const phone = layout === 'phone';
-  const shown = settingsTabsFor({ layout, keyboard, autoCorrect: autoCorrect !== null, asked: tab });
+  const shown = settingsTabsFor({ layout, keyboard, asked: tab });
   const current: SettingsTab | null = tab && shown.includes(tab) ? tab : phone ? null : 'account';
 
-  // Opened at About (Help › Build information… on the desktop app): bring it into view, calmly.
+  // Opened at a section (Help › Build information…, the cloud offer, Language…): the tab is open, so move focus to the
+  // section's heading. No timer: this runs once the tab's body is drawn.
   useEffect(() => {
-    if (!open || !about) return undefined;
-    const timer = window.setTimeout(() => document.getElementById('v3-set-about')?.scrollIntoView({ block: 'start' }), 0);
-    return () => window.clearTimeout(timer);
-  }, [open, about]);
+    const id = focusId ?? (about ? 'v3-set-about' : null);
+    if (!open || !id || (current && SECTION_TAB[id] && SECTION_TAB[id] !== current)) return;
+    const target = document.getElementById(id);
+    const heading = target?.matches('h2,h3,h4') ? target : target?.querySelector<HTMLElement>('h3') ?? target;
+    if (!heading) return;
+    heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: false });
+  }, [open, about, focusId, current]);
 
   // Learn: the next key pressed (from the device) is that slot's key. Esc cancels. Nothing else sees that key.
   useEffect(() => {
@@ -196,11 +203,6 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           {account}
           {sync}
           {usage}
-          {learningSection}
-          <CloudSection />
-          <StyleLearnSection engine={engine} />
-          <AboutSection open={about} />
-          <BuildInfoSection />
         </>
       );
       case 'appearance': return (
@@ -257,10 +259,24 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           )}
         </>
       );
-      case 'autoCorrect': return autoCorrect;
+      case 'learning': return (
+        <>
+          {learningSection}
+          <StyleLearnSection engine={engine} />
+          {autoCorrect}
+        </>
+      );
+      case 'about': return (
+        <>
+          <AboutSection open={about} />
+          <BuildInfoSection />
+        </>
+      );
       case 'files': return (
         <>
           {files}
+          <CloudSection />
+          <DrivesSection />
           <section className="v3-settings-section" aria-labelledby="v3-set-combine">
             <h3 id="v3-set-combine">{T.combineJob}</h3>
             <Switch label={T.combineSettingsSwitch} hint={T.combineSettingsNote} checked={settings.combinePhotos} testId="v3-combine-switch"
@@ -279,7 +295,12 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           </section>
         </>
       );
-      case 'shortcuts': return <ShortcutsSection isMac={isMac} onDone={onLearnt} />;
+      case 'shortcuts': return (
+        <>
+          {!(layout === 'desktop' || layout === 'wide' || keyboard) && <p className="v3-muted" data-testid="v3-shortcuts-need-keyboard">{T.shortcutsNeedKeyboard}</p>}
+          <ShortcutsSection isMac={isMac} onDone={onLearnt} />
+        </>
+      );
       case 'peripherals': return (
         <>
           <p className="v3-muted">{T.peripheralsIntro}</p>
@@ -334,7 +355,6 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       case 'own': return (
         <>
           <AiSection />
-          <DrivesSection />
           <PacksSection open={open} />
         </>
       );
@@ -369,7 +389,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
                 <li key={which}>
                   <button type="button" className="v3-settings-list-item" onClick={() => onTab(which)} data-testid={`v3-settings-tab-${which}`}>
                     <ShellIcon name={words.icon} />
-                    <span className="v3-settings-list-text"><span>{T[words.label]}</span>{(which !== 'files' || files !== null) && <span className="v3-muted">{T[words.note]}</span>}</span>
+                    <span className="v3-settings-list-text"><span>{T[words.label]}</span>{<span className="v3-muted">{T[words.note]}</span>}</span>
                     <ShellIcon name="next" size={18} />
                   </button>
                 </li>

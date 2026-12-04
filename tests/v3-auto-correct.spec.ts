@@ -12,7 +12,7 @@ import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 
 /** Settings is in the account menu on every layout (AccountMenu.tsx). */
 async function openSettings(page: Page) {
-  await openV3SettingsTab(page, 'autoCorrect'); // Auto Correct is its own Settings tab
+  await openV3SettingsTab(page, 'learning'); // Auto Correct sits in the Learning tab
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   const section = page.getByTestId('v3-auto-correct');
   await section.scrollIntoViewIfNeeded();

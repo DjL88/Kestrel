@@ -267,7 +267,7 @@ test('Settings tabs and Shortcuts words: every language drafts every key with th
     }
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).settingsTabShortcuts, settingsTabsDrafts.fr.settingsTabShortcuts);
-  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).settingsTabOwn, 'Bring your own');
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).settingsTabOwn, 'Your own AI');
 });
 
 test('Send to a client for picks: every language drafts every key with the same {placeholders}; the consent says originals stay', () => {
