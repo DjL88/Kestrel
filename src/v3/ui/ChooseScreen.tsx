@@ -243,8 +243,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const gridSections = useMemo<GridSection[]>(() => sections.map(({ group, photos }) => {
     const label = groupName(group, words, pluralSpecies);
     const stats = groupStats(group, byId);
-    const meta = [timeRange(group), say('chGroupMeta', { count: stats.count, best: stats.best })].filter(Boolean).join(' · ');
-    return { id: group.id, label, meta, approximate: group.approximate, photos, ariaLabel: say('chGroupLabel', { name: label, count: stats.count }) };
+    const meta = [timeRange(group), say('chGroupMeta', { photos: photoCount(stats.count), best: stats.best })].filter(Boolean).join(' · ');
+    return { id: group.id, label, meta, approximate: group.approximate, photos, ariaLabel: say('chGroupLabel', { name: label, photos: photoCount(stats.count) }) };
   }), [sections, words, byId, speciesNames]);
 
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
@@ -597,7 +597,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
         <p className="v3-progress-line" data-testid="v3-choose-summary">
           {summaryText
             ? <span title={T.ssTip} aria-label={`${T.ssLabel}: ${summaryText}`} data-testid="v3-shoot-summary">{summaryText}</span>
-            : say('chHeader', { count: total, best: counts.best, look: heldForYou })}
+            : say('chHeader', { photos: photoCount(total), best: counts.best, look: heldForYou })}
           <span className="v3-muted"> · {arriving > 0 || snapshot.importing ? say('measuring', { done: measured, total }) : say('allMeasured', { total: measured })}</span>
           {unreadable > 0 && <span className="v3-muted"> · {say('unreadableCount', { count: unreadable })}</span>}
           {pairs > 0 && <span className="v3-muted" title={T.chTipPairsOnce} data-testid="v3-pairs-once"> · {say('chPairsOnce', { count: pairs })}</span>}

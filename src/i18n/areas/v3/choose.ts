@@ -6,7 +6,7 @@
 
 export const choose = {
   // Header and filters
-  chHeader: "{count} photos · {best} best · {look} to look at",
+  chHeader: "{photos} · {best} best · {look} to look at",
   chFiltersLabel: "Show",
   chFilterBest: "Best",
   chFilterGood: "Good",
@@ -37,8 +37,8 @@ export const choose = {
   chGroupSubject: "Subject {n} (approximate)",
   chGroupNoSubject: "No subject found",
   chGroupAll: "All photos",
-  chGroupMeta: "{count} photos · {best} best",
-  chGroupLabel: "{name}, {count} photos",
+  chGroupMeta: "{photos} · {best} best",
+  chGroupLabel: "{name}, {photos}",
   chRename: "Rename",
   chRenameLabel: "Name for this group",
   chSave: "Save",

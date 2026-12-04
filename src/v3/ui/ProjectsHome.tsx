@@ -273,7 +273,7 @@ function ProjectCard({ record, open, onOpen, onRename, onRemove, onBackUp, onRem
         </span>
         <span className="v3-project-text">
           <strong className="v3-project-name">{project.name}</strong>
-          <span className="v3-muted">{say('shootCounts', { count: project.photoCount, picks: project.flaggedCount })}</span>
+          <span className="v3-muted">{say('shootCounts', { photos: photoCount(project.photoCount), picks: project.flaggedCount })}</span>
           <span className="v3-muted">{say('projectEdited', { when: project.updatedAt })}</span>
           {open && <span className="v3-project-here"><Icon name="right" /> {T.projectOpenHere}</span>}
         </span>
