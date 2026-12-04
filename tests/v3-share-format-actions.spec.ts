@@ -57,6 +57,7 @@ test('Formats actions add and duplicate independently, with one Undo and distinc
     await openSaveSettings(page);
     await page.getByRole('radio', { name: 'This photo' }).click();
     await page.getByRole('radio', { name: 'JPEG', exact: true }).click();
+    await page.getByTestId('v3-share-save-advanced').locator('summary').click();
     await page.getByTestId('v3-share-overlay-copy').uncheck();
     await closeSaveSettings(page);
     const saved: Download[] = [];

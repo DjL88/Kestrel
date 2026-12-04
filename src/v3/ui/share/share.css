@@ -250,3 +250,8 @@
 .v3-share-edit-target[aria-pressed="true"] { border: 2px solid var(--text-primary); }
 .v3-share-card-head:has(.v3-share-edit-target) .v3-share-tick { flex: 1; min-width: 0; }
 .v3-share-card-head:has(.v3-share-edit-target) .v3-share-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Save settings grouped like Settings; rare options folded behind a plain disclosure (owner, 4 Dec 2026). */
+.v3-share-save-sections { gap: 16px; }
+.v3-share-save-advanced > summary, .v3-share-presets > summary { cursor: pointer; min-height: 44px; display: list-item; line-height: 44px; font-weight: 600; }
+.v3-share-save-advanced[open] > summary, .v3-share-presets[open] > summary { margin-bottom: 8px; }

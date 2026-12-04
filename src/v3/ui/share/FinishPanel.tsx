@@ -354,7 +354,9 @@ function OverlayTab({ finish, facts, onChange, onPreview, presets, onPresets, pl
       <NineGrid value={block.at} free={!!block.free} label={T.placeOn} onPick={(at) => setBlock((b) => ({ ...b, at, free: null }))} />
       {positionTools}
       </>)}
-      <h3 className="v3-small-heading">{T.presetsLabel}</h3>
+      {/* Saved overlays are a rare, keep-for-later tool: folded away like Settings' advanced parts, with a count. */}
+      <details className="v3-share-presets" data-testid="v3-share-presets">
+      <summary className="v3-small-heading">{T.presetsLabel}{presets.length ? ` (${presets.length})` : ''}</summary>
       {presets.length === 0 ? <p className="v3-muted v3-small">{T.presetNone}</p> : (
         <div className="v3-row">
           <select className="v3-share-select" aria-label={T.presetsLabel} value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
@@ -371,6 +373,7 @@ function OverlayTab({ finish, facts, onChange, onPreview, presets, onPresets, pl
         <input className="v3-share-input" value={presetName} aria-label={T.presetName} placeholder={T.presetName} onChange={(event) => setPresetName(event.currentTarget.value)} />
         <button type="button" className="v3-button v3-small" disabled={!presetName.trim()} onClick={() => { onPresets(savePreset(presets, presetName, block)); setPresetName(''); }}>{T.presetSaveAs}</button>
       </div>
+      </details>
     </div>
   );
 }

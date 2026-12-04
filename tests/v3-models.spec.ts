@@ -69,8 +69,8 @@ test('Choose: Subjects groups and chips come from the subject labels, an unsure 
 
   // The chips: what was found, with counts; a photo with no label is never guessed into one.
   const chips = page.getByTestId('v3-subject-chips');
-  await expect(chips.locator('[data-kind="bird"]')).toContainText('Birds 4', { timeout: 30_000 });
-  await expect(chips.locator('[data-kind="aircraft"]')).toContainText('Aircraft 1');
+  await expect(chips.locator('[data-kind="bird"]')).toContainText('Birds (4)', { timeout: 30_000 });
+  await expect(chips.locator('[data-kind="aircraft"]')).toContainText('Aircraft (1)');
   await expect(page.getByTestId('v3-subject-chip')).toHaveCount(2);
 
   await expect(tile(page, 'plane-1.jpg')).toHaveAttribute('aria-label', /Aircraft/);
@@ -95,11 +95,11 @@ test('Choose: Subjects groups and chips come from the subject labels, an unsure 
   await expect(groups.filter({ hasText: 'Aircraft' })).toHaveCount(1);
   await expect(page.locator('.v3-group-hint')).toContainText('By what each photo shows');
 
-  // A chip shows only those photos; pressed again, everything.
-  await chips.locator('[data-kind="aircraft"]').click();
+  // Picking a subject shows only those photos; "All" shows everything again.
+  await page.getByTestId('v3-subject-select').selectOption('aircraft');
   await expect(page.getByTestId('v3-tile')).toHaveCount(1);
-  await expect(chips.locator('[data-kind="aircraft"]')).toHaveAttribute('aria-pressed', 'true');
-  await chips.locator('[data-kind="aircraft"]').click();
+  await expect(page.getByTestId('v3-subject-select')).toHaveValue('aircraft');
+  await page.getByTestId('v3-subject-select').selectOption('');
   // Everything again. The grid is windowed: on a phone, with Search in the filter row and Undo above Edit picks, the
   // last group ("No subject found") sits below the fold, so the grid is scrolled to its end to find that photo too.
   await expect(tile(page, 'puffin-1.jpg')).toHaveCount(1);
