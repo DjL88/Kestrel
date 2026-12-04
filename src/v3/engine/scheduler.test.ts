@@ -104,9 +104,35 @@ test('an export file goes to the idle lane when the background lane is still edi
   assert.equal(exportLaneFor([], ['analyse']), 'foreground');
   // A finished pick's working copy being handed over is a few milliseconds: still idle.
   assert.equal(exportLaneFor(['adopt'], ['analyse']), 'foreground');
-  // The photo on screen is being drawn: its renders are never put behind an export.
-  assert.equal(exportLaneFor(['render'], ['analyse']), 'background');
+  // The photo on screen is being drawn: its renders were posted first and run first; the file never waits for analyses.
+  assert.equal(exportLaneFor(['render'], ['analyse']), 'foreground');
+  // Only exports in the background lane: keep to it (exports run in the order asked).
   assert.equal(exportLaneFor(['adopt', 'tile'], ['export']), 'background');
+  // The foreground is running long work of its own (100% stage, an editNow analyse): the background lane.
+  assert.equal(exportLaneFor(['detail-open'], ['analyse']), 'background');
+  assert.equal(exportLaneFor(['analyse'], ['analyse']), 'background');
+});
+
+test('an export queued behind N background analyses starts within one slot release', async () => {
+  // The lane: whatever N, never the lane holding the analyses while the foreground only draws the photo on screen.
+  for (const n of [1, 4, 16]) {
+    assert.equal(exportLaneFor(['render', 'tile'], Array(n).fill('analyse')), 'foreground', `N=${n}`);
+  }
+  // The full-size slot: one running background edit, N background edits waiting, then an export file asks.
+  const { createHeavyLock, HEAVY } = await import('./heavyLock');
+  const lock = createHeavyLock(1);
+  const log: string[] = [];
+  let finishFirst!: () => void;
+  const first = lock.run(HEAVY.backgroundEdit, () => { log.push('bg0'); return new Promise<void>((r) => { finishFirst = r; }); });
+  const n = 8;
+  const rest = Array.from({ length: n }, (_, i) => lock.run(HEAVY.backgroundEdit, async () => { log.push(`bg${i + 1}`); }));
+  const exported = lock.run(HEAVY.exportFile, async () => { log.push('export'); });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(log, ['bg0']);
+  finishFirst();
+  await exported;
+  assert.deepEqual(log.slice(0, 2), ['bg0', 'export'], 'the export takes the first slot released, ahead of all N waiting analyses');
+  await Promise.all([first, ...rest]);
 });
 
 test('background picks can run beside ready detail only with a measured spare-slot budget', () => {
