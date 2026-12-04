@@ -121,7 +121,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
   const Body = tab === 'auto' ? null : EDIT_TAB_BODIES[tab];
   const body = (
     <div id="v3-tab-body" role="tabpanel" aria-labelledby={`v3-tab-${tab}`} className="v3-tab-body" data-testid="v3-tab-body">
-      {Body ? <Body {...slot} /> : <AutoTab {...props} />}
+      {Body ? <Body key={photo.id} {...slot} /> : <AutoTab {...props} />}
     </div>
   );
 
