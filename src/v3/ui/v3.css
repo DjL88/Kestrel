@@ -14,6 +14,12 @@ html, body { margin: 0; background: #0e1116; }
   --v3-dock: 340px;
   --v3-tabbar: 0px;
   height: 100dvh;
+  /* The window is the shell. A visually hidden label (.v3-sr-only is absolute) with no positioned ancestor sat at its
+     static position, far below the window in a long grid, so the page became scrollable and a focus or find-in-page
+     scroll slid the whole shell up, leaving a black band at the foot. The root is its containing block and clips it
+     (clip, unlike hidden, can never be scrolled by script). */
+  position: relative;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   background: var(--bg-app);
