@@ -843,7 +843,9 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 .v3-nas-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
 
 /* Jobs: new results are a small dot beside "Jobs" (the warning sign when one failed); the word is its name. */
-.v3-jobs-new { display: inline-flex; align-items: center; margin-left: 2px; }
+.v3-jobs-new { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; font-weight: 600; }
+.v3-jobs-key { font: inherit; font-size: 12px; color: var(--text-secondary); border: 0; background: none; padding: 0; box-shadow: none; }
+.v3-shell:is([data-layout="phone"], [data-input="touch"]) .v3-jobs-key { display: none; }
 .v3-jobs-new-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 /* Jobs: each running job's buttons (owner, 2 Dec: "can't pause or quit the job"). At the row's right on a computer, in the
    order Pause/Resume, then Stop a little apart; Pause keeps one width so Resume does not shift the row. Stop asks once in

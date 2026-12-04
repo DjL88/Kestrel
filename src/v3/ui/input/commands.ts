@@ -58,7 +58,7 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.choose', group: 'places', label: 'cmdPlaceChoose', owner: 'shell', chords: ['KeyG'], worksInFields: false, allowRepeat: false },
   { id: 'place.edit', group: 'places', label: 'cmdPlaceEdit', owner: 'shell', chords: ['KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
-  { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
+  { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
   // Search every command by name or key (CommandSearch.tsx). Works from a text field too: no field uses Ctrl/Cmd+K.
   { id: 'app.search', group: 'places', label: 'cmdSearch', owner: 'shell', chords: ['Mod+KeyK'], worksInFields: true, allowRepeat: false },
@@ -69,8 +69,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'nav.back', group: 'places', label: 'cmdBack', owner: 'place', chords: ['Escape'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'Escape', code: 'Escape' } },
 
-  // On Share, Mod+E saves the files (Share registers it); elsewhere Mod+E goes to Share.
-  { id: 'share.save', group: 'places', label: 'cmdShareSave', owner: 'place', chords: ['Mod+KeyE'], worksInFields: false, allowRepeat: false },
+  // Mod+E goes to Share everywhere; Save has its own chord, Mod+S (Share registers it).
+  { id: 'share.save', group: 'places', label: 'cmdShareSave', owner: 'place', chords: ['Mod+KeyS'], worksInFields: false, allowRepeat: false },
 
   { id: 'edit.undo', group: 'photo', label: 'cmdUndo', owner: 'place', chords: ['Mod+KeyZ'], worksInFields: false, allowRepeat: true,
     fallback: { key: 'z', code: 'KeyZ', mod: true } },

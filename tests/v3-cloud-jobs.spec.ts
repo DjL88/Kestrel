@@ -83,7 +83,7 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
 
   // Off by default, with no address: the switch cannot even be turned on yet.
   await openSettings(page);
-  await openV3SettingsTab(page, 'account');
+  await openV3SettingsTab(page, 'files');
   const section = page.getByTestId('v3-cloud-settings');
   // The address comes first; until there is one, the switch says what it needs.
   const address = page.getByTestId('v3-cloud-address');
