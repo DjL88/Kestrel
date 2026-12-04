@@ -12,7 +12,7 @@
  * the built-in similar-colour selection.
  */
 import { gradeHueFamily } from '../../../core/colourGrade';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { COLOUR_POP_CHOICES, COLOUR_POP_WIDTH, framingKey, MAX_MASKS, TONAL_BANDS, validColourPop, type ColourPop, type Mask, type TonalBand } from '../../../core/maskTypes';
 import { defaultOval, ovalFromDrag, visibleCentre } from '../../../core/ovalPlacement';
 import { DEFAULT_FRAMING } from '../../../core/photoFraming';
@@ -100,6 +100,7 @@ const placementFor = (area: Mask | null | undefined): PlaceMode | null =>
 export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
   const tell = useSay();
   const settings = useV3Settings();
+  const coverageId = useId();
   const masks = useMemo(() => recipe?.masks ?? [], [recipe]);
   const layers = userLayers(masks);
   const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
@@ -434,7 +435,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
                   <span className="v3-mask-name">{nameOf(mask)}</span>
                   {atmosphereKind(mask) && <span className="v3-muted"> · {T[ATMOSPHERE_WORDS[atmosphereKind(mask)!].name]}</span>}
                   {mask.hidden && <span className="v3-muted"> · {T.maskShow}: {T.switchOff}</span>}
-                  {mask.invert && <span className="v3-muted"> · {T.maskInvert}</span>}
+                  {mask.invert && <span className="v3-muted"> · {T.maskAffectsOutside}</span>}
                 </button>
               </li>
             ))}
@@ -504,10 +505,13 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
               <span>{T.maskShow}</span>
             </label>
             <label className="v3-switch-row" title={T.tipMaskInvert}>
-              <input type="checkbox" checked={Boolean(selected.invert)} data-testid="v3-mask-invert"
+              <input type="checkbox" checked={Boolean(selected.invert)} aria-describedby={coverageId} data-testid="v3-mask-invert"
                 onChange={() => change(invertLayer(masks, selected.id), T.maskInvert)} />
               <span>{T.maskInvert}</span>
             </label>
+            <span id={coverageId} className="v3-muted v3-small" aria-live="polite" data-testid="v3-mask-coverage">
+              {selected.invert ? T.maskAffectsOutside : T.maskAffectsInside}
+            </span>
           </div>
 
           {selected.kind === 'brush' && (
