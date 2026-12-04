@@ -10,7 +10,7 @@
  * half (the photo keeps at least 45% of the screen) and full. The sheet moves only from its grip or header.
  */
 import { capturePointer } from './input/capture';
-import { useCallback, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { AUTO_MASK_IDS } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
 import { AutoTab, type AutoTabProps } from './AutoTab';
@@ -85,6 +85,8 @@ export function PhotoPanel(props: PhotoPanelProps) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const sheetBox = useSheetHeight();
   const layout = useShellLayout();
+  const [maskActionsHost, setMaskActionsHost] = useState<HTMLDivElement | null>(null);
+  const pinMaskActions = !!sheet && sheet !== 'peek' && tab === 'masks';
   const onTabKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = EDIT_TABS.indexOf(tab);
     const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? EDIT_TABS.length - 1 : null;
@@ -114,6 +116,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
 
   const slot: EditTabSlotProps = {
     engine: props.engine, id: photo.id, photo, recipe: photo.edit.recipe, onDraft: props.onDraft, onCommit: props.onCommit, setPen: props.setPen,
+    actionsHost: pinMaskActions ? maskActionsHost : null,
   };
   const Body = tab === 'auto' ? null : EDIT_TAB_BODIES[tab];
   const body = (
@@ -131,7 +134,8 @@ export function PhotoPanel(props: PhotoPanelProps) {
         <div className="v3-esheet-head">{tabs}<SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} /></div>
         {sheet === 'peek'
           ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
-          : <div className="v3-esheet-body">
+          : <div className="v3-esheet-content">
+            <div className="v3-esheet-body">
               {/* Phone: the histogram is behind More (owner's vision board, 1 Dec): a switch there, off at first and kept. */}
               {layout === 'phone' && tab === 'more' && (
                 <label className="v3-switch-row v3-histogram-switch">
@@ -140,7 +144,9 @@ export function PhotoPanel(props: PhotoPanelProps) {
                 </label>
               )}
               {body}
-            </div>}
+            </div>
+            {pinMaskActions && <div className="v3-esheet-mask-actions" ref={setMaskActionsHost} />}
+          </div>}
         {/* A slim strip at the sheet's foot: always on an upright tablet, on a phone when switched on under More. */}
         {sheet !== 'peek' && (layout !== 'phone' || props.histogramOpen) && (
           <Histogram rgba={props.histogram} open onToggle={props.onHistogram} slim />
