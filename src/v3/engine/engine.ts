@@ -26,6 +26,7 @@ import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
 import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type SubjectSeen } from '../../core/cullGrouping';
+import { frontLoad } from '../../core/cullAhead';
 import { currentShootGenre, genreRankScore } from '../../core/shootGenre';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
@@ -67,6 +68,7 @@ import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound, subjectSeenFrom } from './found';
 import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts, recipeWithManual, type EditPart } from './editParts';
 import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
+import { sanitiseCollections, sanitiseKeywords } from '../../core/keywordsCollections';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type {
@@ -192,7 +194,7 @@ interface Rec {
   regionRefused?: boolean;
   /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
   fingerprint?: string | null;
-  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean; name?: boolean };
+  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean; name?: boolean; tags?: boolean };
   /** The subject name the person gave (sure, theirs; a model run never changes it), or null for none. */
   personName?: string | null;
   renderTimer: ReturnType<typeof setTimeout> | null;
@@ -502,6 +504,8 @@ export function createV3Engine(): V3Engine {
    * subject below the frames with one, so Best is never the bare branch after the bird left. Regrouped when it changes.
    */
   const subjectSeenOf = new Map<string, SubjectSeen>();
+  /** The subject kind named per photo: a still kind among moving-subject frames is a missed shot (cullGrouping.ts). */
+  const subjectKindOf = new Map<string, SubjectKind>();
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
     // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
@@ -523,6 +527,11 @@ export function createV3Engine(): V3Engine {
       const seen = subjectSeenFrom(pipeline.readiness(id), pipeline.results(id));
       if ((subjectSeenOf.get(id) ?? 'unknown') !== seen) {
         if (seen === 'unknown') subjectSeenOf.delete(id); else subjectSeenOf.set(id, seen);
+        scheduleRegroup();
+      }
+      const kind: SubjectKind | null = isSubjectKind(found?.kind) ? found!.kind as SubjectKind : null;
+      if ((subjectKindOf.get(id) ?? null) !== kind) {
+        if (kind) subjectKindOf.set(id, kind); else subjectKindOf.delete(id);
         scheduleRegroup();
       }
       // The name follows the new suggestion, except a name the person gave: that is never overwritten (subjectName.ts).
@@ -733,6 +742,8 @@ export function createV3Engine(): V3Engine {
     if (framing && !isWholeFrame(framing)) value.framing = framing;
     if (rec.byHand !== null) value.byHand = rec.byHand;
     if (rec.personName) value.subjectName = rec.personName;
+    if (rec.photo.keywords?.length) value.keywords = rec.photo.keywords;
+    if (rec.photo.collections?.length) value.collections = rec.photo.collections;
     // Auto's result once the pick has been prepared, so it comes back ready on reopening instead of being analysed again.
     if (rec.photo.edit.auto && value.recipe) value.auto = rec.photo.edit.auto;
     if (!rec.copyOf) {
@@ -825,6 +836,7 @@ export function createV3Engine(): V3Engine {
       ...root.photo, id, copyOf: root.id, copyNumber: n,
       decision: saved ? saved.decision : source.photo.decision, rating: saved ? saved.rating : source.photo.rating,
       picked: saved ? saved.picked : true,
+      keywords: saved ? saved.keywords : source.photo.keywords, collections: saved ? saved.collections : source.photo.collections,
       edit: { ...emptyEdit(), recipe, strength, framing, ...(byHand !== null ? { byHand } : {}), ...(saved ? preparedEdit(saved) : {}) },
     };
     const rec: Rec = {
@@ -983,6 +995,10 @@ export function createV3Engine(): V3Engine {
     if (!rec.touched.name && saved.subjectName) {
       rec.personName = cleanSubjectName(saved.subjectName);
       patch.subjectName = subjectNameOf(rec);
+    }
+    if (!rec.touched.tags) {
+      if (saved.keywords?.length) patch.keywords = saved.keywords;
+      if (saved.collections?.length) patch.collections = saved.collections;
     }
     if (!rec.touched.edit && !rec.history && saved.recipe) {
       rec.restoredRecipe = saved.recipe;
@@ -1459,6 +1475,7 @@ export function createV3Engine(): V3Engine {
         ...burstExtras(m as { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }),
         // Did the subject models find anything here (absent: unknown, as with every model off)?
         ...(subjectSeenOf.has(rec.id) ? { subjectSeen: subjectSeenOf.get(rec.id)! } : {}),
+        ...(subjectKindOf.has(rec.id) ? { subjectKind: subjectKindOf.get(rec.id)! } : {}),
       };
     });
     let places: Map<string, GroupPlace>;
@@ -1554,6 +1571,31 @@ export function createV3Engine(): V3Engine {
       persist(rec);
     }
     scheduleRegroup();
+  };
+
+  const sameList = (a: readonly string[] | undefined, b: readonly string[]) => (a ?? []).join('\n') === b.join('\n');
+  const setTags = (changes: readonly { id: string; keywords?: readonly string[]; collections?: readonly string[] }[]): number => {
+    if (!Array.isArray(changes)) return 0;
+    let count = 0;
+    for (const change of changes) {
+      if (!change || typeof change.id !== 'string') continue;
+      const keywords = change.keywords ? sanitiseKeywords(change.keywords) : null;
+      const collections = change.collections ? sanitiseCollections(change.collections) : null;
+      // A RAW + JPEG pair is one shot: its keywords and collections cover both.
+      for (const one of withPartner(change.id)) {
+        const rec = byId.get(one);
+        if (!rec) continue;
+        const patch: Partial<V3Photo> = {};
+        if (keywords && !sameList(rec.photo.keywords, keywords)) patch.keywords = keywords;
+        if (collections && !sameList(rec.photo.collections, collections)) patch.collections = collections;
+        rec.touched.tags = true;
+        if (!Object.keys(patch).length) continue;
+        setPhoto(rec, patch);
+        persist(rec);
+        count += 1;
+      }
+    }
+    return count;
   };
 
   const setSubjectNames = (changes: readonly { id: string; name: string | null }[]): number => {
@@ -2761,6 +2803,12 @@ export function createV3Engine(): V3Engine {
     measureSince('v3:focus-exact', focusShownAt.at, { id: rec.id, editing: editQueue.length, importing: arrivingCount + measureQueue.length });
     focusShownAt = null;
   };
+  /** Cull-first (cullAhead.ts): the frames the person is about to look at are measured before the rest. */
+  const setCullAhead = (ids: readonly string[]) => {
+    if (!ids.length || measureQueue.length < 2) return;
+    const ordered = frontLoad(measureQueue, (rec) => rec.id, ids);
+    measureQueue.splice(0, measureQueue.length, ...ordered);
+  };
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
     const onScreen = id && byId.has(id) ? id : null;
     if (onScreen !== focusId) { leaveUpgrade(); focusShownAt = onScreen ? { id: onScreen, at: now() } : null; }
@@ -3876,6 +3924,7 @@ export function createV3Engine(): V3Engine {
     clear,
     setDecision,
     setRating,
+    setTags,
     pick,
     setPicked,
     suggestedCount,
@@ -3911,6 +3960,7 @@ export function createV3Engine(): V3Engine {
     exactBitmap,
     setInteracting,
     setFocus,
+    setCullAhead,
     startExport,
     prepareForExport,
     exportNow: (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal) => exportPhotosNow(request, onProgress, signal),

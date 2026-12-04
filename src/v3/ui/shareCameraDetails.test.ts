@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cameraDetailsFor, cameraDetailsPatch, type SharePrefs } from './share/shareState';
 
-const prefs = (cameraDetails: Record<string, boolean> = {}) => ({ file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails, presets: [], marks: [], into: 'files', platformSize: false, snap: true }) as SharePrefs;
+const prefs = (cameraDetails: Record<string, boolean> = {}) => ({ file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails, presets: [], marks: [], into: 'files', platformSize: false, editReceipt: false, snap: true }) as SharePrefs;
 
 test('Include camera details is off by default and kept per project', () => {
   let p = prefs();

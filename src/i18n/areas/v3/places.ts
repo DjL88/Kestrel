@@ -67,6 +67,8 @@ export const places = {
   cmdSettings: "Settings",
   cmdOpen: "Add photos",
   cmdDockCycle: "Move the panel: right, left, floating, collapsed",
+  focusModeLeave: "Leave focus mode",
+  cmdFocusMode: "Focus mode: hide the panels and show only the photo (Esc leaves)",
   cmdBack: "Close, or go up one level",
   cmdUndo: "Undo",
   cmdRedo: "Redo",

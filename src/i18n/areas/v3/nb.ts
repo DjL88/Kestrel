@@ -289,4 +289,20 @@ export const nb: AreaTranslation<typeof source> = {
   errorHeading: "Noe gikk galt",
   errorBody: "Originalene dine er trygge. Last inn siden på nytt for å fortsette.",
   reload: "Last inn på nytt",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Nøkkelord",
+  keywordsPlaceholder: "Legg til nøkkelord",
+  tipKeywords: "Skill nøkkelord med komma. Grupper slik: Fugler > Isfugl. Søk etter keyword:Fugler.",
+  keywordRemove: "Fjern nøkkelordet {name}",
+  collectionsLabel: "Samlinger",
+  collectionRemove: "Fjern fra {name}",
+  tipCollectionShow: "Søk etter in:\"{name}\" for å se samlingen.",
+  bulkTags: "Nøkkelord og samlinger…",
+  tipBulkTags: "Legg til nøkkelord eller en samling for de valgte bildene. Originalene endres ikke.",
+  bulkTagsHeading: "Nøkkelord og samlinger · {count}",
+  bulkTagsCollection: "Legg til i en samling",
+  bulkTagsCollectionPlaceholder: "Navn på samlingen",
+  bulkTagsApply: "Legg til",
+  bulkTagsDone: "Oppdaterte bilder: {count}",
 };

@@ -22,6 +22,7 @@
  *   undecided photo, and "Move on after a decision" (off unless turned on).
  * Nothing here decides on its own: only the person's buttons and keys keep or set aside a photo.
  */
+import { cullAheadIds } from '../../core/cullAhead';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
@@ -228,6 +229,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       && (!kindShown || subjectOf(photo).kind === kindShown)
       && (!clientOnly || !clientPicks || clientPicks.ids.has(photo.id)));
   }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks]);
+  // Cull-first: the photo on screen and the next frames in viewing order are measured before the rest of the import.
+  useEffect(() => { engine.setCullAhead?.(cullAheadIds(shown.map((p) => p.id), selectedId)); }, [engine, shown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);

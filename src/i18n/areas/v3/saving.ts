@@ -12,4 +12,17 @@ export const saving = {
   savedNothing: "Nothing was saved.",
   savedShowFolder: "Show in folder",
   savedTipShowFolder: "Show the saved files in Finder or Explorer.",
+
+  // Optional text summary saved beside the edited picture.
+  editSummaryTitle: "Edit summary",
+  editSummarySaved: "Saved",
+  editSummaryFormats: "File types",
+  editSummarySource: "Photo source",
+  editSummaryRaw: "Developed RAW",
+  editSummaryImage: "Image file",
+  editSummaryUnknown: "Unknown",
+  editSummaryPromise: "No generative edits. Original unchanged.",
+  editSummaryChanges: "Adjustments",
+  editSummaryTechnical: "Technical settings",
+  editSummaryNone: "No adjustments listed.",
 };

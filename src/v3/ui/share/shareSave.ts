@@ -38,6 +38,10 @@ import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselV
 import { sharePlace } from '../placeWords';
 import { withPlaceXmp } from '../../engine/placeXmp';
 import { T, say } from '../text';
+import { editReceiptName, editReceiptText, type EditReceiptWords } from '../../../core/editReceipt';
+import { language } from '../../../i18n/messages';
+import { ADJUST_SLIDERS } from '../sliders';
+import { evidenceFor } from '../../../core/evidenceBadges';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
 import { zipName, zipSaving, type ZipSaving } from '../shareZip';
@@ -156,6 +160,25 @@ async function closeZip(zipped: ZipSaving | null, failed: Failed[]) {
   return got;
 }
 
+/** Use the same words as Adjust, and keep dates and advanced values stable for sharing. */
+function editSummaryWords(): EditReceiptWords {
+  const number = new Intl.NumberFormat(language, { useGrouping: false, maximumFractionDigits: 3 });
+  return {
+    title: `${T.appName} · ${T.editSummaryTitle}`,
+    photo: T.canvasLabel,
+    saved: T.editSummarySaved,
+    formats: T.editSummaryFormats,
+    source: T.editSummarySource,
+    picture: { 'raw-decoded': T.editSummaryRaw, 'embedded-preview': T.sourcePreview, 'picture-file': T.editSummaryImage, unknown: T.editSummaryUnknown },
+    promise: T.editSummaryPromise,
+    changes: T.editSummaryChanges,
+    technical: T.editSummaryTechnical,
+    none: T.editSummaryNone,
+    sliders: new Map(ADJUST_SLIDERS.map(({ field, label }) => [field, T[label]])),
+    number: (value) => number.format(value),
+  };
+}
+
 /** How many files a save makes. */
 export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
   return photoOutputs(doc, photos, overlayCopy, sharePlace).length;
@@ -201,7 +224,7 @@ async function savingFor(stop: () => void): Promise<{ saving: SavingFiles } | { 
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
-  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean },
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean; editReceipt?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
@@ -335,6 +358,25 @@ export function startShareSave(
         } finally {
           source.image.close();
           engine.cancelDetail(id);
+        }
+      }
+      // X7: off by default. One readable receipt per photo really saved, beside its files; never the original.
+      if (options.editReceipt === true && !signal.aborted) {
+        const words = editSummaryWords();
+        for (const id of order) {
+          if (signal.aborted) break;
+          const written = made.filter((output) => output.photoId === id);
+          const photo = photos.find((p) => p.id === id);
+          if (!photo || !written.length) continue;
+          const share = photoShare(doc, id);
+          const formats = [...new Set(written.map((out) => options.file === 'tiff16' && isEngineFile(out.shape, share, out.overlay) ? T.fileTiff : T.fileJpeg))];
+          const picture = evidenceFor({ kind: photo.kind, fromSensor: photo.edit.fromSensor, measured: Boolean(photo.measures) }).picture;
+          const text = editReceiptText({ photoName: photo.name, recipe: photo.edit.recipe, formats, picture, savedAt: new Date() }, words);
+          try {
+            await saving.save(new Blob([text], { type: 'text/plain;charset=utf-8' }), editReceiptName(photo.name));
+          } catch {
+            failed.push({ id, name: editReceiptName(photo.name), message: 'msgShareCouldNotDraw' });
+          }
         }
       }
       return finish();

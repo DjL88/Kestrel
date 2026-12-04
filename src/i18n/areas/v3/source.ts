@@ -9,6 +9,7 @@ import { motionBlurWords } from './motionBlurWords';
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
 import { brightDetail } from './brightDetail';
+import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
 import { startup } from './startup';
@@ -64,6 +65,7 @@ import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { keywords } from './keywords';
 import { reopenWords } from './reopenWords';
 import { clientPicksWords } from './clientPicksWords';
 import { driveShareWords } from './driveShareWords';
@@ -466,6 +468,8 @@ export const source = {
   ...cameraDetails,
   // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
   ...subjects,
+  // Keywords and manual collections (Lightroom parity).
+  ...keywords,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
   // Settings › Account once signed in: the email and whether it is verified, the plan, offline lines (V2's panels keep theirs).
@@ -502,5 +506,6 @@ export const source = {
   ...homeWords,
   ...syncWords,
   ...brightDetail,
+  ...explainEdit,
   ...motionBlurWords,
 };

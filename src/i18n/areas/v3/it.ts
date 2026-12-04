@@ -289,4 +289,20 @@ export const it: AreaTranslation<typeof source> = {
   errorHeading: "Qualcosa è andato storto",
   errorBody: "I tuoi originali sono al sicuro. Ricarica la pagina per continuare.",
   reload: "Ricarica",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Parole chiave",
+  keywordsPlaceholder: "Aggiungi parole chiave",
+  tipKeywords: "Separa le parole chiave con virgole. Per raggrupparle: Uccelli > Martin pescatore. Cerca keyword:Uccelli.",
+  keywordRemove: "Rimuovi la parola chiave {name}",
+  collectionsLabel: "Raccolte",
+  collectionRemove: "Rimuovi da {name}",
+  tipCollectionShow: "Cerca in:\"{name}\" per vedere la raccolta.",
+  bulkTags: "Parole chiave e raccolte…",
+  tipBulkTags: "Aggiungi parole chiave o una raccolta alle foto scelte. Gli originali non cambiano.",
+  bulkTagsHeading: "Parole chiave e raccolte · {count}",
+  bulkTagsCollection: "Aggiungi a una raccolta",
+  bulkTagsCollectionPlaceholder: "Nome della raccolta",
+  bulkTagsApply: "Aggiungi",
+  bulkTagsDone: "Foto aggiornate: {count}",
 };

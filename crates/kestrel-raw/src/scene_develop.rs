@@ -264,6 +264,54 @@ fn reconstruct_highlights(c: [f32; 3], clip: [f32; 3], headroom: f32) -> [f32; 3
     c.map(|v| v + (neutral - v) * t)
 }
 
+/// A channel counts as clipped from this fraction of its saturation level.
+const RATIO_CLIP: f32 = 0.995;
+/// A donor must be fully below this fraction of saturation, and its brightest channel above `RATIO_DONOR_MIN`.
+const RATIO_DONOR_MAX: f32 = 0.95;
+const RATIO_DONOR_MIN: f32 = 0.25;
+/// How far along the row (pixels each way) a donor is looked for.
+const RATIO_REACH: usize = 12;
+/// A rebuilt channel never exceeds this multiple of its saturation level.
+const RATIO_CAP: f32 = 4.0;
+
+/// Channel-ratio reconstruction of a partially clipped pixel: its clipped channels are rebuilt from the unclipped ones
+/// using the channel ratios of the nearest fully unclipped, reasonably bright neighbours in the same row (one each side,
+/// averaged). Returns `None` when nothing is clipped, when every channel is clipped (that stays honestly white via
+/// `reconstruct_highlights`, no colour is invented), or when no donor is near. A rebuilt channel is never below what the
+/// sensor recorded. Row-local, so the strip and whole-frame paths give the same numbers.
+fn rebuild_from_neighbours(row: &[[f32; 3]], x: usize, wb: [f32; 3], clip: [f32; 3]) -> Option<[f32; 3]> {
+    let c = [row[x][0] * wb[0], row[x][1] * wb[1], row[x][2] * wb[2]];
+    let clipped = [0, 1, 2].map(|i| c[i] >= clip[i] * RATIO_CLIP);
+    let n = clipped.iter().filter(|&&b| b).count();
+    if n == 0 || n == 3 {
+        return None;
+    }
+    let donor = |i: usize| -> Option<[f32; 3]> {
+        let d = [row[i][0] * wb[0], row[i][1] * wb[1], row[i][2] * wb[2]];
+        let fine = (0..3).all(|k| d[k] < clip[k] * RATIO_DONOR_MAX && d[k] > 0.0);
+        let bright = (0..3).any(|k| d[k] > clip[k] * RATIO_DONOR_MIN);
+        (fine && bright).then_some(d)
+    };
+    let left = (1..=RATIO_REACH.min(x)).find_map(|k| donor(x - k));
+    let right = (1..=RATIO_REACH).take_while(|k| x + k < row.len()).find_map(|k| donor(x + k));
+    let donors: Vec<[f32; 3]> = left.into_iter().chain(right).collect();
+    if donors.is_empty() {
+        return None;
+    }
+    let mut out = c;
+    for i in (0..3).filter(|&i| clipped[i]) {
+        let (mut sum, mut count) = (0.0f32, 0.0f32);
+        for d in &donors {
+            for j in (0..3).filter(|&j| !clipped[j]) {
+                sum += c[j] * d[i] / d[j];
+                count += 1.0;
+            }
+        }
+        out[i] = (sum / count).clamp(c[i], clip[i] * RATIO_CAP);
+    }
+    Some(out)
+}
+
 /// Hue-preserving filmic shoulder on scene-linear sRGB. Works on the largest channel so ratios (hue) are kept.
 fn tone(rgb: [f32; 3], look: &Look, tables: &SrgbTables) -> [f32; 3] {
     let rgb = rgb.map(|v| v.max(0.0));
@@ -463,9 +511,12 @@ impl PixelTransform {
         let (wb, cam2rgb, gain, look) = (self.wb, self.cam2rgb, self.gain, &self.look);
         // After Rescale each raw channel saturates at 1.0, so after white balance it saturates at wb[i].
         let clip = wb;
-        for (pix, dst) in row_in.iter().zip(row_out.chunks_exact_mut(3)) {
+        for (x, (pix, dst)) in row_in.iter().zip(row_out.chunks_exact_mut(3)).enumerate() {
             let balanced = [pix[0] * wb[0], pix[1] * wb[1], pix[2] * wb[2]];
-            let c = reconstruct_highlights(balanced, clip, self.headroom);
+            let c = match rebuild_from_neighbours(row_in, x, wb, clip) {
+                Some(rebuilt) => rebuilt,
+                None => reconstruct_highlights(balanced, clip, self.headroom),
+            };
             let lin = [
                 cam2rgb[0][0] * c[0] + cam2rgb[0][1] * c[1] + cam2rgb[0][2] * c[2],
                 cam2rgb[1][0] * c[0] + cam2rgb[1][1] * c[1] + cam2rgb[1][2] * c[2],
@@ -2190,6 +2241,75 @@ mod tests {
         let ramp: Vec<_> = (0..=32).map(|i| display(0.52 + i as f32 * 0.01)).collect();
         assert!(ramp.windows(2).all(|pair| pair[0] < pair[1]), "{ramp:?}");
         assert!(ramp[32] - ramp[0] > 500, "the roll-off leaves usable room for the gradient: {ramp:?}");
+    }
+
+    fn test_transform(ev_push: f32) -> PixelTransform {
+        let look = Look::default();
+        let look = Look { baseline_ev: look.baseline_ev + ev_push, ..look };
+        PixelTransform { wb: [2.0, 1.0, 1.5], cam2rgb: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: 2f32.powf(look.baseline_ev), look, headroom: 0.0, tables: srgb_tables() }
+    }
+
+    fn run_row(t: &PixelTransform, row: &[[f32; 3]]) -> Vec<u16> {
+        let mut out = vec![0u16; row.len() * 3];
+        t.row(row, &mut out);
+        out
+    }
+
+    #[test]
+    fn exposure_push_up_to_one_ev_adds_no_new_pure_white_near_clip() {
+        // Neutral sensor values approaching (not reaching) saturation, after WB neutral (raw = 1/wb * level).
+        let wb = [2.0f32, 1.0, 1.5];
+        let row: Vec<[f32; 3]> = (0..=40).map(|i| { let l = 0.30 + 0.0175 * i as f32; [l / wb[0], l / wb[1], l / wb[2]] }).collect();
+        for push in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let out = run_row(&test_transform(push), &row);
+            assert!(out.iter().all(|&v| v < 65535), "push {push}: a highlight became pure white: {:?}", &out[out.len() - 6..]);
+        }
+    }
+
+    #[test]
+    fn tones_stay_monotonic_through_the_shoulder() {
+        let wb = [2.0f32, 1.0, 1.5];
+        let row: Vec<[f32; 3]> = (0..=400).map(|i| { let l = 0.0025 * i as f32; [l / wb[0], l / wb[1], l / wb[2]] }).collect();
+        for push in [0.0, 1.0] {
+            let out = run_row(&test_transform(push), &row);
+            let g: Vec<u16> = out.chunks_exact(3).map(|p| p[1]).collect();
+            assert!(g.windows(2).all(|w| w[0] <= w[1]), "push {push}: tone reversed");
+        }
+    }
+
+    #[test]
+    fn partially_clipped_neutral_is_rebuilt_neutral_from_its_neighbours() {
+        let wb = [2.0f32, 1.0, 1.5];
+        let clip = wb;
+        // Neutral neighbours at 80% of saturation; the centre pixel saw more light, green saturated, red and blue not.
+        let n = 0.8f32;
+        let mut row = vec![[n / wb[0], n / wb[1], n / wb[2]]; 9];
+        // Scene level 1.3 after WB: green reads its saturation 1.0, red and blue still record 1.3.
+        row[4] = [1.3 / wb[0], 1.0, 1.3 / wb[2]];
+        let rebuilt = rebuild_from_neighbours(&row, 4, wb, clip).expect("one channel clipped, donors near");
+        let (r, g, b) = (rebuilt[0], rebuilt[1], rebuilt[2]);
+        assert!((r - g).abs() / r < 1e-4 && (g - b).abs() / g < 1e-4, "neutral stays neutral: {rebuilt:?}");
+        assert!((g - 1.3).abs() < 1e-3, "the clipped channel is rebuilt above saturation, not flattened: {g}");
+        // Fully clipped stays to the honest white path; nothing clipped is left alone.
+        let all = [1.0, 1.0, 1.0];
+        row[4] = all;
+        assert_eq!(rebuild_from_neighbours(&row, 4, wb, clip), None);
+        assert_eq!(rebuild_from_neighbours(&row, 0, wb, clip), None);
+        // A partially clipped pixel with no donor nearby falls back to the existing neutral estimate.
+        let lonely = [[0.97f32, 1.0, 0.97]; 30];
+        assert_eq!(rebuild_from_neighbours(&lonely, 15, wb, clip), None);
+    }
+
+    #[test]
+    fn midtones_are_unchanged_by_highlight_rebuild() {
+        let t = test_transform(0.0);
+        let row: Vec<[f32; 3]> = (0..64).map(|i| [0.05 + 0.004 * i as f32, 0.08 + 0.003 * i as f32, 0.06 + 0.002 * i as f32]).collect();
+        // The rebuild only acts on clipped channels, so every midtone pixel takes the unchanged path.
+        for x in 0..row.len() {
+            assert_eq!(rebuild_from_neighbours(&row, x, t.wb, t.wb), None);
+            let balanced = [row[x][0] * t.wb[0], row[x][1] * t.wb[1], row[x][2] * t.wb[2]];
+            assert_eq!(reconstruct_highlights(balanced, t.wb, 0.0), balanced);
+        }
     }
 
     #[test]

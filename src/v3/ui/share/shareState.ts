@@ -14,6 +14,7 @@ import { commit, newShareDoc, redo, seedPhotos, startHistory, undo, type PhotoSh
 import type { V3ExportFormat, V3Photo } from '../../contract';
 import { indexedDbBackend } from '../../engine/persistence';
 import { restoredPhotoKey } from '../../engine/projectBackup';
+import { resetShareView } from './shareView';
 import { SHARE_DB, SHARE_STORE, openShareKeep, shareKey, type ShareKeep } from '../shareKeep';
 
 let history: ShareHistory = startHistory(newShareDoc());
@@ -87,7 +88,7 @@ export function useLastSave(): string[] | null {
 }
 
 /** For tests and Start again: a fresh document. */
-export function resetShare() { history = startHistory(newShareDoc()); looked.clear(); lastSaveIds = null; changed(); }
+export function resetShare() { history = startHistory(newShareDoc()); looked.clear(); lastSaveIds = null; resetShareView(); changed(); }
 
 /**
  * The watermark library (V2's WatermarkLibrary): the person's own logos (PNG or SVG) and signatures, kept in this
@@ -139,6 +140,8 @@ export interface SharePrefs {
   into: 'files' | 'zip';
   /** Social formats at each platform's size (smaller files for posting); off = full size, as always. */
   platformSize: boolean;
+  /** X7: also save a readable edit receipt (recipe, "no generated pixels") beside each photo. Off by default. */
+  editReceipt: boolean;
   /** Snap text and watermark while dragging (on by default; Alt places freely either way). */
   snap: boolean;
 }
@@ -165,7 +168,7 @@ export function cameraDetailsPatch(prefs: SharePrefs, projectId: string | null |
   if (on) next[projectId ?? ''] = true;
   return { cameraDetails: cleanCameraDetails(next) };
 }
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: {}, presets: [], marks: [], into: 'files', platformSize: false, snap: true };
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: {}, presets: [], marks: [], into: 'files', platformSize: false, editReceipt: false, snap: true };
 
 function readPrefs(): SharePrefs {
   try {
@@ -182,6 +185,7 @@ function readPrefs(): SharePrefs {
       marks: cleanLibrary(raw.marks),
       into: raw.into === 'zip' ? 'zip' : 'files',
       platformSize: raw.platformSize === true,
+      editReceipt: raw.editReceipt === true,
       snap: raw.snap !== false,
     };
   } catch {

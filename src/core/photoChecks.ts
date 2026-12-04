@@ -15,6 +15,7 @@
 import { checkColour, type ColourFinding, type PaletteEntry } from './colourCheck';
 import type { SkyClipReport } from './clippedSky';
 import { shareWords } from './clippedSky';
+import { explainLight, type EditAdvice } from './explainEdit';
 
 export type CheckId = 'focus' | 'light' | 'colour';
 /** ok: nothing to do; look: worth a look; unknown: not measured. Shown as an icon AND a word, never colour alone. */
@@ -45,6 +46,8 @@ export interface PhotoCheck {
   palette?: readonly PaletteEntry[];
   /** An action the line offers: the clipped-sky Fix. */
   action?: 'skyFix';
+  /** X10: why, with a measured number, and the one undoable step (src/core/explainEdit.ts). Only on a "look" line. */
+  advice?: EditAdvice;
 }
 
 /** What the checks read. Every field may be missing; a missing measure is said as not measured. */
@@ -236,17 +239,19 @@ function lightCheck(input: PhotoChecksInput): PhotoCheck {
     return { id: 'light', status: 'look', line: { key, values: { share: shareWords(sky.shares.looksWhite) } }, notes, evidence, action: 'skyFix' };
   }
   if (highlights === null && shadows === null) return { id: 'light', status: 'unknown', line: { key: 'checkLightNotMeasured' }, notes, evidence };
+  const advice = proxy ? explainLight({ proxy, subject, highlights, shadows, subjectClip }, { highlight: HIGHLIGHT_LOOK, subjectClip: SUBJECT_CLIP_LOOK, shadow: SHADOW_LOOK }) : null;
+  const withAdvice = (check: PhotoCheck): PhotoCheck => (advice && check.status === 'look' ? { ...check, advice } : check);
   if (subjectClip !== null && subjectClip >= SUBJECT_CLIP_LOOK) {
-    return { id: 'light', status: 'look', line: { key: 'checkLightSubjectClipped', values: { share: shareWords(subjectClip) } }, notes, evidence };
+    return withAdvice({ id: 'light', status: 'look', line: { key: 'checkLightSubjectClipped', values: { share: shareWords(subjectClip) } }, notes, evidence });
   }
   if (highlights !== null && highlights >= HIGHLIGHT_LOOK) {
-    return { id: 'light', status: 'look', line: { key: 'checkLightHighlightsClipped', values: { share: shareWords(highlights) } }, notes, evidence };
+    return withAdvice({ id: 'light', status: 'look', line: { key: 'checkLightHighlightsClipped', values: { share: shareWords(highlights) } }, notes, evidence });
   }
   if (shadows !== null && shadows >= SHADOW_LOOK) {
-    return { id: 'light', status: 'look', line: { key: 'checkLightShadowsClipped', values: { share: shareWords(shadows) } }, notes, evidence };
+    return withAdvice({ id: 'light', status: 'look', line: { key: 'checkLightShadowsClipped', values: { share: shareWords(shadows) } }, notes, evidence });
   }
   if (subjectLuma !== null && subjectLuma < 0.15) {
-    return { id: 'light', status: 'look', line: { key: 'checkLightSubjectDark' }, notes, evidence };
+    return withAdvice({ id: 'light', status: 'look', line: { key: 'checkLightSubjectDark' }, notes, evidence });
   }
   if (highlights !== null && highlights > 0) notes.push({ key: 'checkLightHighlightsSmall', values: { share: shareWords(highlights) } });
   return { id: 'light', status: 'ok', line: { key: subject ? 'checkLightOkSubject' : 'checkLightOk' }, notes, evidence };

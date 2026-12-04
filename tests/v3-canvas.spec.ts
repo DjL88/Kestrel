@@ -61,10 +61,10 @@ test('the canvas: dark with a dot grid, the frame label, the photo with a shadow
   await expect(page.getByTestId('v3-view-panel')).toBeHidden();
   await same('shapes shown (Marks off now enabled)');
   await page.keyboard.press('m');
-  await page.getByTestId('v3-view-menu').click();
-  await page.getByTestId('v3-focus-mode').click();
-  await page.keyboard.press('Escape');
+  // Shift+F in Edit is the one shell focus mode (X12): the same switch as ` and the View menu's Focus.
+  await page.keyboard.press('Shift+F');
   await expect(page.getByTestId('v3-dock-panel')).toBeHidden();
+  await expect(page.getByTestId('v3-focus-exit')).toBeVisible();
   const focused = await toolPositions(page);
   expect(focused.map((t) => t.id)).toEqual(start.map((t) => t.id));
   expect(focused.map((t) => t.w), 'no button changed width in Focus').toEqual(start.map((t) => t.w));

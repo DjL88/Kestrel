@@ -85,6 +85,7 @@ import { useDriveStates } from './DrivesSection';
 import './skins.css';
 import { useClientPicks } from './useClientPicks';
 import './design.css';
+import { focusModeKey, focusModeShown } from '../../core/focusMode';
 
 type SheetName = 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
@@ -118,6 +119,8 @@ export default function App({ engine }: { engine: V3Engine }) {
    */
   const [currentPhoto, setCurrentPhoto] = useState<string | null>(null);
   const [sheet, setSheetState] = useState<SheetName>(null);
+  // Focus mode (X12): the photo alone. Never saved; an open sheet shows the full layout again.
+  const [focusOn, setFocusOn] = useState(false);
   // Settings opened at About (the desktop menu's Help › Build information…): which part is unfolded; cleared on any other open.
   const [aboutPart, setAboutPart] = useState<'credits' | 'licences' | null>(null);
   const setSheet = useCallback((next: SheetName) => { setAboutPart(null); setSheetState(next); }, []);
@@ -480,6 +483,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'app.controls': openSettingsAt('v3-set-controls'); break;
       case 'app.storage': openSettingsAt('v3-set-drives'); break;
       case 'panel.dockCycle': docks.cycle(); break;
+      case 'view.focusMode': setFocusOn((on) => !on); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
         const steps = { 'slider.up': 1, 'slider.down': -1, 'slider.upMore': 10, 'slider.downMore': -10 }[id];
         if (!stepSliderInUse(steps)) tell('info', T.msgNothingToStep);
@@ -552,6 +556,20 @@ export default function App({ engine }: { engine: V3Engine }) {
   const retryPhotoSave = engine.retryPhotoSave ? () => { void engine.retryPhotoSave?.(); } : undefined;
   const desktopPhotoSave = (layout === 'desktop' || layout === 'wide') && snapshot.saveState
     ? <SavedLine state={snapshot.saveState} onRetry={retryPhotoSave} /> : null;
+  const focused = focusModeShown(focusOn, sheet !== null);
+  // Esc leaves focus mode before anything else sees it (so it never also closes or goes back a level).
+  useEffect(() => {
+    if (!focused) return undefined;
+    const leave = (event: KeyboardEvent) => {
+      if (focusModeKey(true, event) !== 'exit') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setFocusOn(false);
+    };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, [focused]);
+
   const style = { '--v3-text-scale': String(settings.textScale) } as CSSProperties;
   return (
     <ShellContext.Provider value={shell}>
@@ -567,9 +585,11 @@ export default function App({ engine }: { engine: V3Engine }) {
         data-calm-readouts={settings.calmReadouts ? 'true' : undefined}
         data-input={pointer ?? undefined}
         data-key-hints={settings.keyHints ? 'on' : undefined}
+        data-focus-mode={focused ? 'on' : undefined}
         style={style}
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
+        {focused && <button type="button" className="v3-shell-button v3-focus-exit" aria-keyshortcuts="Escape" onClick={() => setFocusOn(false)} data-testid="v3-focus-exit">{T.focusModeLeave}</button>}
         {!phone && <Rail props={navProps} menu={menu} side={settings.leftHanded ? 'left' : 'right'} />}
         <div className="v3-shell-column">
           <TopBar
@@ -659,7 +679,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest} clientPicks={clientPicks}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
-                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onRemovePhoto={projects.state.activeId ? removePhoto : undefined} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onRemovePhoto={projects.state.activeId ? removePhoto : undefined} onChoose={() => go('choose')} onExport={() => go('share')} focusMode={focused} onFocusMode={setFocusOn} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} projectTitle={projectTitle.current(projects.state.activeId)} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
@@ -694,7 +714,6 @@ export default function App({ engine }: { engine: V3Engine }) {
         {proSheetOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => { setSheet(null); planSync.refresh(); }} onSignIn={() => setSheet('account')} />}
         <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
           <JobsList view={jobs} messages={messages.state} engine={engine} />
-          <p><button type="button" className="v3-shell-button" onClick={() => openSettings()}>{T.settingsButton}</button></p>
         </Sheet>
         {removedProject && <RemovedPhotos name={removedProject.title} rows={removedProject.removedPhotos ?? []}
           onClose={() => setRemovedProjectId(null)} onRestore={restoreRemoved} />}

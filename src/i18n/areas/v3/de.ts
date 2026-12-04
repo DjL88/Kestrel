@@ -289,4 +289,20 @@ export const de: AreaTranslation<typeof source> = {
   errorHeading: "Etwas ist schiefgegangen",
   errorBody: "Ihre Originale sind sicher. Laden Sie die Seite neu, um weiterzumachen.",
   reload: "Neu laden",
+
+  // Choose: keywords and collections. Search prefixes are literal.
+  keywordsLabel: "Stichwörter",
+  keywordsPlaceholder: "Stichwörter hinzufügen",
+  tipKeywords: "Trenne Stichwörter mit Kommas. Zum Gruppieren: Vögel > Eisvogel. Suche nach keyword:Vögel.",
+  keywordRemove: "Stichwort {name} entfernen",
+  collectionsLabel: "Sammlungen",
+  collectionRemove: "Aus {name} entfernen",
+  tipCollectionShow: "Suche nach in:\"{name}\", um die Sammlung zu sehen.",
+  bulkTags: "Stichwörter und Sammlungen…",
+  tipBulkTags: "Füge Stichwörter oder eine Sammlung zu den gewählten Fotos hinzu. Die Originale bleiben unverändert.",
+  bulkTagsHeading: "Stichwörter und Sammlungen · {count}",
+  bulkTagsCollection: "Zu einer Sammlung hinzufügen",
+  bulkTagsCollectionPlaceholder: "Name der Sammlung",
+  bulkTagsApply: "Hinzufügen",
+  bulkTagsDone: "Aktualisierte Fotos: {count}",
 };
