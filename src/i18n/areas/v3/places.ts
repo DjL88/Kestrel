@@ -27,7 +27,7 @@ export const places = {
   settingsButton: "Settings",
   back: "Back",
   skipToMain: "Skip to the photos",
-  shootCounts: "{count} photos · {picks} picked",
+  shootCounts: "{photos} · {picks} picked",
   actionsLabel: "Actions",
   savedAll: "Photo changes saved",
   savedSaving: "Saving photo changes…",

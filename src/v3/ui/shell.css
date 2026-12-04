@@ -150,6 +150,10 @@
 /* Choose on a computer or tablet: messages wait above the pick bar, never over its stepper and switches (the bar
    says its height, PickBar.tsx). */
 .v3-shell:not([data-layout="phone"])[data-place="choose"] .v3-messages { bottom: calc(var(--v3-pickbar-height, 0px) + 12px); }
+/* And never over a photo (spec section 2; owner, "nothing covers the image"): while a message is showing, the grid and
+   its panel end above it, so the message sits in a clear band over the pick bar instead of on a tile. The photos do not
+   move; the band goes when the message does. --v3-messages-h is set by Messages. */
+.v3-shell:not([data-layout="phone"])[data-place="choose"]:has(.v3-messages .v3-message) .v3-choose-dock { margin-bottom: calc(var(--v3-messages-h, 0px) + 12px); }
 /* Phone Choose: above the pick bar too, never over the filter chips at the top (release walkthrough, 1 Dec); a tap on
    a message's words reaches the photo under it, and Dismiss still works. */
 .v3-shell[data-layout="phone"][data-place="choose"] .v3-messages { top: auto; bottom: calc(var(--v3-pickbar-height, 0px) + 8px); }
@@ -350,6 +354,19 @@
   min-height: var(--v3-target); padding: 6px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-default);
   background: var(--bg-input); color: var(--text-primary); font: inherit; max-width: 100%;
 }
+/* A labelled box in Settings (service address, access token, API key, NAS address, a name to correct): the label above,
+   then the box, then any note under it. Without this the label ran straight into a bare browser input, and a note sat
+   beside it (Cloud processing, NAS, Your own AI, Auto Correct). The search box in Auto Correct keeps its own width. */
+.v3-settings-section .v3-field { display: grid; gap: 4px; }
+.v3-settings-section .v3-field:not(.v3-ac-search) { max-width: 48ch; }
+.v3-settings-section .v3-field > span:first-child { font-size: 0.93em; font-weight: 600; }
+.v3-settings-section .v3-field > .v3-muted { font-size: 0.9em; }
+.v3-settings-section .v3-field :is(input:not([type]), input[type="text"], input[type="url"], input[type="password"], input[type="search"], input[type="email"], input[type="number"]) {
+  min-height: var(--v3-target); width: 100%; box-sizing: border-box; padding: 8px 12px; font: inherit; color: var(--text-primary);
+  border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-input, var(--bg-surface-raised));
+}
+/* Buttons that follow a field keep their own width instead of stretching across the section. */
+.v3-settings-section > .v3-shell-button { align-self: flex-start; }
 .v3-table-wrap { overflow-x: auto; }
 .v3-controls-table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
 .v3-controls-table th, .v3-controls-table td { padding: 4px 6px 4px 0; text-align: left; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }

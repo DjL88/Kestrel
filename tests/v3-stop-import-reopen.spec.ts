@@ -50,13 +50,13 @@ for (const stop of [true, false]) {
       await page.getByTestId('v3-jobs-toggle').click();
       await page.getByTestId('v3-running-job').filter({ hasText: /Reading your photos/ }).getByTestId('v3-job-stop').click();
       await page.getByTestId('v3-job-stop-yes').click();
-      await expect(counts).toContainText('1 photos ·');
+      await expect(counts).toContainText('1 photo ·');
     }
     await page.evaluate(() => sessionStorage.removeItem('hold-import'));
     await page.reload();
     await page.getByTestId('v3-project').locator('.v3-project-open').click();
     await expect(finished).toBeVisible();
-    await expect(counts).toContainText(stop ? '1 photos ·' : '2 photos ·', { timeout: 4_000 });
+    await expect(counts).toContainText(stop ? '1 photo ·' : '2 photos ·', { timeout: 4_000 });
     const names = await page.evaluate(async () => {
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('Test shoot');
       const out: string[] = [];
