@@ -119,6 +119,11 @@
 .v3-topbar.is-phone .v3-topbar-title { font-size: 1.07em; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .v3-topbar.is-phone > svg { margin: 0 6px 0 8px; flex: none; }
 .v3-topbar.is-phone .v3-topbar-end { margin-left: auto; }
+/* Where the place has its own tool buttons in the bar (Edit's menu and view), the row has no room for the word: Settings
+   shows its icon, keeping "Settings" as its name for screen readers and as a tooltip. Elsewhere the word shows. */
+.v3-topbar.is-phone:has(> .v3-topbar-slot:not(:empty)) .v3-topbar-settings { padding-inline: 0; width: 44px; justify-content: center; }
+.v3-topbar.is-phone:has(> .v3-topbar-slot:not(:empty)) .v3-topbar-settings > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.v3-topbar.is-phone .v3-topbar-slot { flex: none; }
 
 /* A computer with a mouse: a slim 44 px top bar and a slim Jobs bar, so the photo gets the room. Touch, pen and tablets
    keep their 48 px targets. */

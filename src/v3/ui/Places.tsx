@@ -172,7 +172,7 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
         <div className="v3-topbar-end">
           {undo}
           {primarySlot && <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />}
-          <button type="button" className="v3-shell-button v3-topbar-settings" onClick={onSettings} data-testid="v3-settings-button">
+          <button type="button" className="v3-shell-button v3-topbar-settings" onClick={onSettings} title={T.settingsButton} data-testid="v3-settings-button">
             <ShellIcon name="settings" size={18} /><span>{T.settingsButton}</span>
           </button>
         </div>
