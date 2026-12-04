@@ -14,6 +14,7 @@
 import { zipSync } from 'fflate';
 import { safeExportName } from '../../core/exportPlace';
 import { readPhotoSidecar, type ImportedPhotoSidecar } from '../../core/photoSidecar';
+import { keywordsForXmp } from '../../core/keywordsCollections';
 import { sidecarXmpPacket } from '../../core/tiffExportMetadata';
 import type { PhotoFrame } from '../../core/types';
 import type { V3Photo } from '../contract';
@@ -60,7 +61,7 @@ export async function readSidecar(file: File, parse: typeof readPhotoSidecar = r
   }
 }
 
-export type SidecarPhoto = Pick<V3Photo, 'id' | 'name' | 'stage' | 'decision' | 'rating'> & { copyOf?: string | null; restored?: boolean };
+export type SidecarPhoto = Pick<V3Photo, 'id' | 'name' | 'stage' | 'decision' | 'rating' | 'keywords'> & { copyOf?: string | null; restored?: boolean };
 
 /** What to do with one sidecar now: wait for its photo, use it, or leave it (said once at the end). */
 export type SidecarStep =
@@ -103,7 +104,7 @@ export function sidecarsToSave(photos: readonly SidecarPhoto[]): { files: { name
   let sameName = 0;
   for (const [stem, group] of byStem) {
     const target = sidecarTarget(stem, group.map((photo) => photo.name));
-    const said = (photo: SidecarPhoto) => photo.rating > 0 || photo.decision !== null;
+    const said = (photo: SidecarPhoto) => photo.rating > 0 || photo.decision !== null || Boolean(photo.keywords?.length);
     if (target === null) continue;
     if (target === 'ambiguous') { sameName += group.filter(said).length; continue; }
     const named = group.filter((one) => one.name === target);
@@ -113,7 +114,7 @@ export function sidecarsToSave(photos: readonly SidecarPhoto[]): { files: { name
     const name = `${photo.name.replace(/\.[^.]+$/, '')}.xmp`;
     if (safeExportName(name) !== name || RESERVED.test(name)) { sameName += 1; continue; }
     const pick = photo.decision === 'keep' ? 1 : photo.decision === 'reject' ? -1 : 0;
-    files.push({ name, bytes: sidecarXmpPacket(photo.rating, pick, []) });
+    files.push({ name, bytes: sidecarXmpPacket(photo.rating, pick, keywordsForXmp(photo.keywords)) });
   }
   return { files, sameName };
 }

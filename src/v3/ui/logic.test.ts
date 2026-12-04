@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { gridGeometry, gridWindow, scrollToReveal, tilePosition } from './gridWindow';
 import { chooseKeyAction, editKeyAction, moveSelection } from './keys';
 import { clampCount, coarseProgress, fill, shutterText, signed } from './format';
-import { filterCounts, isEditing, picksInOrder, visiblePhotos } from './filters';
+import { filterCounts, isEditing, picksInOrder, searchPhotos, visiblePhotos } from './filters';
 import { SLIDERS, sliderPatch, sliderValue } from './sliders';
 import { fileStatuses } from './exportStatus';
 import { readFileSync } from 'node:fs';
@@ -279,4 +279,16 @@ test('sliders: every value Auto writes lies inside its Fine-tune slider, so a nu
 test('filters: only queued, developing and editing picks count as work in progress', () => {
   assert.deepEqual(['none', 'queued', 'developing', 'editing', 'ready', 'left-as-shot', 'failed'].map((status) => isEditing(status as never)),
     [false, true, true, true, false, false, false]);
+});
+
+test('search finds keywords, keyword: takes a parent, and in:"…" shows one collection', () => {
+  const photos = [
+    { id: 'k', name: 'a.jpg', keywords: ['Birds > Kingfisher'], collections: ['Trip 2026'] },
+    { id: 'h', name: 'b.jpg', keywords: ['Birds > Heron'] },
+    { id: 'c', name: 'c.jpg' },
+  ];
+  assert.deepEqual([...searchPhotos(photos, 'kingfisher')!.ids], ['k']);
+  assert.deepEqual([...searchPhotos(photos, 'keyword:Birds')!.ids], ['k', 'h']);
+  assert.deepEqual([...searchPhotos(photos, 'in:"Trip 2026"')!.ids], ['k']);
+  assert.deepEqual([...searchPhotos(photos, 'keyword:Birds heron')!.ids], ['h']);
 });

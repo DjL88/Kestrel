@@ -7,13 +7,13 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { V3Engine, V3Photo } from '../contract';
 import { DEFAULT_EDIT_PARTS, EDIT_PARTS, type EditPart } from '../engine/editParts';
-import { applyEditsToPhotos, partWord, setSubjectForPhotos } from './bulk';
+import { applyEditsToPhotos, partWord, setSubjectForPhotos, tagPhotos } from './bulk';
 import { Icon } from './Icons';
 import { useSay } from './shellContext';
 import { loadSuggestionNames, suggestionsFor } from './subjectNames';
 import { T, say } from './text';
 
-type Open = 'subject' | 'edits' | null;
+type Open = 'subject' | 'edits' | 'tags' | null;
 
 /** The photo menu asks for a form: `n` changes each time, `from` is the copied edit's photo (offered first). */
 export interface BulkAsk { form: 'subject' | 'edits'; n: number; from: string | null }
@@ -54,7 +54,15 @@ export function BulkActions({ engine, ids, shown: onScreen, byId, ask = null }: 
 
   useEffect(() => { if (open === 'subject' && !names.length) void loadSuggestionNames().then(setNames, () => undefined); }, [open, names.length]);
 
-  const close = () => { setOpen(null); setName(''); };
+  const [tagWords, setTagWords] = useState('');
+  const [collection, setCollection] = useState('');
+  const close = () => { setOpen(null); setName(''); setTagWords(''); setCollection(''); };
+
+  const addTags = () => {
+    const result = tagPhotos(engine, ids, tagWords, collection);
+    tell(result.count ? 'done' : 'info', result.count ? say('bulkTagsDone', { count: result.count }) : T.bulkNothingChanged);
+    close();
+  };
 
   const setSubject = () => {
     const result = setSubjectForPhotos(engine, ids, name);
@@ -82,6 +90,33 @@ export function BulkActions({ engine, ids, shown: onScreen, byId, ask = null }: 
         onClick={() => setOpen(open === 'edits' ? null : 'edits')} data-testid="v3-bulk-edits">
         <span>{T.bulkApplyEdits}</span>
       </button>
+      <button type="button" className="v3-button" title={T.tipBulkTags} aria-expanded={open === 'tags'}
+        onClick={() => setOpen(open === 'tags' ? null : 'tags')} data-testid="v3-bulk-tags">
+        <span>{T.bulkTags}</span>
+      </button>
+      {open === 'tags' && (
+        <form className="v3-bulk-form" data-testid="v3-bulk-tags-form" aria-label={say('bulkTagsHeading', { count: ids.length })}
+          onSubmit={(event) => { event.preventDefault(); addTags(); }}
+          onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close(); } }}>
+          <strong>{say('bulkTagsHeading', { count: ids.length })}</strong>
+          <label className="v3-bulk-label">
+            <span>{T.keywordsLabel}</span>
+            <input className="v3-subject-input" type="text" value={tagWords} maxLength={400} autoFocus autoComplete="off"
+              placeholder={T.keywordsPlaceholder} title={T.tipKeywords} data-testid="v3-bulk-tags-keywords"
+              onChange={(event) => setTagWords(event.currentTarget.value)} />
+          </label>
+          <label className="v3-bulk-label">
+            <span>{T.bulkTagsCollection}</span>
+            <input className="v3-subject-input" type="text" value={collection} maxLength={200} autoComplete="off"
+              placeholder={T.bulkTagsCollectionPlaceholder} data-testid="v3-bulk-tags-collection"
+              onChange={(event) => setCollection(event.currentTarget.value)} />
+          </label>
+          <span className="v3-bulk-row">
+            <button type="submit" className="v3-button" data-testid="v3-bulk-tags-apply"><Icon name="tick" size={14} /><span>{T.bulkTagsApply}</span></button>
+            <button type="button" className="v3-button v3-quiet" onClick={close}>{T.bulkCancel}</button>
+          </span>
+        </form>
+      )}
       {open === 'subject' && (
         <form className="v3-bulk-form" data-testid="v3-bulk-subject-form" aria-label={say('bulkSubjectHeading', { count: ids.length })}
           onSubmit={(event) => { event.preventDefault(); setSubject(); }}

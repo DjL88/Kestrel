@@ -15,6 +15,7 @@ import { T, known, num, say } from './text';
 import { tierWord } from './Tile';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { SubjectField } from './SubjectField';
+import { KeywordsField } from './KeywordsField';
 import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import { shownCamera, useNameRulesVersion } from '../../v2/ui/utils/nameRules';
 import { placeStatus } from './placeWords';
@@ -84,6 +85,7 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
           return kind ? <p className="v3-found-line" title={T.chTipKindGroup} data-testid="v3-found-line">{kindWord(kind)}</p> : null;
         })()}
         {photo.stage === 'measured' && <SubjectField engine={engine} photo={photo} />}
+        {photo.stage === 'measured' && <KeywordsField engine={engine} photo={photo} />}
       </div>
 
       {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}
