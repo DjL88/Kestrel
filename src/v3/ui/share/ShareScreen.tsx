@@ -85,6 +85,9 @@ import '@fontsource/caveat/latin-700.css';
 
 type Mode = 'formats' | 'carousel' | 'collage' | 'video';
 
+const hasStillSaves = (jobs: V3Snapshot['jobs']) =>
+  jobs.some((job) => job.kind === 'share' && (job.status === 'running' || job.status === 'paused'));
+
 function usePreview(photo: V3Photo | null): HTMLImageElement | null {
   const url = photo ? photo.edit.afterUrl ?? photo.thumbUrl : null;
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -174,6 +177,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   /** A Formats save's closing words, counted in files and photos, once its job ends. */
   const [endWords, setEndWords] = useState<{ jobId: string; words: string } | null>(null);
   const jobRunning = !!job && (job.status === 'running' || job.status === 'paused');
+  const stillSaving = hasStillSaves(snapshot.jobs);
   // A save that starts brings its progress line into view (release walkthrough, 1 Dec: on a phone it was below the
   // fold, so a 13 s save showed nothing where the person was looking). No smooth scroll under calm or reduced motion.
   useEffect(() => {
@@ -320,6 +324,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     // Cloud processing off (the default): starts at once on this device. On: asks first (CloudConfirm.tsx).
     cloudSave.save(photos, prefs.file, prefs.quality, (cloud) => {
       setProgress(null);
+      const willWait = hasStillSaves(engine.snapshot().jobs);
       // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
       let id = '';
       id = startShareSave(engine, photos, doc, {
@@ -329,7 +334,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       const count = countFiles(doc, photos, prefs.overlayCopy);
       const waitsForReview = photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)
         && photoOutputs(doc, [p], prefs.overlayCopy, sharePlace).some((out) => !isEngineFile(out.shape, photoShare(doc, p.id), out.overlay)));
-      tell('info', `${say('shareSavingJob', { count })} ${waitsForReview ? T.shareSaveFirst : ''}`.trim());
+      tell('info', willWait ? `${T.statusQueued} · ${T.jobWaitingExport}`
+        : `${say('shareSavingJob', { count })} ${waitsForReview ? T.shareSaveFirst : ''}`.trim());
     });
   };
   const againIds = lastSave ? lastSave.filter((id) => picks.some((p) => p.id === id)) : [];
@@ -340,8 +346,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     } else if (mode === 'carousel') {
       if (!carouselCanSave) return;
       setProgress(null);
+      const willWait = hasStillSaves(engine.snapshot().jobs);
       setJobId(startCarouselSave(engine, carouselList, prefs.quality, prefs.into === 'zip'));
-      tell('info', say('shareSavingJob', { count: carouselList.length }));
+      tell('info', willWait ? `${T.statusQueued} · ${T.jobWaitingExport}` : say('shareSavingJob', { count: carouselList.length }));
     } else if (mode === 'video') {
       startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows, mark: shareMark });
       tell('info', T.videoStarted);
@@ -364,7 +371,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     const check = pdfCheck(collagePage(collage.doc), collage.doc.format, collage.pdfSize ?? 'a4', (id) => { const p = picks.find((x) => x.id === id); return p && p.edit.pixels ? photoBase(p) : null; });
     return check.filled > 0 && check.low === 0 && !check.unsupported;
   })();
-  const canSave = !running && !jobRunning && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselCanSave
+  const saveBlocked = running || (stillSaving && mode !== 'formats' && mode !== 'carousel');
+  const canSave = !saveBlocked && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselCanSave
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);
   saveNow.current = () => { if (canSave) save(); };
 
@@ -444,14 +452,14 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       {mode === 'carousel' && saveDelivery}
       {mode === 'carousel' && saveQuality}
       {mode === 'formats' && savePhotos.length > 0 && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
-      {mode === 'formats' && againIds.length > 0 && !jobRunning && !running && (
+      {mode === 'formats' && againIds.length > 0 && !stillSaving && !running && (
         <button type="button" className="v3-button" onClick={() => saveFormats(againIds)} data-testid="v3-share-save-again"
           title={againIds.length === 1 ? T.saveAgainTipOne : say('saveAgainTip', { count: againIds.length })}>
           <Icon name="export" size={16} /> {T.saveAgain}
         </button>
       )}
       {mode === 'formats' && !isMobileShell() && <button type="button" className="v3-button" onClick={openPrint}
-        disabled={running || jobRunning} data-testid="v3-share-print">{T.printPhoto}…</button>}
+        disabled={running || stillSaving} data-testid="v3-share-print">{T.printPhoto}…</button>}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
       {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} projectId={projectId} />}
       {/* Share › Share this project on your Google Drive (Pro): shown only when the server's collaboration switch is on. */}
@@ -640,7 +648,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
             <ShellIcon name="settings" size={18} />{!phone && <span>{T.saveSettings}</span>}
           </button>
         )}
-        <button type="button" className="v3-primary" disabled={!canSave} aria-busy={running || jobRunning || undefined}
+        <button type="button" className="v3-primary" disabled={!canSave} aria-busy={saveBlocked || undefined}
           aria-describedby={carouselTurned ? 'v3-carousel-save-unavailable' : undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
           <Icon name="export" /><span>{primaryLabel}</span>
         </button>

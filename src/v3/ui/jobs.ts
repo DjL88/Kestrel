@@ -164,7 +164,8 @@ function shareWritten(job: Pick<V3Job, 'saved' | 'total'>): number {
 }
 
 /** The Formats/Carousel status line when it has no more specific format-and-photo receipt. */
-export function shareSaveProgressWords(job: Pick<V3Job, 'status' | 'done' | 'total' | 'saved'>): string {
+export function shareSaveProgressWords(job: Pick<V3Job, 'status' | 'done' | 'total' | 'saved' | 'step' | 'waitingFor'>): string {
+  if (job.status === 'running' && job.step === 'waiting' && job.waitingFor === 'export') return `${T.statusQueued} · ${T.jobWaitingExport}`;
   if (job.status === 'running' || job.status === 'paused') return say('saveProgress', { done: job.done, total: job.total });
   const count = shareWritten(job);
   if (job.status === 'stopped') return say('saveStopped', { count });

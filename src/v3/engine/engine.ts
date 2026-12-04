@@ -3484,14 +3484,45 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
-  /** A place's own long work as a job (Share › Video). A throw ends it as failed with the thrown key, never silently. */
+  // Still saves share the full-size drawing session and the platform's save dialogs. Serve the whole jobs in
+  // order, not just their individual files; a cancelled waiter must never open a picker or start a render.
+  type SaveTurn = (() => void) | null;
+  let stillSaving = false;
+  const stillWaiters = new Map<AbortSignal, (turn: SaveTurn) => void>();
+  const handOnSave = () => {
+    const next = stillWaiters.values().next().value;
+    if (next) next(handOnSave);
+    else stillSaving = false;
+  };
+  const takeSaveTurn = (signal: AbortSignal): Promise<SaveTurn> => {
+    if (!stillSaving) {
+      stillSaving = true;
+      return Promise.resolve(handOnSave);
+    }
+    return new Promise((resolve) => {
+      const settle = (turn: SaveTurn) => {
+        stillWaiters.delete(signal);
+        signal.removeEventListener('abort', cancel);
+        resolve(turn);
+      };
+      const cancel = () => settle(null);
+      stillWaiters.set(signal, settle);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  };
+
+  /** A place's own long work as a job. A throw ends it as failed with the thrown key, never silently. */
   const startTask = (request: V3TaskRequest): string => {
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
     syncLanes();
     const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
-    putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
+    const share = request.kind === 'share';
+    const waiting = share && stillSaving;
+    const turn = share ? takeSaveTurn(stop.signal) : Promise.resolve(null);
+    const row = newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now());
+    putJob(waiting ? { ...row, step: 'waiting', waitingFor: 'export' } : row);
     // A Share save (Formats or Carousel) goes ahead of the edit queue, as an export does.
     const exporting = request.kind === 'export' || request.kind === 'share';
     if (exporting) exportsActive += 1;
@@ -3499,11 +3530,16 @@ export function createV3Engine(): V3Engine {
       const job = jobs.get(jobId);
       if (job && !isFinished(job) && Number.isFinite(done) && Number.isFinite(total)) putJob({ ...job, done: Math.max(0, Math.round(done)), total: Math.max(0, Math.round(total)) });
     };
-    const share = request.kind === 'share';
+    let release: SaveTurn = null;
     let notes: string[] = [];
-    void Promise.resolve()
-      // Stopped before it began: nothing runs.
-      .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
+    void turn
+      .then((granted) => {
+        release = granted;
+        if (stop.signal.aborted) return { failed: [] };
+        const job = jobs.get(jobId);
+        if (waiting && job) putJob({ ...job, step: null, waitingFor: null });
+        return request.run(report, stop.signal);
+      })
       .then((result) => {
         notes = Array.isArray(result?.notes) ? result.notes.filter((line) => typeof line === 'string') : [];
         if (result?.cloud) { const job = jobs.get(jobId); if (job) putJob({ ...job, cloud: result.cloud }); }
@@ -3524,10 +3560,11 @@ export function createV3Engine(): V3Engine {
         // The run may end itself as cancelled too (the desktop Save dialog or folder question cancelled): nothing saved, so it is stopped.
         const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
         const stopped = stop.signal.aborted || kept.length < failed.length;
-        const ended = endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(notes.length ? { notes } : {}), ...(saved ? { saved } : {}) }, Date.now(), stopped);
+        const ended = endJob({ ...job, step: null, waitingFor: null, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(notes.length ? { notes } : {}), ...(saved ? { saved } : {}) }, Date.now(), stopped);
         // A video is one file, so any failure fails it; a Share save fails only when no file was saved (endJob's rule).
         putJob({ ...ended, ...(!share && kept.length && !stopped ? { status: 'failed' as const } : {}) });
-      });
+      })
+      .finally(() => release?.());
     return jobId;
   };
 

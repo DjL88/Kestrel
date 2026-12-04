@@ -231,6 +231,7 @@ export function startShareSave(
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
+  const onlyPhoto = order.length === 1 ? photos.find((p) => p.id === order[0])?.name : null;
   // Save the edits shown when the person asked, before choosing a folder or waiting for another file.
   const editsAtSave = new Map<string, V3ExportEdit>();
   const requested = new Set(order);
@@ -244,7 +245,7 @@ export function startShareSave(
   }
   const jobId: string = engine.startTask({
     kind: 'share',
-    name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
+    name: [say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }), onlyPhoto].filter(Boolean).join(' · '),
     total: outputs.length,
     run: async (report, signal) => {
       const failed: Failed[] = [];

@@ -528,6 +528,47 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
   });
 
+  await t.test('still saves run in order and stopping a waiter does not touch the running save', async () => {
+    const started: string[] = [];
+    let finishFirst!: () => void;
+    const get = (id: string) => engine.snapshot().jobs.find((job) => job.id === id);
+    const first = engine.startTask({
+      kind: 'share', name: 'First', total: 1,
+      run: async () => {
+        started.push('first');
+        await new Promise<void>((resolve) => { finishFirst = resolve; });
+        throw new Error('msgExportFailed');
+      },
+    });
+    const stopped = engine.startTask({
+      kind: 'share', name: 'Stop this', total: 1,
+      run: async () => { started.push('should not start'); return { failed: [] }; },
+    });
+    const last = engine.startTask({
+      kind: 'share', name: 'Last', total: 1,
+      run: async (report) => {
+        started.push('last');
+        report(1, 1);
+        return { failed: [], saved: { count: 1, where: '/Different folder' } };
+      },
+    });
+    await settle(() => started.length > 0);
+    assert.deepEqual(started, ['first']);
+    assert.equal(get(last)?.waitingFor, 'export');
+    engine.stopJob(stopped);
+    await settle(() => get(stopped)?.status === 'stopped');
+    assert.equal(get(first)?.status, 'running');
+    assert.equal(get(last)?.step, 'waiting');
+    assert.deepEqual(started, ['first']);
+    finishFirst();
+    await settle(() => get(last)?.status === 'done');
+    assert.equal(get(first)?.status, 'failed');
+    assert.equal(get(stopped)?.saved, undefined);
+    assert.equal(get(last)?.waitingFor, null);
+    assert.deepEqual(get(last)?.saved, { count: 1, where: '/Different folder' });
+    assert.deepEqual(started, ['first', 'last']);
+  });
+
   await t.test('a copy to edit differently: same file, beside the original, its own edit and Undo, never touches the original', async () => {
     const before = engine.snapshot().photos.find((p) => p.id === a)!;
     const copyId = engine.makeCopy(a)!;
