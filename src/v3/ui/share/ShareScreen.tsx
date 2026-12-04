@@ -283,6 +283,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const savePhotos = which === 'this' ? [current] : ready;
   const fileCount = countFiles(doc, savePhotos, prefs.overlayCopy);
   const carouselList = carouselPanels(carousel, current, picks, shareMark);
+  // A mixed carousel can still save its supported panels and report the rest. Do not start a job when
+  // all its panels would fail fullSource's turn/straighten check (wide and grid repeat the same photo).
+  const carouselTurned = mode === 'carousel' && carouselList.length >= 2 && carouselList.every(({ photo }) => photoBase(photo).turned);
+  const carouselCanSave = carouselList.length >= 2 && !carouselTurned;
 
   const run = async (work: (signal: AbortSignal) => Promise<SaveProgress>) => {
     if (running) return;
@@ -328,6 +332,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     if (mode === 'formats') {
       if (fileCount > 0) saveFormats(savePhotos.map((p) => p.id));
     } else if (mode === 'carousel') {
+      if (!carouselCanSave) return;
       setProgress(null);
       setJobId(startCarouselSave(engine, carouselList, prefs.quality, prefs.into === 'zip'));
       tell('info', say('shareSavingJob', { count: carouselList.length }));
@@ -353,7 +358,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     const check = pdfCheck(collagePage(collage.doc), collage.doc.format, collage.pdfSize ?? 'a4', (id) => { const p = picks.find((x) => x.id === id); return p && p.edit.pixels ? photoBase(p) : null; });
     return check.filled > 0 && check.low === 0 && !check.unsupported;
   })();
-  const canSave = !running && !jobRunning && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselList.length >= 2
+  const canSave = !running && !jobRunning && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselCanSave
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);
   saveNow.current = () => { if (canSave) save(); };
 
@@ -610,11 +615,15 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
             <ShellIcon name="settings" size={18} />{!phone && <span>{T.saveSettings}</span>}
           </button>
         )}
-        <button type="button" className="v3-primary" disabled={!canSave} aria-busy={running || jobRunning || undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
+        <button type="button" className="v3-primary" disabled={!canSave} aria-busy={running || jobRunning || undefined}
+          aria-describedby={carouselTurned ? 'v3-carousel-save-unavailable' : undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
           <Icon name="export" /><span>{primaryLabel}</span>
         </button>
       </PlacePrimary>
-      <div className="v3-share-head">{modes}{mode !== 'collage' && !(mode === 'video' && picturesFor(video.style) === 'picks') && stepper}</div>
+      <div className="v3-share-head">
+        {modes}{mode !== 'collage' && !(mode === 'video' && picturesFor(video.style) === 'picks') && stepper}
+        {carouselTurned && <span className="v3-small" role="status" id="v3-carousel-save-unavailable" data-testid="v3-carousel-save-unavailable">{T.msgShareTurned}</span>}
+      </div>
       <DockLayout panelId={`share-${mode}`} title={title} panel={panel} className="v3-share-dock">
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
