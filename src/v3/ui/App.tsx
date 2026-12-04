@@ -9,7 +9,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
-import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { HomeInsights } from './HomeInsights';
@@ -437,24 +436,13 @@ export default function App({ engine }: { engine: V3Engine }) {
     void account.signOut().then((ok) => tell(ok ? 'done' : 'error', ok ? T.accountSignedOutDone : T.accountSignOutFailed));
   }, [account, tell]);
 
-  // The account menu at the rail's foot (and the phone's ⋯): Settings, Keyboard shortcuts, Language, About, Sign in.
-  // Settings opens on a tab: the menu's Language opens Appearance, About opens Account, Keyboard shortcuts opens Shortcuts.
-  const openSettings = useCallback((tab: SettingsTab | null = null) => { setSheet('settings'); setSettingsTab(tab); }, [setSheet]);
+  // Settings: a plain item at the rail's foot (and in the phone's top bar). Sign in and out are in Settings > Account.
+  const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
+  const openSettings = useCallback((tab: SettingsTab | null = null) => { setSheet('settings'); setSettingsTab(tab); setSettingsFocus(null); }, [setSheet]);
+  // Open the section's tab, then SettingsSheet moves focus to its heading (no timed scroll).
   const openSettingsAt = useCallback((id: string) => {
-    openSettings(SECTION_TAB[id] ?? null);
-    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
-  }, [openSettings]);
-  const menu: AccountMenuActions = {
-    signedInName: account.profile ? (nameOf ?? '') : null,
-    isMac,
-    keyboard: layout === 'desktop' || layout === 'wide' || keyboard,
-    onSettings: () => openSettings(),
-    onKeys: () => openSettings('shortcuts'),
-    onLanguage: () => openSettingsAt('v3-set-language'),
-    onAbout: () => openSettingsAt('v3-set-about'),
-    onSignIn: () => setSheet('account'),
-    onSignOut: signOut,
-  };
+    setSheet('settings'); setSettingsTab(SECTION_TAB[id] ?? null); setSettingsFocus(id);
+  }, [setSheet]);
 
   // Jobs already has the import receipt. Keep it there so a routine success can't sit over Edit controls.
   // Unreadable files still get an immediate warning as well as named details in Jobs.
@@ -598,7 +586,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
         {focused && <button type="button" className="v3-shell-button v3-focus-exit" aria-keyshortcuts="Escape" onClick={() => setFocusOn(false)} data-testid="v3-focus-exit">{T.focusModeLeave}</button>}
-        {!phone && <Rail props={navProps} menu={menu} side={settings.leftHanded ? 'left' : 'right'} />}
+        {!phone && <Rail props={navProps} onSettings={() => openSettings()} />}
         <div className="v3-shell-column">
           <TopBar
             layout={layout}
@@ -614,7 +602,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             titleSlot={setTitleSlot}
             toolSlot={phone ? undefined : setToolSlot}
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
-            menu={menu}
+            onSettings={() => openSettings()}
           />
           {phone && !phoneEditTop && snapshot.saveState && <div className="v3-phone-photo-save">
             <SavedLine state={snapshot.saveState} onRetry={retryPhotoSave} />
@@ -705,7 +693,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         </div>
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
-          layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          layout={layout} tab={settingsTab} onTab={(next) => { setSettingsFocus(null); setSettingsTab(next); }} keyboard={keyboard} focusId={settingsFocus}
           // Settings › Auto Correct (camera and lens names, #2210): its own tab.
           autoCorrect={<AutoCorrectSection />}
           // Settings › Files: Copy to (preview, off by default). Only where it can run (the desktop app on a computer), so the

@@ -61,8 +61,8 @@ test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Fo
     await page.getByRole('button', { name: 'Reset boxes' }).click();
     await expect(page.getByRole('button', { name: 'Reset boxes' })).toHaveCount(0);
   } else {
-    // Phone: no box editor; the styles are chips in the one sheet, and Save is in thumb reach.
-    await expect(page.getByTestId('v3-video-box-start')).toHaveCount(0);
+    // Phone: the same boxes on a full-width start frame; the styles are chips in the one sheet, and Save is in thumb reach.
+    await expect(page.getByTestId('v3-video-box-start')).toBeVisible();
     await expectThumbReach(page);
   }
 

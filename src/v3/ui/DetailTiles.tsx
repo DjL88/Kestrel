@@ -8,7 +8,15 @@ import type { Zoom } from './PictureFrame';
  * (onCovered) whether every visible tile was successfully painted, so the words under the photo never claim detail that is not there.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
+export function DetailTiles({ hidden = false, paused = false, unedited = false, tag = '', engine, id, pixels, visible, step, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
+  /** Before is held: the tiles stay mounted (so the full develop is not let go and made again) but are not shown. */
+  hidden?: boolean;
+  /** Not asking for tiles now (Before is held, or a new render is being made); tiles already held are kept. */
+  paused?: boolean;
+  /** The Before view: the same full-size develop with no edit, cached here per photo and size so toggling is instant. */
+  unedited?: boolean;
+  /** Part of the generation, for what `seq` does not say (the unedited picture changes with its review picture). */
+  tag?: string;
   engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect;
   /** Original pixels per tile pixel (canvasView.ts detailStep): 1 at 100% and closer, 2, 4… between Fit and 100%. */
   step: number;
@@ -20,7 +28,7 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
   // Tiles belong to an engine, photo, render, output geometry and sampling step. Another photo, a new render
   // or another step makes them unfit (a coarser step's would be enlarged), so they are read as none at once, in the same
   // render, and the request below never skips a new tile because an old one sat at the same origin.
-  const generation = `${tileGeneration(id, seq, step)}|${pixels.width}x${pixels.height}`;
+  const generation = `${tileGeneration(id, seq, step)}|${pixels.width}x${pixels.height}${tag ? `|${tag}` : ''}`;
   const [held, setHeld] = useState<{ engine: V3Engine; generation: string; map: Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }> }>(
     () => ({ engine, generation, map: new Map() }),
   );
@@ -45,7 +53,7 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
       setHeld(latest.current);
     }
     const wanted = tilesToAsk(rects, { generation, origins: map }, generation);
-    if (!wanted.length) return undefined;
+    if (paused || !wanted.length) return undefined;
     const accept = (got: V3DetailTile[]) => {
       if (!live) {
         for (const tile of got) tile.bitmap.close();
@@ -67,11 +75,11 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
       setHeld(latest.current);
     };
     const timer = window.setTimeout(() => {
-      void engine.detailTiles(id, wanted, step, (tile) => accept([tile])).then(accept)
+      void engine.detailTiles(id, wanted, step, (tile) => accept([tile]), unedited ? { unedited: true } : undefined).then(accept)
         .catch(() => { /* Keep the existing preview and explicit retry after a failed detail request. */ });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, generation, key, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, id, generation, key, retry, step, paused]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const retained = new Set([...tiles.values(), ...latest.current.map.values()].map((tile) => tile.bitmap));
     for (const bitmap of owned.current) {
@@ -128,7 +136,7 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
     report(count);
   }, [tiles, frameEl, frame.width, frame.height, zoom.scale, zoom.pan.x, zoom.pan.y, ratio, dpr, pixels.width, pixels.height]);
   return (
-    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" data-testid="v3-detail-tiles" data-count={painted} data-step={step} />
+    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" hidden={hidden} style={hidden ? { display: 'none' } : undefined} data-testid="v3-detail-tiles" data-count={painted} data-step={step} />
   );
 }
 

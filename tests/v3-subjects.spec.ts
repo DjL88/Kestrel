@@ -148,11 +148,10 @@ test('several photos at once: Set subject… names them all as yours, one Undo f
 
 test('Settings › About holds the credits and licences; model names appear there and nowhere else', async ({ page }) => {
   const errors = await open(page);
-  // On a phone Settings is in the ⋯ menu.
-  if (!(await page.getByTestId('v3-settings-button').isVisible())) await page.getByTestId('v3-more-menu').click();
+  // Settings is a plain labelled button on every device.
   await page.getByTestId('v3-settings-button').click();
   await expect(page.getByTestId('v3-settings')).toBeVisible();
-  await openV3SettingsTab(page, 'account');
+  await openV3SettingsTab(page, 'about');
   const about = page.getByTestId('v3-about');
   await expect(about.getByRole('heading', { name: 'About' })).toBeVisible();
   await about.getByTestId('v3-credits').locator(':scope > summary').click();

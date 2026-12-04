@@ -16,7 +16,7 @@ import { T, say } from './text';
 import { tierWord } from './Tile';
 import { SubjectField } from './SubjectField';
 
-export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
+export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit, moveOn, onMoveOn }: {
   engine: V3Engine;
   photo: V3Photo;
   index: number;
@@ -31,6 +31,9 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   onBurst?: () => void;
   /** Open this photo in Edit (it joins the picks first if it is not one). */
   onEdit?: () => void;
+  /** "After deciding, go to the next photo": shown beside the decisions on a phone (a computer has it in "This photo"). */
+  moveOn?: boolean;
+  onMoveOn?: (on: boolean) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
@@ -118,6 +121,12 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
           </div>
         )}
         <Decide engine={engine} photo={photo} compact showPick={!phone} />
+        {phone && onMoveOn && (
+          <label className="v3-check" title={T.chTipMoveOn}>
+            <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
+            <span>{T.chMoveOn}</span>
+          </label>
+        )}
       </div>
     </div>
   );

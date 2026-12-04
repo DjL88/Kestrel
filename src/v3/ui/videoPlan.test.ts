@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   changeVideo, containBox, cropInImage, DEFAULT_VIDEO, engineStyle, moveBox, NOTICE_WORDS, picturesFor, planBoxes, planFor,
-  rawSideOf, reasonWord, resizeBox, subjectPx, toPx, videoFileName,
+  rawSideOf, reasonWord, resizeBox, snapBox, subjectPx, toPx, videoFileName,
 } from './videoPlan';
 import { shareVideo } from '../../i18n/areas/v3/shareVideo';
 
@@ -109,4 +109,17 @@ test('file names say the style and shape and never clash', () => {
   const used = new Set<string>();
   assert.equal(videoFileName('DSC_1.NEF', { style: 'zoomIn', shape: '9:16' }, used), 'DSC_1-inflight-video-zoomIn-9x16.mp4');
   assert.equal(videoFileName('DSC_1.NEF', { style: 'zoomIn', shape: '9:16' }, used), 'DSC_1-inflight-video-zoomIn-9x16-2.mp4');
+});
+
+test('snapBox draws a dragged box to the frame edge, centre and thirds, and Alt leaves it free', () => {
+  const near = snapBox({ x: 0.012, y: 0.4, w: 0.3, h: 0.3 });
+  assert.equal(near.box.x, 0);
+  assert.equal(near.x, 0);
+  const centre = snapBox({ x: 0.355, y: 0.1, w: 0.3, h: 0.3 });
+  assert.ok(Math.abs(centre.box.x + centre.box.w / 2 - 0.5) < 1e-9);
+  assert.equal(centre.x, 0.5);
+  const far = snapBox({ x: 0.2, y: 0.2, w: 0.1, h: 0.1 });
+  assert.deepEqual([far.x, far.y], [null, null]);
+  const free = snapBox({ x: 0.012, y: 0.4, w: 0.3, h: 0.3 }, true);
+  assert.equal(free.box.x, 0.012);
 });

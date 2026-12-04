@@ -82,10 +82,9 @@ async function addCameraPhotos(page: Page, count: number) {
 }
 
 async function openSettings(page: Page) {
-  if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
   await expect(page.getByTestId('v3-settings')).toBeVisible();
-  await openV3SettingsTab(page, 'account');
+  await openV3SettingsTab(page, 'learning');
 }
 
 test('Edit learning: Auto tuned to the person\'s own edits on this camera, said on the Auto tab, Reset takes it off; Settings keeps, saves and deletes the history', async ({ page }) => {

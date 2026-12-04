@@ -114,7 +114,6 @@ test('Choose (computer): Ctrl+Z undoes a key decision; N goes to the next undeci
   await expect(page.getByTestId('v3-message').last()).toContainText('No undecided photos that way.');
 
   // Move on: Keep on the second goes to the third by itself.
-  await page.getByTestId('v3-choose-more').click();
   await page.getByTestId('v3-move-on').check();
   await page.keyboard.press('Escape');
   await tiles.nth(1).click();

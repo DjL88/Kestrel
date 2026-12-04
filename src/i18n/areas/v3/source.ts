@@ -9,12 +9,14 @@ import { motionBlurWords } from './motionBlurWords';
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
 import { brightDetail } from './brightDetail';
+import { menusEditPanel } from './menusEditPanel';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
 import { startup } from './startup';
 import { lutWords } from './lutWords';
 import { importListing } from './importListing';
+import { shareMenus } from './shareMenus';
 import { homeWords } from './homeWords';
 import { syncWords } from './syncWords';
 import { plans } from './plans';
@@ -489,6 +491,7 @@ export const source = {
   // Colour LUTs (.cube) in Styles, and the before/after label on style previews (B4/B6).
   ...lutWords,
   ...importListing,
+  ...shareMenus,
   ...builtInStyleWords,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,
@@ -513,6 +516,7 @@ export const source = {
   ...homeWords,
   ...syncWords,
   ...brightDetail,
+  ...menusEditPanel,
   ...explainEdit,
   ...motionBlurWords,
 };

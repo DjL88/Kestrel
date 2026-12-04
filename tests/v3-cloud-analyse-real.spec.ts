@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -120,6 +120,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
     const cloud = await open(browser, choices);
     cloud.page.on('request', (r) => { if (r.url().startsWith(endpoint) && r.method() === 'POST') sent.push(r.postDataBuffer()?.byteLength ?? 0); });
     await openV3Settings(cloud.page);
+    await openV3SettingsTab(cloud.page, 'files');
     await cloud.page.getByTestId('v3-cloud-address').fill(endpoint);
     await cloud.page.getByTestId('v3-cloud-token').fill('local-measure');
     await cloud.page.getByTestId('v3-cloud-switch').check();

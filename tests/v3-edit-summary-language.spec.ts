@@ -1,6 +1,7 @@
 import { expect, test, type Download } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { addEditPhotos } from './v3-edit-helpers';
+import { openSaveSettings } from './v3-share-helpers';
 
 test('the downloaded edit summary uses the app language, not the browser language', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('kestrel-language', 'fr'));
@@ -12,13 +13,11 @@ test('the downloaded edit summary uses the app language, not the browser languag
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
 
   await page.getByRole('button', { name: /^Exporter/ }).first().click();
-  await page.getByTestId('v3-share-save-settings').click();
-  const sheet = page.getByTestId('v3-share-save-settings-sheet');
+  const sheet = await openSaveSettings(page);
   await sheet.getByTestId('v3-share-into-files').click();
   const summary = sheet.getByTestId('v3-share-edit-receipt');
   await expect(summary).not.toBeChecked();
   await summary.check();
-  await sheet.getByRole('button', { name: 'Fermer', exact: true }).click();
 
   const files: Download[] = [];
   page.on('download', (file) => files.push(file));

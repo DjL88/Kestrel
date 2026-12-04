@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { toShare } from './v3-share-helpers';
 
-test('Add a format offers Video without creating a still format or starting an export', async ({ page }, info) => {
+test('Video is a mode tab with a labelled Formats-board switch, not an Add a format entry, without creating a still format or starting an export', async ({ page }, info) => {
   if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 667 });
   await page.addInitScript(() => {
     const tracked = window as Window & { videoEncoderCreations?: number };
@@ -28,17 +28,15 @@ test('Add a format offers Video without creating a still format or starting an e
   page.on('download', () => { downloads += 1; });
   await expect(page.getByTestId('v3-share-video-card')).toHaveCount(0);
   await add.click();
-  const choice = sheet.getByRole('button', { name: 'Video', exact: true });
-  await expect(choice).toBeVisible();
+  // Video is a mode tab, so the Add a format sheet holds shapes only; the Formats-board switch lives in the Video panel.
+  await expect(sheet.getByRole('button', { name: 'Video', exact: true })).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Collage', exact: true })).toHaveCount(0);
-  if (info.project.name === 'phone') await choice.tap();
-  else await choice.press('Enter');
+  await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
-  await expect(video).toHaveAttribute('aria-selected', 'true');
-  await expect(video).toBeFocused();
+  await video.click();
   await expect(page.getByTestId('v3-share-video')).toBeVisible();
   await expect(page.getByTestId('v3-video-style-picksSlideshow')).toBeVisible();
-  await expect(page.getByTestId('v3-video-on-formats')).toBeChecked();
+  await page.getByTestId('v3-video-on-formats').check();
   await formats.click();
   await expect(save).toHaveText(saveName!);
   const card = page.getByTestId('v3-share-video-card');

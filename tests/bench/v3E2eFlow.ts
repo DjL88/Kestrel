@@ -190,7 +190,7 @@ export async function batchExportAndTime(page: Page, n: number, timeoutMs: numbe
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place'), { timeout: 30_000 }).toBe('share');
   // Wait for readiness independently of the sheet, so opening it is not included in the readiness timing.
-  const settings = page.getByTestId('v3-share-save-settings');
+  const settings = page.getByTestId('v3-share-save-options');
   const allReadyMs = await until(async () => (await settings.getAttribute('data-ready-count', { timeout: 1_000 })) === String(n), start, timeoutMs);
   if (allReadyMs === null) return { files: n, allReadyMs, exportMs: null, exportFiles: 0, exportBytes: 0 };
   const sheet = await openSaveSettings(page);

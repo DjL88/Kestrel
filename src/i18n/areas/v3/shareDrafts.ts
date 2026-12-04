@@ -7,6 +7,7 @@ import type { share } from './share';
  */
 export const shareDrafts: FragmentDrafts<typeof share> = {
   fr: {
+    videoNoticesSummary: "{n} remarques sur cette vidéo", videoGuideNote: "Alt place librement · double-clic réinitialise une zone",
     saveWhereHeading: "Où", saveFormatHeading: "Format et qualité", saveSizeHeading: "Taille", saveMetadataHeading: "Métadonnées", shareAdvanced: "Avancé",
     collageMoveView: "Déplacer la vue",
     shareModes: "Exporter en", shareModeFormats: "Formats", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
@@ -68,6 +69,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Vos choix", collageCell: "Case {n} : {name}", collageEmptyCell: "Case {n} : vide", collageSave: "Enregistrer le collage · {page}",
   },
   de: {
+    videoNoticesSummary: "{n} Hinweise zu diesem Video", videoGuideNote: "Alt platziert frei · Doppelklick setzt einen Rahmen zurück",
     saveWhereHeading: "Wohin", saveFormatHeading: "Format und Qualität", saveSizeHeading: "Größe", saveMetadataHeading: "Metadaten", shareAdvanced: "Erweitert",
     collageMoveView: "Ansicht verschieben",
     shareModes: "Exportieren als", shareModeFormats: "Formate", shareModeCarousel: "Karussell", shareModeCollage: "Collage",
@@ -129,6 +131,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Ihre Auswahl", collageCell: "Feld {n}: {name}", collageEmptyCell: "Feld {n}: leer", collageSave: "Collage speichern · {page}",
   },
   es: {
+    videoNoticesSummary: "{n} notas sobre este vídeo", videoGuideNote: "Alt coloca libremente · doble clic restablece un recuadro",
     saveWhereHeading: "Dónde", saveFormatHeading: "Formato y calidad", saveSizeHeading: "Tamaño", saveMetadataHeading: "Metadatos", shareAdvanced: "Avanzado",
     collageMoveView: "Mover la vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrusel", shareModeCollage: "Collage",
@@ -190,6 +193,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Tus elegidas", collageCell: "Celda {n}: {name}", collageEmptyCell: "Celda {n}: vacía", collageSave: "Guardar collage · {page}",
   },
   it: {
+    videoNoticesSummary: "{n} note su questo video", videoGuideNote: "Alt posiziona liberamente · doppio clic reimposta un riquadro",
     saveWhereHeading: "Dove", saveFormatHeading: "Formato e qualità", saveSizeHeading: "Dimensione", saveMetadataHeading: "Metadati", shareAdvanced: "Avanzate",
     collageMoveView: "Sposta vista",
     shareModes: "Esporta come", shareModeFormats: "Formati", shareModeCarousel: "Carosello", shareModeCollage: "Collage",
@@ -251,6 +255,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Le tue scelte", collageCell: "Cella {n}: {name}", collageEmptyCell: "Cella {n}: vuota", collageSave: "Salva collage · {page}",
   },
   pt: {
+    videoNoticesSummary: "{n} notas sobre este vídeo", videoGuideNote: "Alt posiciona livremente · duplo clique repõe uma caixa",
     saveWhereHeading: "Onde", saveFormatHeading: "Formato e qualidade", saveSizeHeading: "Tamanho", saveMetadataHeading: "Metadados", shareAdvanced: "Avançado",
     collageMoveView: "Mover a vista",
     shareModes: "Exportar como", shareModeFormats: "Formatos", shareModeCarousel: "Carrossel", shareModeCollage: "Colagem",
@@ -312,6 +317,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "As suas escolhas", collageCell: "Célula {n}: {name}", collageEmptyCell: "Célula {n}: vazia", collageSave: "Guardar colagem · {page}",
   },
   nl: {
+    videoNoticesSummary: "{n} opmerkingen over deze video", videoGuideNote: "Alt plaatst vrij · dubbelklik zet een kader terug",
     saveWhereHeading: "Waar", saveFormatHeading: "Formaat en kwaliteit", saveSizeHeading: "Grootte", saveMetadataHeading: "Metadata", shareAdvanced: "Geavanceerd",
     collageMoveView: "Weergave verplaatsen",
     shareModes: "Exporteren als", shareModeFormats: "Formaten", shareModeCarousel: "Carrousel", shareModeCollage: "Collage",
@@ -373,6 +379,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Jouw keuzes", collageCell: "Vak {n}: {name}", collageEmptyCell: "Vak {n}: leeg", collageSave: "Collage bewaren · {page}",
   },
   da: {
+    videoNoticesSummary: "{n} bemærkninger om videoen", videoGuideNote: "Alt placerer frit · dobbeltklik nulstiller en boks",
     saveWhereHeading: "Hvor", saveFormatHeading: "Format og kvalitet", saveSizeHeading: "Størrelse", saveMetadataHeading: "Metadata", shareAdvanced: "Avanceret",
     collageMoveView: "Flyt visning",
     shareModes: "Eksportér som", shareModeFormats: "Formater", shareModeCarousel: "Karrusel", shareModeCollage: "Collage",
@@ -434,6 +441,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Felt {n}: {name}", collageEmptyCell: "Felt {n}: tomt", collageSave: "Gem collage · {page}",
   },
   sv: {
+    videoNoticesSummary: "{n} anmärkningar om videon", videoGuideNote: "Alt placerar fritt · dubbelklicka återställer en ruta",
     saveWhereHeading: "Var", saveFormatHeading: "Format och kvalitet", saveSizeHeading: "Storlek", saveMetadataHeading: "Metadata", shareAdvanced: "Avancerat",
     collageMoveView: "Flytta vyn",
     shareModes: "Exportera som", shareModeFormats: "Format", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
@@ -495,6 +503,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dina val", collageCell: "Ruta {n}: {name}", collageEmptyCell: "Ruta {n}: tom", collageSave: "Spara collage · {page}",
   },
   nb: {
+    videoNoticesSummary: "{n} merknader om videoen", videoGuideNote: "Alt plasserer fritt · dobbeltklikk tilbakestiller en boks",
     saveWhereHeading: "Hvor", saveFormatHeading: "Format og kvalitet", saveSizeHeading: "Størrelse", saveMetadataHeading: "Metadata", shareAdvanced: "Avansert",
     collageMoveView: "Flytt visningen",
     shareModes: "Eksporter som", shareModeFormats: "Formater", shareModeCarousel: "Karusell", shareModeCollage: "Collage",
@@ -556,6 +565,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Dine valg", collageCell: "Rute {n}: {name}", collageEmptyCell: "Rute {n}: tom", collageSave: "Lagre collage · {page}",
   },
   fi: {
+    videoNoticesSummary: "{n} huomautusta videosta", videoGuideNote: "Alt sijoittaa vapaasti · kaksoisnapsautus palauttaa ruudun",
     saveWhereHeading: "Minne", saveFormatHeading: "Muoto ja laatu", saveSizeHeading: "Koko", saveMetadataHeading: "Metatiedot", shareAdvanced: "Lisäasetukset",
     collageMoveView: "Siirrä näkymää",
     shareModes: "Vie muodossa", shareModeFormats: "Muodot", shareModeCarousel: "Karuselli", shareModeCollage: "Kollaasi",
@@ -617,6 +627,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Valintasi", collageCell: "Ruutu {n}: {name}", collageEmptyCell: "Ruutu {n}: tyhjä", collageSave: "Tallenna kollaasi · {page}",
   },
   is: {
+    videoNoticesSummary: "{n} athugasemdir um myndbandið", videoGuideNote: "Alt staðsetur frjálst · tvísmellið endurstillir reit",
     saveWhereHeading: "Hvert", saveFormatHeading: "Snið og gæði", saveSizeHeading: "Stærð", saveMetadataHeading: "Lýsigögn", shareAdvanced: "Ítarlegt",
     collageMoveView: "Færa sýn",
     shareModes: "Flytja út sem", shareModeFormats: "Snið", shareModeCarousel: "Hringekja", shareModeCollage: "Klippimynd",
@@ -678,6 +689,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Þitt val", collageCell: "Reitur {n}: {name}", collageEmptyCell: "Reitur {n}: tómur", collageSave: "Vista klippimynd · {page}",
   },
   cy: {
+    videoNoticesSummary: "{n} nodyn am y fideo hwn", videoGuideNote: "Mae Alt yn gosod yn rhydd · mae clic dwbl yn ailosod blwch",
     saveWhereHeading: "Ble", saveFormatHeading: "Fformat ac ansawdd", saveSizeHeading: "Maint", saveMetadataHeading: "Metadata", shareAdvanced: "Uwch",
     collageMoveView: "Symud y golwg",
     shareModes: "Allforio fel", shareModeFormats: "Fformatau", shareModeCarousel: "Carwsél", shareModeCollage: "Collage",
@@ -739,6 +751,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Eich dewisiadau", collageCell: "Cell {n}: {name}", collageEmptyCell: "Cell {n}: gwag", collageSave: "Cadw collage · {page}",
   },
   ga: {
+    videoNoticesSummary: "{n} nóta faoin bhfíseán seo", videoGuideNote: "Cuireann Alt go saor · athshocraíonn cliceáil dhúbailte bosca",
     saveWhereHeading: "Cá háit", saveFormatHeading: "Formáid agus cáilíocht", saveSizeHeading: "Méid", saveMetadataHeading: "Meiteashonraí", shareAdvanced: "Ardleibhéal",
     collageMoveView: "Bog an radharc",
     shareModes: "Easpórtáil mar", shareModeFormats: "Formáidí", shareModeCarousel: "Timpealláin", shareModeCollage: "Colláis",
@@ -800,6 +813,7 @@ export const shareDrafts: FragmentDrafts<typeof share> = {
     collagePicks: "Do roghanna", collageCell: "Cill {n}: {name}", collageEmptyCell: "Cill {n}: folamh", collageSave: "Sábháil colláis · {page}",
   },
   gd: {
+    videoNoticesSummary: "{n} nòtaichean mun bhidio seo", videoGuideNote: "Bidh Alt a’ cur gu saor · ath-shuidhichidh briogadh dùbailte bogsa",
     saveWhereHeading: "Càite", saveFormatHeading: "Fòrmat is càileachd", saveSizeHeading: "Meud", saveMetadataHeading: "Meata-dàta", shareAdvanced: "Adhartach",
     collageMoveView: "Gluais an sealladh",
     shareModes: "Às-phortaich mar", shareModeFormats: "Fòrmatan", shareModeCarousel: "Timcheallan", shareModeCollage: "Co-chruinneachadh",
