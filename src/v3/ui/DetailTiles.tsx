@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { V3Engine, V3PixelRect } from '../contract';
+import type { V3DetailTile, V3Engine, V3PixelRect } from '../contract';
 import { TILE, tileGeneration, tileRects, tileScreenRects, tilesToAsk, type Size } from './canvasView';
 import type { Zoom } from './PictureFrame';
 
@@ -46,27 +46,29 @@ export function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onC
     }
     const wanted = tilesToAsk(rects, { generation, origins: map }, generation);
     if (!wanted.length) return undefined;
+    const accept = (got: V3DetailTile[]) => {
+      if (!live) {
+        for (const tile of got) tile.bitmap.close();
+        return;
+      }
+      if (!got.length) return;
+      const next = new Map(latest.current.map);
+      for (const tile of got) {
+        const rect = wanted.find(r => r.x === tile.rect.x && r.y === tile.rect.y && r.width === tile.rect.width && r.height === tile.rect.height);
+        // A received bitmap is not proof of valid detail. Closed, wrong-photo or wrong-grid replies stay on preview.
+        if (tile.id !== id || !rect || tile.bitmap.width !== Math.ceil(rect.width / step) || tile.bitmap.height !== Math.ceil(rect.height / step)) {
+          tile.bitmap.close();
+          continue;
+        }
+        owned.current.add(tile.bitmap);
+        next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
+      }
+      latest.current = { engine, generation, map: next };
+      setHeld(latest.current);
+    };
     const timer = window.setTimeout(() => {
-      void engine.detailTiles(id, wanted, step).then((got) => {
-        if (!live) {
-          for (const tile of got) tile.bitmap.close();
-          return;
-        }
-        if (!got.length) return;
-        const next = new Map(latest.current.map);
-        for (const tile of got) {
-          const rect = wanted.find(r => r.x === tile.rect.x && r.y === tile.rect.y && r.width === tile.rect.width && r.height === tile.rect.height);
-          // A received bitmap is not proof of valid detail. Closed, wrong-photo or wrong-grid replies stay on preview.
-          if (tile.id !== id || !rect || tile.bitmap.width !== Math.ceil(rect.width / step) || tile.bitmap.height !== Math.ceil(rect.height / step)) {
-            tile.bitmap.close();
-            continue;
-          }
-          owned.current.add(tile.bitmap);
-          next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
-        }
-        latest.current = { engine, generation, map: next };
-        setHeld(latest.current);
-      }).catch(() => { /* Keep the existing preview and explicit retry after a failed detail request. */ });
+      void engine.detailTiles(id, wanted, step, (tile) => accept([tile])).then(accept)
+        .catch(() => { /* Keep the existing preview and explicit retry after a failed detail request. */ });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
   }, [engine, id, generation, key, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps

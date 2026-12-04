@@ -852,7 +852,8 @@ export interface V3Engine {
    * `step` > 1 (a power of two, canvasView.ts `detailStep`) makes each tile at 1/step of the original's pixels per side,
    * for a zoom between Fit and 100%: the rect stays in full-size pixels and the bitmap is that much smaller.
    */
-  detailTiles(id: string, rects: readonly V3PixelRect[], step?: number): Promise<V3DetailTile[]>;
+  /** With onTile, ownership of each streamed bitmap passes to the receiver; those tiles aren't returned again. */
+  detailTiles(id: string, rects: readonly V3PixelRect[], step?: number, onTile?: (tile: V3DetailTile) => void): Promise<V3DetailTile[]>;
   /**
    * The person stopped looking at 100% (zoomed out, held Before, changed photo): requests still waiting resolve empty
    * and the one-at-a-time lock is let go. Where the device says it has room (8 GB or more), the full-size stage of the

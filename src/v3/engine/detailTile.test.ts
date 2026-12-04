@@ -243,3 +243,27 @@ test('native viewport-area step tiles share the exact whole-frame sample grid ac
     assert.equal(native.tiles(after, [{ x: 134, y: 180, width: 128, height: 64 }], step), 'outside', 'missing finish halo cannot edge-clamp against a partial frame');
   }
 });
+
+test('viewport batch validates first and renders the first tile without finishing its neighbours', async () => {
+  const recipe = { exposure: 0.6, warmth: 0, colour: 0, sharpen: 0.4 };
+  const source = picture();
+  const staged = { ...source, data: source.data.slice() };
+  const session = new DetailSession('a', staged, await stageFull(staged, recipe));
+  const centre = { x: 64, y: 32, width: 64, height: 64 };
+  const neighbour = { ...centre, x: 128 };
+  const stream = session.iterateTiles(recipe, [centre, neighbour]);
+  assert.ok(stream && stream !== 'outside');
+  assert.equal(session.finishes, 0);
+  const first = stream.next();
+  assert.ok(!first.done);
+  assert.deepEqual(first.value.rect, centre);
+  assert.equal(session.finishes, 1);
+  const expected = whole(source, recipe);
+  assert.deepEqual(first.value.picture.data, cropRgb16(expected, centre).data);
+  assert.deepEqual([...stream][0].picture.data, cropRgb16(expected, neighbour).data);
+  assert.equal(session.finishes, 2);
+
+  const region = new DetailSession('a', staged, session.stageKey, { x: 0, y: 0, fullWidth: source.width, fullHeight: source.height });
+  assert.equal(region.iterateTiles(recipe, [centre, neighbour], 1, () => false), 'outside');
+  assert.equal(region.finishes, 0, 'no partial pixels from an insufficient regional stage');
+});

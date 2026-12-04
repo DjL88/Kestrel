@@ -1688,6 +1688,7 @@ export function createV3Engine(): V3Engine {
     /** The kind of job, so a lane holding only quick hand-overs ('adopt') counts as free for an export (exportLane). */
     cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
+    onTile?: (tile: Extract<EditReply, { type: 'tile-part' }>) => void;
   }
   /** `helpers`: tone helpers the page started for this lane where the lane cannot start its own (the app shells). */
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting>; helpers?: Worker[] }
@@ -1778,7 +1779,15 @@ export function createV3Engine(): V3Engine {
       if (event.data.type === 'native-stage') { void answerNativeStage(worker, event.data); return; }
       const reply = event.data;
       const wait = state.waiting.get(reply.job);
-      if (!wait) return;
+      if (reply.type === 'tile-part') {
+        if (wait?.onTile) wait.onTile(reply);
+        else closeBitmap(reply.bitmap);
+        return;
+      }
+      if (!wait) {
+        if (reply.type === 'tiles') for (const tile of reply.tiles) closeBitmap(tile.bitmap);
+        return;
+      }
       if (reply.type === 'started') { wait.onStarted(reply.waitedMs); return; }
       if (reply.type === 'progress') { wait.onProgress?.(reply.progress); return; }
       state.waiting.delete(reply.job);
@@ -1810,13 +1819,14 @@ export function createV3Engine(): V3Engine {
 
   const askEdit = (
     lane: Lane, job: Exclude<EditJob, { type: 'forget' }>, transfer: Transferable[], timeoutMs: number, onProgress?: (progress: number) => void,
+    onTile?: Waiting['onTile'],
   ): Promise<EditReply> => {
     if (disposed) return Promise.reject(new Error('msgEditFailed'));
     // A recipe's .cube LUT (by reference): read the kept tables once, then hand the table to this worker before the job.
     const lutId = 'recipe' in job ? job.recipe?.lut?.id : undefined;
     if (lutId && !lutById(lutId) && !lutsRead) {
       lutsRead = true;
-      return loadStoredLuts().then(() => askEdit(lane, job, transfer, timeoutMs, onProgress));
+      return loadStoredLuts().then(() => askEdit(lane, job, transfer, timeoutMs, onProgress, onTile));
     }
     const worker = ensureLane(lane);
     sendLut(worker, lutId);
@@ -1840,6 +1850,7 @@ export function createV3Engine(): V3Engine {
           }, timeoutMs);
         },
         onProgress,
+        onTile,
       });
       syncLanes();
       worker.postMessage(job, transfer);
@@ -3309,7 +3320,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1, onTile?: (tile: V3DetailTile) => void): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -3334,14 +3345,21 @@ export function createV3Engine(): V3Engine {
       const ok = await d.ready;
       if (!ok || seq !== detailSeq) return [];
       const started = now();
+      let streamed = 0;
+      const receive: Waiting['onTile'] = onTile && (({ id: photoId, rect, bitmap }) => {
+        if (seq !== detailSeq || photoId !== id) { closeBitmap(bitmap); return; }
+        if (streamed === 0) mark('v3:first-detail-tile', { id, ms: Math.round(now() - started), step });
+        streamed += 1;
+        onTile({ id, rect, bitmap });
+      });
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}), ...(receive ? { stream: true } : {}) }, [], RENDER_TIMEOUT_MS, undefined, receive);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: streamed + reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }

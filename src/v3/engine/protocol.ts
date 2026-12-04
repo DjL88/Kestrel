@@ -140,7 +140,7 @@ export interface DetailOpenJob {
 
 /** Exact 100% tiles of the open detail session. */
 /** `step` (canvasView.ts detailStep): tiles at 1/step of the original pixels per side, for a view between Fit and 100%; absent is 1. */
-export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[]; step?: number }
+export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[]; step?: number; stream?: boolean }
 
 export interface ExportJob {
   type: 'export';
@@ -249,6 +249,7 @@ export type EditReply =
     stageKey: string; maskAlphas: { id: string; alpha: Uint8Array }[];
   }
   | { type: 'detail-ready'; job: number; id: string; width: number; height: number; ms: number }
+  | { type: 'tile-part'; job: number; id: string; rect: V3PixelRect; bitmap: ImageBitmap }
   | { type: 'tiles'; job: number; id: string; tiles: { rect: V3PixelRect; bitmap: ImageBitmap }[]; ms: number }
   /** A region detail session doesn't hold these tiles (with their context): develop the region around them. */
   | { type: 'outside'; job: number; id: string }

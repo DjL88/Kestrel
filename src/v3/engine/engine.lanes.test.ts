@@ -22,6 +22,8 @@ const threads: { lane: string; toneHelpers: number; before: number }[] = [];
 /** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
 const evicted = new Set<string>();
 /** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
+let finishTiles: (() => void) | null = null;
+let closedLateTiles = 0;
 let heldRenders: (() => void)[] | null = null;
 const letRendersGo = () => { const held = heldRenders ?? []; heldRenders = null; for (const send of held) send(); };
 
@@ -92,6 +94,16 @@ class FakeWorker {
         ? { type: 'detail-ready', job: job.job, id: job.id, width: 6000, height: 4000, ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
     } else if (job.type === 'tile') {
+      if (job.stream && this.detail.has(job.id)) {
+        this.reply({ type: 'tile-part', job: job.job, id: job.id, rect: job.rects[0], bitmap });
+        finishTiles = () => {
+          finishTiles = null;
+          const lateBitmap = { close() { closedLateTiles++; } } as unknown as ImageBitmap;
+          this.reply({ type: 'tile-part', job: job.job, id: job.id, rect: job.rects[1], bitmap: lateBitmap });
+          this.reply({ type: 'tiles', job: job.job, id: job.id, tiles: [], ms: 1 });
+        };
+        return;
+      }
       this.reply(this.detail.has(job.id)
         ? { type: 'tiles', job: job.job, id: job.id, tiles: job.rects.map((rect) => ({ rect, bitmap })), ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
@@ -346,6 +358,29 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const open = sent.filter((s) => s.job.type === 'detail-open').at(-1)!.job as { keepSource?: boolean };
     assert.equal(open.keepSource, false, 'no unstaged copy kept beside the stage');
     engine.cancelDetail(a);
+  });
+
+  await t.test('a single detail job streams its first bitmap, then closes a tile arriving after cancellation', async () => {
+    const start = sent.length;
+    const first = { x: 512, y: 0, width: 512, height: 512 };
+    const second = { ...first, x: 0 };
+    const got: typeof first[] = [];
+    let finished = false;
+    const pending = engine.detailTiles(a, [first, second], 1, ({ rect, bitmap }) => {
+      got.push(rect);
+      bitmap.close();
+    }).then((result) => { finished = true; return result; });
+    await settle(() => got.length === 1);
+    assert.equal(finished, false);
+    const jobs = sent.slice(start).map(({ job }) => job);
+    assert.equal(jobs.filter((job) => job.type === 'detail-open').length, 1);
+    assert.equal(jobs.filter((job) => job.type === 'tile').length, 1);
+    assert.deepEqual(got, [first]);
+    engine.cancelDetail(a);
+    finishTiles!();
+    assert.deepEqual(await pending, []);
+    assert.deepEqual(got, [first]);
+    assert.equal(closedLateTiles, 1);
   });
 
   await t.test('full detail says what it is doing, and is kept after zooming out: zooming in again develops nothing', async () => {
