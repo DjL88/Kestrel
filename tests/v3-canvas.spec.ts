@@ -172,7 +172,7 @@ test('make a copy to edit differently: from the ⋯ menu, beside the original as
   expect(names[copyAt]).toContain(names[copyAt - 1].match(/edit-\d\.jpg/)![0]);
   await page.keyboard.press('Escape');
   // History shows the versions simply, and opens the original.
-  await page.getByRole('tab', { name: /^More/ }).click();
+  await page.getByRole('tab', { name: /^Tools/ }).click();
   await page.getByRole('button', { name: /History/ }).first().click();
   const versions = page.getByTestId('v3-versions');
   await expect(versions.getByTestId('v3-version')).toHaveCount(2);

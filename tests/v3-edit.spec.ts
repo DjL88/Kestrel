@@ -8,7 +8,7 @@ test('Edit: Auto tab at rest, fixed tabs, overlays off, filmstrip off, one Undo 
   page.on('pageerror', (error) => errors.push(error.message));
   await openEdit(page);
   const tabs = page.getByRole('tab');
-  await expect(tabs).toHaveText([/^Auto/, /^Adjust/, /^Masks/, /^Frame/, /^More/]);
+  await expect(tabs).toHaveText([/^Auto/, /^Adjust/, /^Masks/, /^Frame/, /^Tools/]);
   await expect(page.getByRole('tab', { name: /^Auto/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('v3-filmstrip')).toHaveCount(0);
   await expect(page.getByTestId('v3-check-overlay')).toHaveCount(0);

@@ -73,13 +73,13 @@ test('V3 has one icon set: every button shows words or a drawn icon, never an em
   // The histogram is always shown on a computer, even a 720 px tall one, fixed at the panel's foot (vision board, 1 Dec).
   const histogram = page.getByTestId('v3-histogram');
   await expect(histogram.locator('svg[role="img"]')).toBeVisible();
-  for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'More']) {
+  for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'Tools']) {
     await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
     problems.push(...await emptyButtons(page, `Edit › ${tab}`));
   }
   const tools = await page.locator('[data-more-tool]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-more-tool')!));
   for (const tool of tools) {
-    await page.getByRole('tab', { name: /^More/ }).first().click();
+    await page.getByRole('tab', { name: /^Tools/ }).first().click();
     const row = page.locator(`[data-more-tool="${tool}"]`);
     if (!(await row.isVisible())) continue;
     await row.click();
