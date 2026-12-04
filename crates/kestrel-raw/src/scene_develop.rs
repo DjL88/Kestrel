@@ -74,10 +74,21 @@ impl Look {
     /// just under white where the camera clips and keep rising), and nothing is clipped. Measured trade-off: 0.8 with a
     /// 0.1 path to white suited the K-3 III sample's saturated stickers better (less mottled) but left a Z 8 sample darker
     /// and flatter than its camera JPEG (fit 5.5 levels against 3.6); 0.9 matches the Z 8 files.
+    ///
+    /// Luminance noise reduction runs at half strength (look 12). At full strength it matched the camera JPEG's flat-area
+    /// noise, but it cannot tell low-contrast texture from noise: water ripples, soft plumage and bokeh gradients were
+    /// smoothed flat while stronger detail next to them was sharpened, the "painted" look (owner, 4 Dec 2026, a Z5 II
+    /// kingfisher at ISO 1250; the CC0 Z 8 sample's water lost the ripples its camera JPEG keeps). The Z 8 samples'
+    /// noise was 0.33 to 0.40 of the camera JPEG's: far cleaner than it needs to be. Half strength keeps half of what
+    /// was being removed everywhere, so texture stays and fine grain is even. The editor's own denoise takes more out
+    /// when asked.
     pub fn for_camera_look() -> Self {
-        Self { shoulder_start: 0.9, path_to_white: 0.0, luma_denoise: 1.0, ..Self::default() }
+        Self { shoulder_start: 0.9, path_to_white: 0.0, luma_denoise: CAMERA_LOOK_LUMA_DENOISE, ..Self::default() }
     }
 }
+
+/// Luminance noise reduction under the As shot look (see `Look::for_camera_look`).
+pub const CAMERA_LOOK_LUMA_DENOISE: f32 = 0.5;
 
 /// Bump when the look changes, so cached developments can be told apart from new ones.
 /// 2: the As shot look (camera_look) on top; 3: its white balance steady, colour smoothing matched to the noise;
@@ -90,8 +101,10 @@ impl Look {
 /// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push); 8: capture sharpening limited smoothly
 /// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px;
 /// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's;
-/// 10: roll off partially clipped highlights without lifting all channels to the brightest one.
-pub const LOOK_VERSION: u32 = 11;
+/// 10: roll off partially clipped highlights without lifting all channels to the brightest one;
+/// 12: natural texture: no extra texture push on Nikon Z bodies (it flattened feathers and leaves into painted patches),
+/// and luminance noise reduction at half strength under the As shot look, so low-contrast texture is kept.
+pub const LOOK_VERSION: u32 = 12;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
@@ -1450,7 +1463,9 @@ const STRONG_EDGE_CUT: f32 = 0.5;
 const STRONG_EDGE_RADIUS: usize = 4;
 const TEXTURE_FROM: f32 = 2.0;
 const TEXTURE_TO: f32 = 4.0;
-/// The texture push and capture blur measured together on the Nikon Z 8 (see `capture_texture_boost`).
+/// The texture push once used on Nikon Z bodies (see `capture_texture_boost`). No camera gets it now; the tests keep it
+/// to exercise the push itself.
+#[cfg(test)]
 const NIKON_Z_TEXTURE_BOOST: f32 = 2.0;
 const NIKON_Z_CAPTURE_SIGMA: f32 = 0.9;
 /// The Nikon Z5 II (24 MP, larger pixels than the Z 8's): its lens blur is narrower in pixels. Chosen with the raw-gate
@@ -1484,8 +1499,15 @@ fn nikon_z(make: &str, model: &str) -> bool {
 /// blur (0.9 px) with a push of 2 matched the camera JPEG's finest detail (1.00 to 1.09) with halos at or under the
 /// camera's. On the Canon EOS R5 (1.2 px) the same push made fabric crunchy and its noise 1.4 times the camera's, and the
 /// Pentax K-3 III was already crisper than its camera JPEG; they, and cameras not yet measured, get none.
-pub fn capture_texture_boost(make: &str, model: &str) -> f32 {
-    if nikon_z(&make.to_ascii_lowercase(), &model.to_ascii_lowercase()) { NIKON_Z_TEXTURE_BOOST } else { 0.0 }
+///
+/// From look 12 no camera gets a push. On Nikon Z bodies it was 2 (fine texture restored three times over), chosen to
+/// match the camera JPEG's finest-detail figure. But a change that large nearly always reaches the limit the halo clamp
+/// sets (`soft_limit`), so each pixel lands near the lightest or darkest value of its 5 x 5 neighbourhood: texture
+/// turns into two-level patches with crisp outlines. Seen by eye at 100% on the owner's Z5 II kingfisher (ISO 1250,
+/// feathers drawn as hatched strokes) and on the CC0 Z 8 sample's willow leaves; the raw-gate's flat-in-texture share
+/// was 2 to 11 times the camera JPEG's with the push. The deconvolution alone restores the lens blur without it.
+pub fn capture_texture_boost(_make: &str, _model: &str) -> f32 {
+    0.0
 }
 
 /// How capture sharpening restores a picture: the blur it undoes (Gaussian sigma, px) and the texture push.
@@ -2765,18 +2787,28 @@ mod tests {
     }
 
     #[test]
-    fn the_as_shot_develop_removes_most_luminance_noise_from_a_flat_area() {
-        // An out-of-focus wall at a high ISO and at a low one. The camera's JPEG leaves well under half the noise there;
-        // the As shot develop's luminance noise reduction does the same. Before, the noise was left as it was.
+    fn the_as_shot_develop_takes_the_edge_off_luminance_noise_and_leaves_the_grain() {
+        // An out-of-focus wall at a high ISO and at a low one. At full strength the luminance noise reduction leaves well
+        // under half the noise there, as the camera's JPEG does. The As shot develop runs it at half strength (look 12):
+        // it takes the edge off the noise and leaves an even grain, because at full strength low-contrast texture went
+        // with the noise (the "painted" look).
         let (w, h) = (256, 192);
-        let look = Look { chroma_denoise: 0.0, ..Look::for_camera_look() };
+        let full = Look { chroma_denoise: 0.0, luma_denoise: 1.0, ..Look::for_camera_look() };
+        let as_shot = Look { chroma_denoise: 0.0, ..Look::for_camera_look() };
+        assert_eq!(as_shot.luma_denoise, CAMERA_LOOK_LUMA_DENOISE);
         for sigma in [0.004f32, 0.015] {
             let noisy = noisy_grey(w, h, sigma, 0x2468_ace1);
             let mut cleaned = noisy.clone();
-            refine(&mut cleaned, w, h, &look, TEST_CAPTURE);
+            refine(&mut cleaned, w, h, &full, TEST_CAPTURE);
             let (before, after) = (luma_spread(&noisy), luma_spread(&cleaned));
             assert!(after < before * 0.45, "sigma {sigma}: noise {:.5} -> {:.5} ({:.2})", before, after, after / before);
             assert!(after > before * 0.05, "sigma {sigma}: a little grain is left, not a plastic wash ({:.2})", after / before);
+            let mut shown = noisy.clone();
+            refine(&mut shown, w, h, &as_shot, TEST_CAPTURE);
+            let kept = luma_spread(&shown) / before;
+            assert!(kept < 0.8, "sigma {sigma}: the As shot develop takes the edge off the noise ({kept:.2} of it left)");
+            assert!(kept > 0.5, "sigma {sigma}: and leaves the grain, not a wash ({kept:.2} of it left)");
+            assert!(luma_spread(&shown) > after, "sigma {sigma}: half strength leaves more than full strength");
         }
         // Kestrel's own look (no camera JPEG) leaves noise to own denoise, as before.
         let noisy = noisy_grey(w, h, 0.015, 0x2468_ace1);
@@ -2806,7 +2838,8 @@ mod tests {
         // Without capture sharpening: it pushes texture further the further it stands above the noise, so the noise-free
         // scene would be sharpened more than the noisy one; this is about what the noise reduction keeps.
         let (mut with, mut without, mut clean) = (picture(0.004), picture(0.004), picture(0.0));
-        refine(&mut with, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
+        // At full strength (the As shot develop runs it at half, `CAMERA_LOOK_LUMA_DENOISE`): this is about the method.
+        refine(&mut with, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, luma_denoise: 1.0, ..Look::for_camera_look() }, TEST_CAPTURE);
         refine(&mut without, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
         refine(&mut clean, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
         let energy = |v: &[u16], rows: std::ops::Range<usize>, cols: std::ops::Range<usize>| -> f64 {
@@ -2856,7 +2889,9 @@ mod tests {
         assert!((capture_sigma("Canon", "Canon EOS R5") - 1.2).abs() < 1e-6);
         assert_eq!(capture_sigma("Unknown", "Camera"), DEFAULT_CAPTURE_SIGMA);
         // The texture push only where it was measured with its blur: Nikon Z bodies.
-        assert_eq!(capture_texture_boost("NIKON CORPORATION", "NIKON Z 8"), NIKON_Z_TEXTURE_BOOST);
+        // No camera gets a texture push (look 12): it painted fine texture into flat patches.
+        assert_eq!(capture_texture_boost("NIKON CORPORATION", "NIKON Z 8"), 0.0);
+        assert_eq!(capture_texture_boost("NIKON CORPORATION", "NIKON Z5_2"), 0.0);
         assert_eq!(capture_texture_boost("Canon", "Canon EOS R5"), 0.0);
         assert_eq!(capture_texture_boost("RICOH IMAGING COMPANY, LTD.", "PENTAX K-3 Mark III"), 0.0);
     }
