@@ -865,3 +865,9 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 .v3-shell[data-calm-motion="true"] .v3-project-swipe .v3-project-open { transition: none; }
 @media (prefers-reduced-motion: reduce) { .v3-project-swipe .v3-project-open { transition: none; } }
 @media (forced-colors: active) { .v3-project-swipe-remove { border: 2px solid ButtonText; } }
+
+/* Focus mode (X12, the ` key): the photo and the place's own arrows only. Instant, so nothing moves under reduced
+   motion; Esc or "Leave focus mode" brings everything back. Hidden, never unmounted, so no state is lost. */
+.v3-shell[data-focus-mode="on"] :is(.v3-rail, .v3-topbar, .v3-tabbar, .v3-jobs-band, .v3-dock-panel, .v3-thumbrow, .v3-phone-photo-save) { display: none !important; }
+.v3-focus-exit { position: fixed; top: 8px; right: 16px; z-index: 50; opacity: 0.85; }
+.v3-focus-exit:focus-visible, .v3-focus-exit:hover { opacity: 1; }

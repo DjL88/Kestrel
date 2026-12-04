@@ -17,7 +17,7 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'view.focusMode' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
@@ -102,6 +102,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'view.picks', group: 'photo', label: 'cmdPlaceChoose', owner: 'place', chords: ['KeyG'], worksInFields: false, allowRepeat: false },
 
   { id: 'panel.dockCycle', group: 'panels', label: 'cmdDockCycle', owner: 'shell', chords: ['Mod+Shift+KeyD'], worksInFields: true, allowRepeat: false },
+  // Focus mode (X12): hides the panels and chrome, leaving the photo. Esc or the key again shows them. ` is free everywhere.
+  { id: 'view.focusMode', group: 'panels', label: 'cmdFocusMode', owner: 'shell', chords: ['Backquote'], worksInFields: false, allowRepeat: false },
   { id: 'slider.up', group: 'panels', label: 'cmdSliderUp', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.down', group: 'panels', label: 'cmdSliderDown', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.upMore', group: 'panels', label: 'cmdSliderUpMore', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
