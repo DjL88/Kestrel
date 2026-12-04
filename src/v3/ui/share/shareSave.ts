@@ -38,7 +38,9 @@ import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselV
 import { sharePlace } from '../placeWords';
 import { withPlaceXmp } from '../../engine/placeXmp';
 import { T, say } from '../text';
-import { editReceiptName, editReceiptText } from '../../../core/editReceipt';
+import { editReceiptName, editReceiptText, type EditReceiptWords } from '../../../core/editReceipt';
+import { language } from '../../../i18n/messages';
+import { ADJUST_SLIDERS } from '../sliders';
 import { evidenceFor } from '../../../core/evidenceBadges';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
@@ -156,6 +158,25 @@ async function closeZip(zipped: ZipSaving | null, failed: Failed[]) {
   for (const name of got.failedParts) failed.push({ id: '', name, message: 'msgExportFailed' });
   for (const name of got.cancelledParts) failed.push({ id: '', name, message: 'msgExportCancelled' });
   return got;
+}
+
+/** Use the same words as Adjust, and keep dates and advanced values stable for sharing. */
+function editSummaryWords(): EditReceiptWords {
+  const number = new Intl.NumberFormat(language, { useGrouping: false, maximumFractionDigits: 3 });
+  return {
+    title: `${T.appName} · ${T.editSummaryTitle}`,
+    photo: T.canvasLabel,
+    saved: T.editSummarySaved,
+    formats: T.editSummaryFormats,
+    source: T.editSummarySource,
+    picture: { 'raw-decoded': T.editSummaryRaw, 'embedded-preview': T.sourcePreview, 'picture-file': T.editSummaryImage, unknown: T.editSummaryUnknown },
+    promise: T.editSummaryPromise,
+    changes: T.editSummaryChanges,
+    technical: T.editSummaryTechnical,
+    none: T.editSummaryNone,
+    sliders: new Map(ADJUST_SLIDERS.map(({ field, label }) => [field, T[label]])),
+    number: (value) => number.format(value),
+  };
 }
 
 /** How many files a save makes. */
@@ -341,11 +362,16 @@ export function startShareSave(
       }
       // X7: off by default. One readable receipt per photo really saved, beside its files; never the original.
       if (options.editReceipt === true && !signal.aborted) {
+        const words = editSummaryWords();
         for (const id of order) {
+          if (signal.aborted) break;
+          const written = made.filter((output) => output.photoId === id);
           const photo = photos.find((p) => p.id === id);
-          if (!photo || !made.some((o) => o.photoId === id)) continue;
+          if (!photo || !written.length) continue;
+          const share = photoShare(doc, id);
+          const formats = [...new Set(written.map((out) => options.file === 'tiff16' && isEngineFile(out.shape, share, out.overlay) ? T.fileTiff : T.fileJpeg))];
           const picture = evidenceFor({ kind: photo.kind, fromSensor: photo.edit.fromSensor, measured: Boolean(photo.measures) }).picture;
-          const text = editReceiptText({ photoName: photo.name, recipe: photo.edit.recipe, format: options.file, picture, savedAt: new Date() });
+          const text = editReceiptText({ photoName: photo.name, recipe: photo.edit.recipe, formats, picture, savedAt: new Date() }, words);
           try {
             await saving.save(new Blob([text], { type: 'text/plain;charset=utf-8' }), editReceiptName(photo.name));
           } catch {
