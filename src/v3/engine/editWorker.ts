@@ -25,6 +25,7 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { registerLut } from '../../core/cubeLut';
+import { ditherRgb16ToRgba8 } from '../../core/rgb16Output';
 import {
   editStageKey, editStageRgb16Area, encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
@@ -149,7 +150,7 @@ async function toBitmap(rgba: Uint8ClampedArray<ArrayBuffer>, width: number, hei
 async function renderJpeg(id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Promise<{ blob: Blob; rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }> {
   if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
   const result = renderWorking(staged, id, picture, recipe);
-  const rgba = rgb16ToRgba(result);
+  const rgba = ditherRgb16ToRgba8(result);
   return { blob: await encodeRgba(rgba, result.width, result.height, 'image/jpeg', PREVIEW_QUALITY), rgba, width: result.width, height: result.height };
 }
 
@@ -229,7 +230,7 @@ async function analyse(job: AnalyseJob) {
     if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
     const out: Rgb16Image = { width: stage.picture.width, height: stage.picture.height, data: stage.picture.data.slice() };
     finishStageRgb16(out, recipe);
-    const afterRgba = rgb16ToRgba(out);
+    const afterRgba = ditherRgb16ToRgba8(out);
     const after = await encodeRgba(afterRgba, out.width, out.height, 'image/jpeg', PREVIEW_QUALITY);
     const workBuffer = work.data.buffer as ArrayBuffer;
     const stageBuffer = stage.picture.data.buffer as ArrayBuffer;
@@ -268,12 +269,12 @@ async function render(job: RenderJob) {
   if (stale) {
     // The stage settings changed: this recipe on the kept stage now (under a second), the exact one follows.
     const quick = await finishOnStage(stale, job.recipe, tone);
-    const bitmap = await toBitmap(rgb16ToRgba(quick), quick.width, quick.height);
+    const bitmap = await toBitmap(ditherRgb16ToRgba8(quick), quick.width, quick.height);
     post({ type: 'rendered', job: job.job, id: job.id, bitmap, width: quick.width, height: quick.height, ms: performance.now() - started, stale: true }, [bitmap]);
     return;
   }
   const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe), denoiseThreads, rustStage);
-  const rgba = rgb16ToRgba(result);
+  const rgba = ditherRgb16ToRgba8(result);
   keepIn(rendered, job.id, { rgba, width: result.width, height: result.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(rgba, result.width, result.height);
   post({ type: 'rendered', job: job.job, id: job.id, bitmap, width: result.width, height: result.height, ms: performance.now() - started }, [bitmap]);
@@ -389,7 +390,7 @@ async function tiles(job: DetailTilesJob) {
   let sent = false;
   try {
     for (const tile of made) {
-      const bitmap = await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height);
+      const bitmap = await toBitmap(ditherRgb16ToRgba8(tile.picture, Math.round(tile.rect.x / (job.step ?? 1)), Math.round(tile.rect.y / (job.step ?? 1))), tile.picture.width, tile.picture.height);
       if (detail !== session) {
         bitmap.close();
         post({ type: 'superseded', job: job.job });
