@@ -45,3 +45,20 @@ test('Drives in Settings: Connect when signed out, Disconnect when connected, an
   assert.match(source[blocked[1].note], /phone app/);
   for (const row of [...rows, ...blocked]) assert.ok(row.note in source, row.note);
 });
+
+
+test('offline: internet providers remain available but cannot replace local import as primary', () => {
+  for (const lastUsed of ['googledrive', 'dropbox', 'onedrive']) {
+    const env = { canPickFolders: true, connected: DRIVES, lastUsed };
+    assert.deepEqual(addWays({ ...env, online: false }), ['photos', 'folder', ...DRIVES]);
+    assert.equal(addWays({ ...env, online: true })[0], lastUsed);
+    assert.equal(env.lastUsed, lastUsed);
+  }
+  assert.deepEqual(addWays({ canPickFolders: false, connected: ['googledrive'], lastUsed: 'googledrive', online: false }), ['photos', 'googledrive']);
+});
+
+test('offline keeps remembered folders and LAN NAS usable and primary', () => {
+  for (const lastUsed of ['folder', 'nas']) {
+    assert.equal(addWays({ canPickFolders: true, connected: DRIVES, lastUsed, online: false })[0], lastUsed);
+  }
+});

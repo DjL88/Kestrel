@@ -103,6 +103,16 @@ test('Drives › Google Drive (web): connect, pick in Google\'s Picker, and only
   // Back on Add, Google Drive is the way used last.
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Add/ }).click();
   await expect(page.getByTestId('v3-add-ways')).toHaveAttribute('data-first', 'googledrive');
+  await context.setOffline(true);
+  await expect(page.getByTestId('v3-add-ways')).toHaveAttribute('data-first', 'photos');
+  await expect(page.getByTestId('v3-add-photos')).toHaveClass(/v3-primary/);
+  await expect(open).toBeVisible();
+  await expect(open).toBeEnabled();
+  await expect(open).not.toHaveClass(/v3-primary/);
+  expect(await page.evaluate(() => localStorage.getItem('inflight.v3.addWay'))).toBe('googledrive');
+  await context.setOffline(false);
+  await expect(page.getByTestId('v3-add-ways')).toHaveAttribute('data-first', 'googledrive');
+  await expect(open).toHaveClass(/v3-primary/);
   expect(errors).toEqual([]);
 });
 

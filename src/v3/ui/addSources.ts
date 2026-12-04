@@ -27,9 +27,12 @@ export type AddWay = 'photos' | 'folder' | DriveKind;
 const isWay = (value: unknown, ways: readonly AddWay[]): value is AddWay => typeof value === 'string' && (ways as readonly string[]).includes(value);
 
 /** The ways to show, the one used last first. A way that is no longer offered (a drive disconnected) is skipped. */
-export function addWays(env: { canPickFolders: boolean; connected: readonly DriveKind[]; lastUsed: string | null }): AddWay[] {
+export function addWays(env: { canPickFolders: boolean; connected: readonly DriveKind[]; lastUsed: string | null; online?: boolean }): AddWay[] {
   const ways: AddWay[] = ['photos', ...(env.canPickFolders ? ['folder' as const] : []), ...DRIVES.filter((kind) => env.connected.includes(kind))];
   if (!isWay(env.lastUsed, ways)) return ways;
+  // Offline is not proof a LAN drive is unreachable. Keep all routes visible, but do not
+  // promote a remembered internet-only provider over local import while offline.
+  if (env.online === false && env.lastUsed !== 'photos' && env.lastUsed !== 'folder' && env.lastUsed !== 'nas') return ways;
   return [env.lastUsed, ...ways.filter((way) => way !== env.lastUsed)];
 }
 
