@@ -230,8 +230,8 @@ export function EditPicture({
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / percentRatio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}
-          screen={!before && detail && pixels && visible && frameEl ? (
-            <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
+          screen={detail && pixels && visible && frameEl ? (
+            <DetailTiles hidden={before} engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
               frameEl={frameEl} frame={frame} zoom={zoom} ratio={ratio} dpr={dpr} />
           ) : null}
           over={(
