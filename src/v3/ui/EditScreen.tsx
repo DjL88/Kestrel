@@ -61,7 +61,10 @@ function remember(key: string, on: boolean) {
 
 interface Draft { id: string; recipe: PhotoEdit; since: number }
 
-export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport, onCurrent, onRemovePhoto }: {
+export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport, onCurrent, onRemovePhoto, focusMode = false, onFocusMode }: {
+  /** The one shell-wide focus mode (X12): Shift+F here and ` anywhere toggle it; Esc leaves it. */
+  focusMode?: boolean;
+  onFocusMode?: (on: boolean) => void;
   engine: V3Engine;
   snapshot: V3Snapshot;
   /** The pick to open on (Choose's Enter, or the photo you were on in another place); null or a photo that is no longer a pick opens the first pick. */
@@ -119,7 +122,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [proxy, setProxy] = useState<V3Proxy | null>(null);
   // V2's canvas craft (owner, 30 Nov): the grid cycle, Focus (panels hidden) and full screen of the photo.
   const [lines, setLines] = useState<GridMode>('off');
-  const [focusMode, setFocusMode] = useState(false);
+  const setFocusMode = (next: boolean | ((on: boolean) => boolean)) => onFocusMode?.(typeof next === 'function' ? next(focusMode) : next);
   const centre = useRef<HTMLDivElement>(null);
   const refused = useCallback(() => { setFocusMode(true); tell('info', T.fullScreenNotHere); }, [tell]);
   const [fullScreen, toggleFullScreen, leaveFullScreen] = useFullScreen(centre, refused);

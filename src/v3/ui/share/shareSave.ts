@@ -38,6 +38,8 @@ import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselV
 import { sharePlace } from '../placeWords';
 import { withPlaceXmp } from '../../engine/placeXmp';
 import { T, say } from '../text';
+import { editReceiptName, editReceiptText } from '../../../core/editReceipt';
+import { evidenceFor } from '../../../core/evidenceBadges';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
 import { zipName, zipSaving, type ZipSaving } from '../shareZip';
@@ -201,7 +203,7 @@ async function savingFor(stop: () => void): Promise<{ saving: SavingFiles } | { 
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
-  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean },
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean; editReceipt?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
@@ -335,6 +337,20 @@ export function startShareSave(
         } finally {
           source.image.close();
           engine.cancelDetail(id);
+        }
+      }
+      // X7: off by default. One readable receipt per photo really saved, beside its files; never the original.
+      if (options.editReceipt === true && !signal.aborted) {
+        for (const id of order) {
+          const photo = photos.find((p) => p.id === id);
+          if (!photo || !made.some((o) => o.photoId === id)) continue;
+          const picture = evidenceFor({ kind: photo.kind, fromSensor: photo.edit.fromSensor, measured: Boolean(photo.measures) }).picture;
+          const text = editReceiptText({ photoName: photo.name, recipe: photo.edit.recipe, format: options.file, picture, savedAt: new Date() });
+          try {
+            await saving.save(new Blob([text], { type: 'text/plain;charset=utf-8' }), editReceiptName(photo.name));
+          } catch {
+            failed.push({ id, name: editReceiptName(photo.name), message: 'msgShareCouldNotDraw' });
+          }
         }
       }
       return finish();

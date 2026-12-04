@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PhotoEdit } from '../../../core/photoEdits';
 import type { V3Engine, V3Proxy } from '../../contract';
+import { useV3Settings } from '../settings';
 import { draftHasExactOnlyMasks, drawDraft, gpuAvailable } from './gpuPreview';
 
 export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, onProxy }: {
@@ -24,6 +25,7 @@ export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, o
   /** The proxy, when it arrives (for measures that compare the stage with the picture). */
   onProxy?: (proxy: V3Proxy | null) => void;
 }) {
+  const graphicsOn = useV3Settings().graphics === 'auto';
   const canvas = useRef<HTMLCanvasElement>(null);
   const scratch = useRef<{ canvas: HTMLCanvasElement | null }>({ canvas: null });
   // A replacement source cannot expose pixels from an earlier photo or processing stage, even before its first draw.
@@ -54,7 +56,8 @@ export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, o
   }, [engine, id, ready, stageKey, generation]);
 
   useEffect(() => {
-    if (!draft || !proxy || !canvas.current || !gpuAvailable() || draftHasExactOnlyMasks(draft)) return undefined;
+    // Check the setting before probing a graphics context. The proxy still feeds inspection and the exact render stays independent.
+    if (!graphicsOn || !draft || !proxy || !canvas.current || !gpuAvailable() || draftHasExactOnlyMasks(draft)) return undefined;
     const frame = requestAnimationFrame(() => {
       const target = canvas.current;
       if (!target) return;
@@ -64,9 +67,9 @@ export function LivePreview({ engine, id, ready, draft, stageKey, onAvailable, o
       setDrawn((old) => ({ generation, source: proxy, draft, count: (old?.count ?? 0) + 1 }));
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft, proxy, id, generation]);
+  }, [draft, proxy, id, generation, graphicsOn]);
 
-  const showing = Boolean(draft && !draftHasExactOnlyMasks(draft) && proxy && drawn?.generation === generation && drawn.source === proxy && drawn.draft === draft);
+  const showing = Boolean(graphicsOn && draft && !draftHasExactOnlyMasks(draft) && proxy && drawn?.generation === generation && drawn.source === proxy && drawn.draft === draft);
   useEffect(() => { latest.current?.(showing); }, [showing]);
   return (
     <canvas ref={canvas} className={`v3-live-preview${showing ? ' is-showing' : ''}`} aria-hidden="true"

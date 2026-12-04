@@ -88,3 +88,10 @@ test('one sidecar saves as .xmp, several as a store-only ZIP named after the sho
   assert.deepEqual(Object.keys(entries).sort(), ['A.xmp', 'B.xmp']);
   assert.equal(sidecarDownload([{ name: 'A.xmp', bytes: new Uint8Array([60]) }, { name: 'B.xmp', bytes: new Uint8Array([61]) }], '  ')?.name, 'InFlight XMP.zip');
 });
+
+test('keywords go onto the sidecar as each leaf and its parents', () => {
+  const { files } = sidecarsToSave([photo({ id: 'k', name: 'DSC_9.NEF', keywords: ['Birds > Kingfisher'] })]);
+  const text = new TextDecoder().decode(files[0].bytes);
+  assert.match(text, /<rdf:li>Kingfisher<\/rdf:li>/);
+  assert.match(text, /<rdf:li>Birds<\/rdf:li>/);
+});

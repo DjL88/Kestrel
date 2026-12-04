@@ -14,6 +14,7 @@ import { master16Blocker } from '../../core/master16';
 import { coreBudget, measureWorkers } from '../../core/v3LaneBudget';
 import { validCurve, validMixer } from '../../core/curveMixer';
 import { cleanSubjectName } from '../../core/subjectName';
+import { sanitiseCollections, sanitiseKeywords } from '../../core/keywordsCollections';
 import { validHeal } from '../../core/heal';
 import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
 import type { V3AutoPart, V3AutoResult, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
@@ -237,6 +238,9 @@ export interface PersistedPhoto {
   copies?: number[];
   /** The subject name the person gave (absent when they gave none; the species suggestion is never stored here). */
   subjectName?: string;
+  /** The person's keywords and manual collections (absent when none). */
+  keywords?: string[];
+  collections?: string[];
   /**
    * What Auto found when the pick was prepared (its recipe, steps, verdict, subject and denoise), kept so a reopened pick
    * is ready at once and is only drawn again when opened, never analysed again by itself. Absent until prepared.
@@ -305,11 +309,14 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
     ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
     : [];
   const subjectName = cleanSubjectName(typeof v.subjectName === 'string' ? v.subjectName : null);
+  const keywords = sanitiseKeywords(v.keywords);
+  const collections = sanitiseCollections(v.collections);
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
     ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
     ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
     ...(subjectName ? { subjectName } : {}),
+    ...(keywords.length ? { keywords } : {}), ...(collections.length ? { collections } : {}),
     ...(recipe && sanitiseAuto(v.auto) ? { auto: sanitiseAuto(v.auto)! } : {}),
   };
 }

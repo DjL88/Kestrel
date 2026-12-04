@@ -173,3 +173,8 @@ export function kindCounts(kinds: readonly (SubjectKind | null | undefined)[]): 
 /** Words key for a kind's plural name in src/i18n/areas/v3/found.ts ('night-sky' → 'kindNightSky'). */
 export const kindWordKey = (kind: SubjectKind): string =>
   `kind${kind.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
+
+/** A subject that moves and can leave the frame: living, but not a plant or flower. */
+export const isMovingKind = (kind: SubjectKind | null): boolean => kind !== null && LIVING.has(kind) && !BACKGROUND_KINDS.has(kind);
+/** A still background kind (plant, flower, landscape, sky, building, scene): what is left when a moving subject leaves. */
+export const isStillKind = (kind: SubjectKind | null): boolean => kind !== null && BACKGROUND_KINDS.has(kind);

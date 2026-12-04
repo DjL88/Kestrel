@@ -345,3 +345,25 @@ test('unknown (models off, not finished) counts as present: the order is exactly
   assert.equal(mixed.get('u2')!.measuredRank, 0);
   assert.equal(mixed.get('u2')!.subjectElsewhere, undefined);
 });
+
+// Owner, 4 Dec 2026: 100 kingfisher frames gave bare branches as Best, named "plant", picked for variety. Among similar
+// frames where a bird was found, a frame named only as a still kind is a missed shot. A plant scene of its own is kept.
+test('a branch named "plant" among kingfisher frames is a missed shot; a plant scene of its own is untouched', () => {
+  const items: GroupInput[] = [
+    { ...shot('b1', 0, A, 88), detail: 30, subjectSeen: 'yes', subjectKind: 'bird' },
+    { ...shot('b2', 300, near(A, 2), 96), detail: 45, subjectSeen: 'yes', subjectKind: 'plant' },
+    { ...shot('b3', 10_000, B, 97), subjectSeen: 'yes', subjectKind: 'plant' },
+  ];
+  const g = groupShoot(items);
+  assert.equal(g.get('b2')!.measuredRank, 1, 'the branch comes after the bird, however sharp');
+  assert.equal(g.get('b2')!.subjectElsewhere, true);
+  assert.equal(g.get('b3')!.subjectElsewhere, true, 'a lone branch frame in the bird scene is marked too');
+  assert.equal(g.get('b1')!.subjectElsewhere, undefined);
+
+  const garden = groupShoot([
+    { ...shot('p1', 0, A, 80), subjectSeen: 'yes', subjectKind: 'plant' },
+    { ...shot('p2', 300, near(A, 2), 90), subjectSeen: 'yes', subjectKind: 'flower' },
+  ]);
+  assert.equal(garden.get('p1')!.subjectElsewhere, undefined, 'no moving subject in the scene: plants are the subject');
+  assert.equal(garden.get('p2')!.subjectElsewhere, undefined);
+});

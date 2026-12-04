@@ -433,6 +433,16 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().photos.find((p) => p.id === a)!.subjectName ?? null, null);
   });
 
+  await t.test('keywords and collections are set as whole lists, tidied, and the same lists again change nothing', () => {
+    assert.equal(engine.setTags([{ id: a, keywords: ['birds>kingfisher', 'Birds > Kingfisher'], collections: ['Trip'] }]), 1);
+    const photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.deepEqual(photo.keywords, ['birds > kingfisher']);
+    assert.deepEqual(photo.collections, ['Trip']);
+    assert.equal(engine.setTags([{ id: a, keywords: ['birds > kingfisher'] }]), 0);
+    assert.equal(engine.setTags([{ id: a, keywords: [], collections: [] }, { id: 'nope', keywords: ['x'] }]), 1);
+    assert.deepEqual(engine.snapshot().photos.find((p) => p.id === a)!.keywords, []);
+  });
+
   await t.test('a Share video runs as an engine job: progress, a receipt, Stop, and a failure named in words', async () => {
     let release: () => void = () => {};
     const id = engine.startTask({

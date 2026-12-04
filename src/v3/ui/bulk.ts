@@ -9,6 +9,7 @@
  * a batch steps back only the photos still as the batch left them (same name, same edits), so a later change of the person's is never
  * thrown away. Pure apart from the small registry of undo steps here.
  */
+import { addCollection, addKeywords, cleanCollection, parseKeywords } from '../../core/keywordsCollections';
 import type { V3Engine, V3Photo } from '../contract';
 import { cleanSubjectName, subjectNameBatch } from '../../core/subjectName';
 import type { EditPart } from '../engine/editParts';
@@ -16,7 +17,7 @@ import { editSignature } from './adjustLogic';
 import { personNameOf } from './subjectNames';
 import { T, say, type TextKey } from './text';
 
-type BulkEngine = Pick<V3Engine, 'snapshot' | 'setSubjectNames' | 'copyEditTo' | 'undo' | 'startTask'>;
+type BulkEngine = Pick<V3Engine, 'snapshot' | 'setSubjectNames' | 'copyEditTo' | 'undo' | 'startTask'> & Partial<Pick<V3Engine, 'setTags'>>;
 
 /** `undo` returns how many photos went back, or null when it cannot be done just now (the step stays on offer). */
 interface UndoStep { undo: () => number | null; done: boolean; undoneWords?: string }
@@ -102,6 +103,31 @@ export function setSubjectForPhotos(engine: BulkEngine, ids: readonly string[], 
   };
   const jobId = receipt(engine, title, batch.apply.length, [say('bulkReceipt', { count: batch.apply.length })], undo);
   return { count: batch.apply.length, jobId };
+}
+
+/**
+ * Add typed keywords and/or a collection to these photos (what they had is kept). One receipt; Undo puts back each
+ * photo's keywords and collections as they were before.
+ */
+export function tagPhotos(engine: BulkEngine, ids: readonly string[], typedKeywords: string, collectionName: string): BatchResult {
+  if (!engine.setTags) return { count: 0, jobId: null };
+  const setTags = engine.setTags;
+  const words = parseKeywords(typedKeywords);
+  const collection = cleanCollection(collectionName);
+  if (!words.length && !collection) return { count: 0, jobId: null };
+  const byId = new Map(engine.snapshot().photos.map((photo) => [photo.id, photo] as const));
+  const before = ids.filter((id) => byId.has(id)).map((id) => ({
+    id, keywords: byId.get(id)!.keywords ?? [], collections: byId.get(id)!.collections ?? [],
+  }));
+  const count = setTags(before.map((photo) => ({
+    id: photo.id,
+    ...(words.length ? { keywords: addKeywords(photo.keywords, words) } : {}),
+    ...(collection ? { collections: addCollection(photo.collections, collection) } : {}),
+  })));
+  if (count === 0) return { count: 0, jobId: null };
+  const undo = () => setTags(before);
+  const jobId = receipt(engine, say('bulkTagsDone', { count }), count, [say('bulkReceipt', { count })], undo);
+  return { count, jobId };
 }
 
 const signatureOf = (photo: V3Photo | undefined) => (photo ? editSignature(photo.edit) : null);
