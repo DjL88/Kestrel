@@ -186,6 +186,10 @@ export interface V3Photo {
    * else the species pack's suggestion with `sure` false below the sure share. Absent or null: not known.
    */
   subjectName?: V3SubjectName | null;
+  /** Keywords the person gave ("Birds > Kingfisher" paths, src/core/keywordsCollections.ts). Absent: none. */
+  keywords?: string[];
+  /** Manual collections this photo is in (names only: a link, never a copy). Absent: none. */
+  collections?: string[];
   /**
    * A NEW photo made in this session from several (a panorama or a focus stack): how, from which photos, and its recipe.
    * Absent for every photo that was added from a file.
@@ -801,6 +805,11 @@ export interface V3Engine {
    * person's name so the species pack's suggestion shows again. Kept with each photo. Returns how many photos changed.
    */
   setSubjectNames(changes: readonly { id: string; name: string | null }[]): number;
+  /**
+   * Set these photos' keywords and/or manual collections (whole lists; a field left out is unchanged). Kept with each
+   * photo in the catalogue only, never written into an original. Returns how many photos changed.
+   */
+  setTags(changes: readonly { id: string; keywords?: readonly string[]; collections?: readonly string[] }[]): number;
   /**
    * A second version to edit differently: it shares the original file (never copied or written), starts from this
    * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.

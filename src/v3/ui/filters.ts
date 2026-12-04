@@ -9,6 +9,7 @@
 import type { V3EditStatus, V3Photo } from '../contract';
 import { nextToReview } from '../../core/savedViews';
 import { searchByWords } from '../../core/wordSearch';
+import { matchesTagQuery, splitTagQuery } from '../../core/keywordsCollections';
 
 export type CameraFilter = 'camera1' | 'camera2' | 'camera3' | 'camera4' | 'camera5' | 'cameraRejected';
 /** At least N stars: your own, else the camera's (the same rule as the Stars sort). */
@@ -157,24 +158,30 @@ export function choiceSummary(photos: readonly ChoicePhoto[]): { total: number; 
   return { total, here, camera };
 }
 
-type SearchPhoto = Pick<V3Photo, 'id' | 'name'> & { exif?: Pick<V3Photo['exif'], 'make' | 'model' | 'lens'> };
+type SearchPhoto = Pick<V3Photo, 'id' | 'name' | 'keywords' | 'collections'> & { exif?: Pick<V3Photo['exif'], 'make' | 'model' | 'lens'> };
 
 /** What a search found: the photo ids, and whether they hold only some of the words (said, never a silent guess). */
 export interface ChooseSearch { ids: ReadonlySet<string>; partial: boolean; partialTerms: readonly string[] }
 
 /**
- * Search by file name, camera and lens with V2's word search (`src/core/wordSearch.ts`): "z 8 600" finds the Z 8 frames
+ * Search by file name, camera, lens and keywords with V2's word search (`src/core/wordSearch.ts`): "z 8 600" finds the Z 8 frames
  * taken with the 600 mm. A blank query is no search (null). When no photo holds every word, the photos holding the most
  * of them are found and `partial` says so.
  */
 export function searchPhotos(photos: readonly SearchPhoto[], query: string): ChooseSearch | null {
   if (!query.trim()) return null;
-  const items = photos.map((photo) => ({
+  // `keyword:Birds` (a parent finds its children) and `in:"Trip 2026"` (a collection) narrow first; the rest are words.
+  const tags = splitTagQuery(query);
+  const tagged = tags.keywords.length > 0 || tags.collections.length > 0;
+  const pool = tagged ? photos.filter((photo) => matchesTagQuery(photo, tags)) : photos;
+  const all = (): ChooseSearch => ({ ids: new Set(pool.map((photo) => photo.id)), partial: false, partialTerms: [] });
+  if (tagged && !tags.rest) return all();
+  const items = pool.map((photo) => ({
     id: photo.id,
-    text: [photo.name, photo.exif?.make, photo.exif?.model, photo.exif?.lens].filter(Boolean).join(' '),
+    text: [photo.name, photo.exif?.make, photo.exif?.model, photo.exif?.lens, ...(photo.keywords ?? [])].filter(Boolean).join(' '),
   }));
-  const outcome = searchByWords(items, query);
-  if (!outcome.terms.length) return null;
+  const outcome = searchByWords(items, tagged ? tags.rest : query);
+  if (!outcome.terms.length) return tagged ? all() : null;
   const partial = outcome.complete.length === 0 && outcome.partial.length > 0;
   return { ids: new Set(partial ? outcome.partial : outcome.complete), partial, partialTerms: partial ? outcome.partialTerms : [] };
 }
