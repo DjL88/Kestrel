@@ -175,7 +175,7 @@ test('focus check at 100%: the camera preview inside a RAW, labelled, in 300 ms 
 test('Group by: parts of the day, renamed, split and merged; None shows one list', async ({ page }, info) => {
   await open(page);
   await addPhotos(page, 4);
-  await expect(page.locator('[data-group-by="parts"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('v3-group-by')).toHaveValue('parts');
   const groups = page.getByTestId('v3-grid-group');
   const before = await groups.count();
   expect(before).toBeGreaterThanOrEqual(1);
@@ -229,11 +229,11 @@ test('Group by: parts of the day, renamed, split and merged; None shows one list
   await expect(selected).toHaveAttribute('data-photo-id', chosen!);
   await page.getByTestId('v3-group-actions').getByRole('button', { name: 'Merge with previous' }).click();
   await expect(groups).toHaveCount(before);
-  await page.locator('[data-group-by="none"]').click();
+  await page.getByTestId('v3-group-by').selectOption('none');
   await expect(page.getByTestId('v3-group-actions')).toHaveCount(0);
   await expect(headers).toHaveCount(0);
   await expect(page.getByTestId('v3-tile')).toHaveCount(4);
-  await page.locator('[data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
 });
 
 test('phone: full-screen decide view, up and down change photo, a swipe never decides, Select, and the primary in thumb reach', async ({ page }, testInfo) => {
@@ -308,13 +308,10 @@ test('screens for the owner (only with P4_SHOTS)', async ({ page }, testInfo) =>
   await page.keyboard.press('x');
   await page.keyboard.press('ArrowLeft');
   await page.screenshot({ path: `${SHOTS}/choose-${testInfo.project.name}.png` });
-  await page.getByTestId('v3-choose-more').click();
-  await page.screenshot({ path: `${SHOTS}/choose-menu-${testInfo.project.name}.png` });
-  await page.getByTestId('v3-choose-more').click();
-  await page.locator('[data-group-by="subjects"]').click();
+  await page.getByTestId('v3-group-by').selectOption('subjects');
   await expect(page.getByText(/Approximate: by subject colour and shape/)).toBeVisible({ timeout: 60_000 });
   await page.screenshot({ path: `${SHOTS}/choose-subjects-${testInfo.project.name}.png` });
-  await page.locator('[data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
   if (!phone) {
     await page.getByTestId('v3-grid').focus();
     await page.keyboard.press('Space');

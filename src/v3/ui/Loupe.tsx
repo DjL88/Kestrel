@@ -44,13 +44,15 @@ export function choiceLines(photo: V3Photo): string[] {
   return lines;
 }
 
-export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst, burstOpen }: {
+export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst, burstOpen, moveOn, onMoveOn }: {
   engine: V3Engine;
   photo: V3Photo | null;
   onOpenLarge: () => void;
   onFocusCheck: () => void;
   onToggleBurst: () => void;
   burstOpen: boolean;
+  moveOn?: boolean;
+  onMoveOn?: (on: boolean) => void;
 }) {
   // V2's translated species names for the "what it shows" line; re-renders when they arrive.
   useSpeciesNames(photo ? hasSpeciesGuess(photo) : false);
@@ -99,6 +101,12 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
       {!photo.measures && !problem && <p className="v3-muted">{T.stillMeasuring}</p>}
 
       <Decide engine={engine} photo={photo} />
+      {onMoveOn && (
+        <label className="v3-check" title={T.chTipMoveOn}>
+          <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
+          <span>{T.chMoveOn}</span>
+        </label>
+      )}
 
       {choices.length > 0 && (
         <div className="v3-yours" data-testid="v3-your-choice">

@@ -41,11 +41,9 @@ test('Group by Place: "Near …" groups from GPS, worked out on the device; a ph
   await page.getByLabel('Stack bursts').uncheck(); // the two GPS pictures are the same drawing
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
 
-  await page.getByTestId('v3-choose-more').click();
-  const item = page.getByTestId('v3-choose-more-menu').locator('[data-group-by="place"]');
-  await expect(item).toHaveText(/Place/);
-  await item.click();
-  await expect(page.locator('.v3-segmented [data-group-by="place"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('v3-group-by').locator('option[value="place"]')).toHaveText(/Place/);
+  await page.getByTestId('v3-group-by').selectOption('place');
+  await expect(page.getByTestId('v3-group-by')).toHaveValue('place');
   const heads = page.locator('.v3-group-head');
   await expect(heads.filter({ hasText: /^Near .*England/ })).toHaveCount(1, { timeout: 30_000 });
   await expect(heads.filter({ hasText: /^Near .*Caracas|^Near .*Capital/ })).toHaveCount(1);
@@ -59,7 +57,7 @@ test('Group by Place: "Near …" groups from GPS, worked out on the device; a ph
     await page.locator('[data-testid="v3-tile"][aria-label^="no-gps.jpg,"]').click();
     await expect(page.getByTestId('v3-place-line')).toHaveText('Place: Not known: the file has no GPS position');
   }
-  await page.locator('.v3-segmented [data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
   expect(outside, 'no request leaves the device for a place name').toEqual([]);
   expect(errors).toEqual([]);
 });
