@@ -107,7 +107,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
               moves; never colour or a dot alone. */}
           <span className="v3-tab-changed" data-on={changed.has(id) ? 'true' : 'false'} data-testid={`v3-tab-changed-${id}`}>
             <span aria-hidden="true" className="v3-dot" />
-            <span className="v3-tab-changed-word">{T.tabChanged}</span>
+            {changed.has(id) && <span className="v3-tab-changed-word">{T.tabChanged}</span>}
           </span>
         </button>
       ))}
