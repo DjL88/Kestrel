@@ -100,3 +100,40 @@ test('first sharp tile paints before the rest, and late tiles cannot paint on th
   expect(await pixel(100)).toEqual([0, 0, 0, 0]);
   await expect.poll(() => page.evaluate(() => window.detailHarness.state().widths)).toEqual([0, 0, 0]);
 });
+
+test('a short pan back reuses already painted detail without rendering offscreen', async ({ page }) => {
+  const state = () => page.evaluate(() => window.detailHarness.state());
+  const canvas = page.getByTestId('v3-detail-tiles');
+  await page.evaluate(() => window.detailHarness.update({ pixels: { width: 4096, height: 512 } }));
+  await expect.poll(async () => (await state()).requests.length).toBe(2);
+  expect((await state()).requests[1].rects.map(r => r.x)).toEqual([0, 512]);
+  await page.evaluate(() => window.detailHarness.reply(1, '#008000'));
+  await expect(canvas).toHaveAttribute('data-count', '2');
+
+  const pan = (x: number) => page.evaluate(px => window.detailHarness.update({
+    visible: { x: px, y: 0, width: 1024, height: 512 },
+    zoom: { scale: 1, pan: { x: (1536 - px) / 1.5, y: 0 } },
+  }), x);
+  await pan(512);
+  await expect(canvas).toHaveAttribute('data-count', '1');
+  expect((await state()).covered.at(-1)).toBe(false);
+  await expect.poll(async () => (await state()).requests.length).toBe(3);
+  expect((await state()).requests[2].rects.map(r => r.x)).toEqual([1024]);
+  await page.evaluate(() => window.detailHarness.reply(2, '#0000ff'));
+  await expect(canvas).toHaveAttribute('data-count', '2');
+
+  // The tile just outside the view at the last stop must paint immediately on the way back.
+  await pan(0);
+  expect(await canvas.getAttribute('data-count')).toBe('2');
+  expect((await state()).covered.at(-1)).toBe(true);
+  expect(await canvas.evaluate((c: HTMLCanvasElement) => [...c.getContext('2d')!.getImageData(16, 16, 1, 1).data])).toEqual([0, 128, 0, 255]);
+
+  // Give the request debounce a turn; the return pan must not ask for any tiles.
+  await page.waitForTimeout(220);
+  expect((await state()).requests.length).toBe(3);
+
+  await pan(3072);
+  await expect.poll(async () => (await state()).requests.length).toBe(4);
+  expect((await state()).requests[3].rects.map(r => r.x)).toEqual([3072, 3584]);
+  await expect.poll(async () => (await state()).widths).toEqual([0, 0, 0]);
+});
