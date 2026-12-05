@@ -28,6 +28,7 @@ import { shareOverlay } from './shareOverlay';
 import { usage } from './usage';
 import { photoBar } from './photoBar';
 import { lrPreset } from './lrPreset';
+import { tagFilter } from './tagFilter';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -500,6 +501,7 @@ export const source = {
   ...driveShareWords,
   ...photoBar,
   ...lrPreset,
+  ...tagFilter,
   ...usage,
   ...shareOverlay,
   ...liveShoot,
