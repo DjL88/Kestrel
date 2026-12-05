@@ -57,6 +57,8 @@ export interface CanvasToolbarProps {
   onFullScreen: () => void;
   /** What is drawn on the photo (Show on photo, Share shapes, Marks off), filmstrip: placed between Grid and Focus. */
   marks?: ReactNode;
+  /** More switches for the View menu's Panels group (the picks strip), before Focus. */
+  panelItems?: ReactNode;
   /** Phone: the short set (zoom toggle, Grid, Full screen). */
   phone?: boolean;
   /** Edit's Zoom to eye (E): also offered in the zoom menu, so it is reachable where the row has no room for its button. */
@@ -87,16 +89,21 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       {!phone && <span className="v3-canvas-rule" aria-hidden="true" />}
       <ToolButton icon="grid" words={gridWords} word={gridWord} tip={T.gridTip} label={say('gridNow', { name: gridName })} keys="O"
         pressed={grid !== 'off'} onClick={props.onGrid} testId="v3-grid-toggle" />
-      {!phone && (
-        <ViewMenu>
-          {props.about}
+      <ViewMenu>
+        <div className="v3-view-group" role="group" aria-labelledby="v3-view-group-photo">
+          <p className="v3-view-group-head" id="v3-view-group-photo">{T.viewGroupOnPhoto}</p>
           {props.marks}
+        </div>
+        <div className="v3-view-group" role="group" aria-labelledby="v3-view-group-panels">
+          <p className="v3-view-group-head" id="v3-view-group-panels">{T.viewGroupPanels}</p>
+          {!phone && props.about}
+          {props.panelItems}
           <button type="button" className="v3-view-item" aria-pressed={focusMode} aria-keyshortcuts="Shift+F" onClick={props.onFocusMode}
             title={focusMode ? T.focusModeExitTip : T.focusModeTip} data-testid="v3-focus-mode">
             <Icon name="focusMode" /><span>{focusMode ? T.focusModeExit : T.focusMode}</span>
           </button>
-        </ViewMenu>
-      )}
+        </div>
+      </ViewMenu>
       {/* Phone: always here. Computer and tablet: here only while full screen is on (the top bar is hidden behind it then). */}
       {(phone || fullScreen) && (
         <ToolButton icon={fullScreen ? 'collapse' : 'expand'} words={[T.fullScreen, T.fullScreenExit]} word={fullScreen ? T.fullScreenExit : T.fullScreen}

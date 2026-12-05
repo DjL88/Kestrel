@@ -10,6 +10,7 @@ import { motionBlurWords } from './motionBlurWords';
  */
 import { brightDetail } from './brightDetail';
 import { menusEditPanel } from './menusEditPanel';
+import { menusView } from './menusView';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
@@ -519,6 +520,7 @@ export const source = {
   ...syncWords,
   ...brightDetail,
   ...menusEditPanel,
+  ...menusView,
   ...explainEdit,
   ...motionBlurWords,
 };

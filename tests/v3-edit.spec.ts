@@ -203,3 +203,17 @@ test('Edit: a sky blown to white is reported as clipped with a Fix, never as "no
   await expect(page.getByTestId('v3-sky-fix')).not.toContainText(/RAW|camera JPEG|not available yet/);
   await page.keyboard.press('Escape');
 });
+
+test('View menu on every device: groups "On the photo" and "Panels", each with its words', async ({ page }) => {
+  await openEdit(page, 2, { rest: true });
+  await page.getByTestId('v3-view-menu').click();
+  const panel = page.getByTestId('v3-view-panel');
+  await expect(panel).toBeVisible();
+  const onPhoto = panel.getByRole('group', { name: 'On the photo' });
+  const panels = panel.getByRole('group', { name: 'Panels' });
+  await expect(onPhoto.getByTestId('v3-shapes')).toBeVisible();
+  await expect(panels.getByTestId('v3-filmstrip-toggle')).toBeVisible();
+  await expect(panels.getByTestId('v3-focus-mode')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+});
