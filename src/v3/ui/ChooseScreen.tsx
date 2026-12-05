@@ -65,6 +65,7 @@ import { FIT, useZoom } from './PictureFrame';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
+import { collectionCounts, keywordCounts, matchesTagFilter } from '../../core/keywordsCollections';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { appDateFormat } from './displayFormat';
 import { useMedia } from './useMedia';
@@ -226,14 +227,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   // Search by file name, camera and lens: before bursts fold, so a matching frame is never hidden behind its stack.
   const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
   const [clientOnly, setClientOnly] = useState(false);
+  // Keyword or collection filter (Lightroom-style catalogue sets): one select, only when some photo has either.
+  const [tagPick, setTagPick] = useState('');
+  const keywordList = useMemo(() => keywordCounts(snapshot.photos), [snapshot.photos]);
+  const collectionList = useMemo(() => collectionCounts(snapshot.photos), [snapshot.photos]);
+  const tagShown = tagPick && (tagPick.startsWith('k:') ? keywordList.some((k) => `k:${k.name}` === tagPick) : collectionList.some((c) => `c:${c.name}` === tagPick)) ? tagPick : '';
   const shown = useMemo(() => {
     // Every active filter runs before folding bursts: a matching non-cover frame must remain visible.
     // Keep the selected cover only while it still matches, even when the ranking changes in the background.
     return visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId, (photo) =>
       (!search || search.ids.has(photo.id))
+      && (!tagShown || matchesTagFilter(photo, tagShown))
       && (!kindShown || settled.get(photo.id) === kindShown)
       && (!clientOnly || !clientPicks || clientPicks.ids.has(photo.id)));
-  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks, settled]);
+  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, tagShown, selectedId, clientOnly, clientPicks, settled]);
   // Cull-first: the photo on screen and the next frames in viewing order are measured before the rest of the import.
   useEffect(() => { engine.setCullAhead?.(cullAheadIds(shown.map((p) => p.id), selectedId)); }, [engine, shown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
@@ -648,6 +655,24 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           }} />
         {/* Subjects found: one fixed-size control at the end of the row (owner, 4 Dec 2026), never a row of chips that
             pushes the grid down when results land. */}
+        {(keywordList.length > 0 || collectionList.length > 0) && (
+          <label className="v3-choose-filter" title={T.tipTagFilter} data-testid="v3-tag-filter">
+            <span>{T.tagFilterLabel}</span>
+            <select value={tagShown} data-testid="v3-tag-select" onChange={(event) => setTagPick(event.currentTarget.value)}>
+              <option value="">{T.chFilterAll}</option>
+              {keywordList.length > 0 && (
+                <optgroup label={T.tagFilterKeywords}>
+                  {keywordList.map(({ name, count }) => <option key={`k:${name}`} value={`k:${name}`}>{name} ({num(count)})</option>)}
+                </optgroup>
+              )}
+              {collectionList.length > 0 && (
+                <optgroup label={T.tagFilterCollections}>
+                  {collectionList.map(({ name, count }) => <option key={`c:${name}`} value={`c:${name}`}>{name} ({num(count)})</option>)}
+                </optgroup>
+              )}
+            </select>
+          </label>
+        )}
         {kinds.length > 0 && (
           <label className="v3-choose-filter v3-subject-chips" title={T.tipSubjectChip} data-testid="v3-subject-chips">
             <span>{T.subjectChipsLabel}</span>
