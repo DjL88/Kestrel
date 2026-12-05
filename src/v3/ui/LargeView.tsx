@@ -109,6 +109,9 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
           </button>
         )}
         {phone && photo.stage === 'measured' && <SubjectField engine={engine} photo={photo} compact />}
+        {/* The Subject field arrives when the measuring ends. Its room is held until then, so it never pushes the zoom
+            buttons (and the rest) up from under a finger that is already on one. */}
+        {phone && photo.stage !== 'measured' && photo.stage !== 'unreadable' && <div className="v3-subject-slot" aria-hidden="true" />}
         {phone && <p className="v3-hint">{T.chSwipeHint}</p>}
       </div>
       <div className="v3-large-decide">
