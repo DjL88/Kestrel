@@ -900,3 +900,13 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 @media (min-width: 761px) {
   .v3-shell-icon-button.has-word { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; }
 }
+/* The computer's top bar fixes icon buttons to a square; a button with a word must keep its width, or Redo sits over Undo's word. */
+@media (min-width: 761px) {
+  .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-shell-icon-button.has-word { width: auto; }
+}
+/* Between a tablet and a wide computer the actions (Undo, Redo, Export) need a little less room, or the navigation is pushed off the middle of the bar. */
+@media (min-width: 761px) and (max-width: 1199px) {
+  .v3-topbar:not(.is-phone) { column-gap: 16px; }
+  .v3-topbar:not(.is-phone) > .v3-topbar-end { gap: 4px; }
+  .v3-topbar:not(.is-phone) .v3-topbar-end .v3-shell-icon-button.has-word { padding-inline: 4px; }
+}
