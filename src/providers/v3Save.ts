@@ -2,12 +2,13 @@
  * Where InFlight V3 saves what it makes (exports, share files, videos). Originals are never written.
  *  - In a browser: an ordinary download through an `<a download>` link, as always.
  *  - In the desktop app: the system's own Save dialog for one file; for several, one folder question, then each file is
- *    written into a new run folder inside it ("InFlight Exports/<run>", as V2 does), never replacing an existing file.
+ *    written directly into that folder, never replacing an existing file.
  *  - In the phone and tablet apps (iOS, Android): the system's own Save dialog for every file (Files on iPhone and iPad,
  *    "Save to" on Android). Their web views have no download manager (Tauri registers no download handler, and Android's
  *    WebView ignores `<a download>`), so a download link there saved nothing while the receipt said it had. Cancelling
  *    one Save dialog stops asking: the rest of that save is listed as cancelled, never saved somewhere unasked.
  */
+import { isAlreadyExists } from '../core/desktopExportFolder';
 import { safeExportName, unusedExportName } from '../core/exportPlace';
 import { chooseDesktopExportFolder, isDesktopApp, isMobileShell, saveWithDialog } from './desktopShell';
 
@@ -143,17 +144,25 @@ export async function startSavingFiles(): Promise<SavingFiles | null> {
   const route = saveRoute();
   if (route === 'downloads') return downloads;
   if (route === 'each') return eachChosen();
-  const destination = await chooseDesktopExportFolder();
+  const destination = await chooseDesktopExportFolder(undefined, { direct: true });
   if (!destination) return null;
   const used = new Set<string>();
   const signal = new AbortController().signal;
   return {
     where: destination.folder,
     async save(blob, fileName) {
-      // The callers already keep names apart; a name made safe for the disk could still meet another, so it is
-      // numbered rather than refused. The file itself is always opened create-new, never over an existing one.
-      const name = unusedExportName(safeExportName(fileName), used);
-      await destination.save(new File([blob], name, { type: blob.type }), '', signal);
+      // An exclusive open is the collision check (including a file created since the picker closed).
+      // Take the next bounded, safe name only on a collision, never on permission or disk errors.
+      const safe = safeExportName(fileName);
+      for (let attempt = 0; ; attempt += 1) {
+        const name = unusedExportName(safe, used);
+        try {
+          await destination.save(new File([blob], name, { type: blob.type }), '', signal);
+          return;
+        } catch (error) {
+          if (!isAlreadyExists(error) || attempt >= 99) throw error;
+        }
+      }
     },
   };
 }

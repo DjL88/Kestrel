@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3DetailTilesOptions, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3DetailTilesOptions, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportEdit, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import type { V3Place } from '../contract';
@@ -3495,14 +3495,45 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
-  /** A place's own long work as a job (Share › Video). A throw ends it as failed with the thrown key, never silently. */
+  // Still saves share the full-size drawing session and the platform's save dialogs. Serve the whole jobs in
+  // order, not just their individual files; a cancelled waiter must never open a picker or start a render.
+  type SaveTurn = (() => void) | null;
+  let stillSaving = false;
+  const stillWaiters = new Map<AbortSignal, (turn: SaveTurn) => void>();
+  const handOnSave = () => {
+    const next = stillWaiters.values().next().value;
+    if (next) next(handOnSave);
+    else stillSaving = false;
+  };
+  const takeSaveTurn = (signal: AbortSignal): Promise<SaveTurn> => {
+    if (!stillSaving) {
+      stillSaving = true;
+      return Promise.resolve(handOnSave);
+    }
+    return new Promise((resolve) => {
+      const settle = (turn: SaveTurn) => {
+        stillWaiters.delete(signal);
+        signal.removeEventListener('abort', cancel);
+        resolve(turn);
+      };
+      const cancel = () => settle(null);
+      stillWaiters.set(signal, settle);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  };
+
+  /** A place's own long work as a job. A throw ends it as failed with the thrown key, never silently. */
   const startTask = (request: V3TaskRequest): string => {
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
     syncLanes();
     const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
-    putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
+    const share = request.kind === 'share';
+    const waiting = share && stillSaving;
+    const turn = share ? takeSaveTurn(stop.signal) : Promise.resolve(null);
+    const row = newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now());
+    putJob(waiting ? { ...row, step: 'waiting', waitingFor: 'export' } : row);
     // A Share save (Formats or Carousel) goes ahead of the edit queue, as an export does.
     const exporting = request.kind === 'export' || request.kind === 'share';
     if (exporting) exportsActive += 1;
@@ -3510,11 +3541,16 @@ export function createV3Engine(): V3Engine {
       const job = jobs.get(jobId);
       if (job && !isFinished(job) && Number.isFinite(done) && Number.isFinite(total)) putJob({ ...job, done: Math.max(0, Math.round(done)), total: Math.max(0, Math.round(total)) });
     };
-    const share = request.kind === 'share';
+    let release: SaveTurn = null;
     let notes: string[] = [];
-    void Promise.resolve()
-      // Stopped before it began: nothing runs.
-      .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
+    void turn
+      .then((granted) => {
+        release = granted;
+        if (stop.signal.aborted) return { failed: [] };
+        const job = jobs.get(jobId);
+        if (waiting && job) putJob({ ...job, step: null, waitingFor: null });
+        return request.run(report, stop.signal);
+      })
       .then((result) => {
         notes = Array.isArray(result?.notes) ? result.notes.filter((line) => typeof line === 'string') : [];
         if (result?.cloud) { const job = jobs.get(jobId); if (job) putJob({ ...job, cloud: result.cloud }); }
@@ -3535,10 +3571,11 @@ export function createV3Engine(): V3Engine {
         // The run may end itself as cancelled too (the desktop Save dialog or folder question cancelled): nothing saved, so it is stopped.
         const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
         const stopped = stop.signal.aborted || kept.length < failed.length;
-        const ended = endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(notes.length ? { notes } : {}), ...(saved ? { saved } : {}) }, Date.now(), stopped);
+        const ended = endJob({ ...job, step: null, waitingFor: null, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(notes.length ? { notes } : {}), ...(saved ? { saved } : {}) }, Date.now(), stopped);
         // A video is one file, so any failure fails it; a Share save fails only when no file was saved (endJob's rule).
         putJob({ ...ended, ...(!share && kept.length && !stopped ? { status: 'failed' as const } : {}) });
-      });
+      })
+      .finally(() => release?.());
     return jobId;
   };
 
@@ -3655,6 +3692,25 @@ export function createV3Engine(): V3Engine {
     onStep: (step: V3JobStep | null, part: number) => void = () => undefined,
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
+    const formats = exportFormatsOf(request);
+    const cleanFrameOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
+    // History replaces these values on edit; the request keeps the versions it started with.
+    const editsAtSave = new Map<string, V3ExportEdit>();
+    for (const id of ids) {
+      const supplied = request.editsAtSave?.get(id);
+      const rec = byId.get(id);
+      const recipe = rec && currentRecipe(rec);
+      if (supplied) editsAtSave.set(id, supplied);
+      else if (recipe && rec) editsAtSave.set(id, { recipe, framing: currentFraming(rec) });
+      else if (rec && cleanFrameOnly) editsAtSave.set(id, { recipe: DEFAULT_EDIT, framing: currentFraming(rec), sourceOnly: true });
+    }
+    const exportEdit = (rec: Rec): V3ExportEdit => {
+      const saved = editsAtSave.get(rec.id);
+      if (saved) return saved;
+      const prepared = { recipe: currentRecipe(rec) ?? { ...DEFAULT_EDIT }, framing: currentFraming(rec) };
+      editsAtSave.set(rec.id, prepared); // also reused if a cloud attempt falls back to this device
+      return prepared;
+    };
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
     const route = request.cloud ?? null;
     const tally: V3CloudTally | null = route ? { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 0 } : null;
@@ -3662,7 +3718,6 @@ export function createV3Engine(): V3Engine {
       try { onProgress({ ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) }); } catch { /* the caller's own error */ }
     };
     const used = new Set<string>();
-    const formats = exportFormatsOf(request);
     const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
@@ -3687,12 +3742,11 @@ export function createV3Engine(): V3Engine {
      */
     const make = async (rec: Rec, id: string): Promise<Extract<EditReply, { type: 'exported' }>> => {
       const onStepHere = (step: Parameters<typeof onStep>[0], at: number) => { if (current === id) onStep(step, at); };
-      // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
-      await developForExport(rec, signal);
+      // A clean full-size file does not require a fitted review image or an automatic edit.
+      if (!editsAtSave.get(id)?.sourceOnly) await developForExport(rec, signal);
       if (signal?.aborted) throw new Error('msgExportCancelled');
-      const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
       // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
-      const framing = currentFraming(rec);
+      const { recipe, framing } = exportEdit(rec);
       onStepHere('waiting', 0);
       const queuedAt = now();
       // Where the memory holds one more full-size picture (developPool.editBeside), the slot is held for the develop only:
@@ -3707,7 +3761,7 @@ export function createV3Engine(): V3Engine {
         if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
         trimDetailForRoom();
         onStepHere('developing', 0.05);
-        return openSource(rec, true);
+        return openSource(rec, true, { recoveryEv: detailDevelopEv(rec, recipe) });
       };
       const editIt = (opened: Awaited<ReturnType<typeof openSource>>) => {
         if (signal?.aborted) throw new Error('msgExportCancelled');
@@ -3799,8 +3853,7 @@ export function createV3Engine(): V3Engine {
     // The cloud takes only RAW photos the person confirmed, as one whole-picture file each (other shapes are cut on
     // this device). Everything else, and anything the service cannot do, runs here.
     const confirmed = new Set(route?.photoIds ?? []);
-    const wholeOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
-    const cloudIds = route && wholeOnly && saving ? ids.filter((id) => {
+    const cloudIds = route && cleanFrameOnly && saving ? ids.filter((id) => {
       const rec = byId.get(id);
       return rec && included(rec) && confirmed.has(id) && rec.kind === 'raw' && rec.photo.stage !== 'unreadable';
     }) : [];
@@ -3825,10 +3878,9 @@ export function createV3Engine(): V3Engine {
         if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
         const linkNow = link!.snapshot();
         if (!linkNow.online || linkNow.service === 'unreachable') { back('No connection to the service.', linkNow.online ? linkNow.reason ?? 'offline' : 'offline'); return; }
-        await developForExport(rec, signal);
+        if (!editsAtSave.get(id)?.sourceOnly) await developForExport(rec, signal);
         if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
-        const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
-        const framing = currentFraming(rec);
+        const { recipe, framing } = exportEdit(rec);
         const frame = framing && !isWholeFrame(framing) ? framing : undefined;
         if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
         // A desktop project's linked original is read now (it refuses a file changed on disk since it was added).

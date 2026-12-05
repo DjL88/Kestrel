@@ -427,8 +427,18 @@ export type V3FormatId = 'full' | 'long2048' | 'ig45' | 'ig11' | 'story' | 'r32'
  */
 export type V3FrameFit = 'whole' | 'subject' | 'tight' | 'kept-whole' | 'focus' | 'centred';
 
+/** The edit a clean file was requested with, even if the editor moves on before it is made. */
+export interface V3ExportEdit {
+  recipe: PhotoEdit;
+  framing: PhotoFraming | null;
+  /** A clean file of an unedited pick needs only its full-size source, not an automatic review edit. */
+  sourceOnly?: true;
+}
+
 export interface V3ExportRequest {
   photoIds: string[];
+  /** Already edited photos at the Save press; photos without an edit are prepared once when needed. */
+  editsAtSave?: ReadonlyMap<string, V3ExportEdit>;
   format: V3ExportFormat;
   /** Long edge in px, or null for full size. Used only when `formats` is absent. */
   longEdge: number | null;
