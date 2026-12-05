@@ -174,7 +174,7 @@ export function ratioChoiceOf(framing: PhotoFraming | null | undefined, uprightW
 /** A quarter turn of the base frame (clockwise 1, anticlockwise -1). The crop goes back to the whole picture. */
 export function turnFrame(framing: PhotoFraming, direction: 1 | -1): PhotoFraming {
   const turns = (((framing.turns + direction) % 4) + 4) % 4;
-  return { ratio: null, turns, straighten: framing.straighten, x: 0.5, y: 0.5 };
+  return { ratio: null, turns, straighten: framing.straighten, ...(framing.perspective ? { perspective: framing.perspective } : {}), x: 0.5, y: 0.5 };
 }
 
 /**

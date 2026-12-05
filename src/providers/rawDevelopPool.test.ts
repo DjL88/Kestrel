@@ -158,3 +158,19 @@ test('background work has one worker of its own: it never holds up the others, a
   bgWorker.answer();
   assert.equal(await bg2, 'bg2');
 });
+
+test('the photo on screen is served ahead of waiting exports, and an export is not starved', async () => {
+  const pool = fresh(1);
+  void pool.ask({ name: 'running' }, []);
+  for (const name of ['e1', 'e2']) void pool.ask({ name }, [], { priority: 'export' });
+  for (const name of ['v1', 'v2', 'v3', 'v4']) void pool.ask({ name }, [], { priority: 'view' });
+  await tick();
+  const order: string[] = [];
+  const w = FakeWorker.made[0];
+  for (let i = 0; i < 6; i += 1) {
+    w.answer(); await tick();
+    order.push(w.sent[w.sent.length - 1].name);
+  }
+  // Three views jump the queue, then the oldest export is served, then the view ahead of the last export.
+  assert.deepEqual(order, ['v1', 'v2', 'v3', 'e1', 'v4', 'e2']);
+});

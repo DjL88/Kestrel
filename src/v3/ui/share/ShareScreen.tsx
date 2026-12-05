@@ -30,9 +30,8 @@ import { DockLayout } from '../dock/DockLayout';
 import { exportableByDefault, picksInOrder } from '../filters';
 import { Icon } from '../Icons';
 import { shareSaveProgressWords } from '../jobs';
-import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
+import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShell, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
-import { ShellIcon } from '../ShellIcons';
 import { PrintPhoto } from './PrintPhoto';
 import { isMobileShell } from '../../../providers/desktopShell';
 import { collagePage } from '../../../core/collage';
@@ -127,6 +126,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   onCurrent?: (id: string) => void;
 }) {
   const layout = useShellLayout();
+  const { openJobs } = useShell();
   const phone = layout === 'phone';
   const tell = useSay();
   const cloudSave = useCloudSave(tell);
@@ -134,7 +134,6 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const ready = useMemo(() => picks.filter(exportableByDefault), [picks]);
   const allIds = useMemo(() => picks.map((p) => p.id), [picks]);
   const [mode, setMode] = useShareView<Mode>('mode', 'formats');
-  const videoModeButton = useRef<HTMLButtonElement>(null);
   const [currentId, setCurrentId] = useShareView<string | null>('current', startId ?? null);
   useEffect(() => { if (startId) setCurrentId(startId); }, [startId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (currentId && picks.some((p) => p.id === currentId)) onCurrent?.(currentId); }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -168,7 +167,6 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const [video, setVideo, resetVideo] = useVideoFor(current ? (current.backupProjectId ? restoredPhotoKey(current.backupProjectId, shareKey(current)) : shareKey(current)) : null);
   const [support, setSupport] = useState<VideoSupport>({ state: 'checking' });
   const reducedMotion = useReducedMotion();
-  const [saveSettings, setSaveSettings] = useState(false);
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [running, setRunning] = useState(false);
   /** The Jobs item of the last Formats or Carousel save: one progress bar for every photo and file in it. */
@@ -376,7 +374,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);
   saveNow.current = () => { if (canSave) save(); };
 
+  const printUnavailable = isMobileShell() || running || jobRunning || stillSaving;
   const openPrint = () => {
+    if (printUnavailable) return;
     const shape = share.shapes.find((candidate) => candidate.id === focusId);
     if (!shape) return;
     const overlay = markLocked || (share.version[shape.id] === 'overlay' && overlayDrawn(finishOf(share, shape.id), facts));
@@ -436,6 +436,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       </label>
       <p className="v3-muted v3-small" id="v3-share-edit-receipt-note">{T.shareEditReceiptNote}</p>
       </section>
+      <p className="v3-muted v3-small" data-testid="v3-share-named-automatically">{T.namedAutomatically}</p>
       <details className="v3-share-save-advanced" data-testid="v3-share-save-advanced">
         <summary>{T.shareAdvanced}{prefs.overlayCopy ? ` · ${T.alsoOverlayCopy}` : ''}</summary>
         <label className="v3-check">
@@ -449,6 +450,13 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const footer = (
     <section className="v3-share-save" aria-label={T.saveHeading}>
       {mode !== 'formats' && <h3 className="v3-small-heading">{T.saveHeading}</h3>}
+      {mode === 'formats' && (
+        <details className="v3-settings-section v3-share-save-options" key={phone ? 'phone' : 'wide'} open={!phone} data-testid="v3-share-save-options" data-ready-count={ready.length}>
+          <summary className="v3-small-heading">{T.saveOptionsHeading}</summary>
+          {formatSaveControls}
+        </details>
+      )}
+      {mode === 'formats' && <h3 className="v3-small-heading">{T.sendToHeading}</h3>}
       {mode === 'carousel' && saveDelivery}
       {mode === 'carousel' && saveQuality}
       {mode === 'formats' && savePhotos.length > 0 && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
@@ -458,8 +466,13 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
           <Icon name="export" size={16} /> {T.saveAgain}
         </button>
       )}
-      {mode === 'formats' && !isMobileShell() && <button type="button" className="v3-button" onClick={openPrint}
-        disabled={running || stillSaving} data-testid="v3-share-print">{T.printPhoto}…</button>}
+      {mode === 'formats' && (
+        <div className="v3-share-send-row">
+          <button type="button" className="v3-button" onClick={openPrint} aria-disabled={printUnavailable || undefined}
+            aria-describedby={printUnavailable ? 'v3-share-print-reason' : undefined} data-testid="v3-share-print">{T.printPhoto}…</button>
+          {printUnavailable && <span className="v3-muted v3-small" id="v3-share-print-reason">{isMobileShell() ? T.printNotOnPhones : T.printBusyReason}</span>}
+        </div>
+      )}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
       {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} projectId={projectId} />}
       {/* Share › Share this project on your Google Drive (Pro): shown only when the server's collaboration switch is on. */}
@@ -468,7 +481,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
           <p>{!jobRunning && endWords?.jobId === job.id ? endWords.words : shareSaveProgressWords(job)}</p>
-          {jobRunning && <button type="button" className="v3-button v3-small" onClick={() => engine.stopJob(job.id)}>{T.exportStop}</button>}
+          {/* Read-only here: Stop and Pause live in Jobs, one labelled home. */}
+          {openJobs && <button type="button" className="v3-button v3-small" onClick={openJobs} data-testid="v3-share-open-jobs">{T.shareOpenJobs}</button>}
           {!jobRunning && job.failed.length > 0 && (
             <div className="v3-share-failed">
               <h4><Icon name="warning" size={14} /> {T.saveFailedHeading}</h4>
@@ -483,6 +497,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
           <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say(progress.stopped ? 'saveStopped' : 'saveDone', { count: progress.saved }) : ''}
             {progress?.inJob ? ` ${say('saveInJobs', { count: progress.inJob })}` : ''}</p>
           {running && <button type="button" className="v3-button v3-small" onClick={() => stop.current?.abort()}>{T.exportStop}</button>}
+          {progress?.inJob ? openJobs && <button type="button" className="v3-button v3-small" onClick={openJobs} data-testid="v3-share-open-jobs">{T.shareOpenJobs}</button> : null}
         </div>
       )}
       {progress && mode === 'collage' && progress.failed.length > 0 && (
@@ -573,7 +588,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <div className="v3-share-modes" role="tablist" aria-label={T.shareModes}>
       {(['formats', 'carousel', 'collage', 'video'] as const).map((m) => {
         const word = m === 'formats' ? T.shareModeFormats : m === 'carousel' ? T.shareModeCarousel : m === 'collage' ? T.shareModeCollage : T.shareModeVideo;
-        return <button key={m} ref={m === 'video' ? videoModeButton : undefined} type="button" role="tab" aria-selected={mode === m} title={word} onClick={() => setMode(m)} data-testid={`v3-share-mode-${m}`}>{word}</button>;
+        return <button key={m} type="button" role="tab" aria-selected={mode === m} title={word} onClick={() => setMode(m)} data-testid={`v3-share-mode-${m}`}>{word}</button>;
       })}
     </div>
   );
@@ -642,12 +657,6 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <div className="v3-share" data-mode={mode}>
       <PlaceTitle><span className="v3-share-title">{current.name} · {say('sharePhotoOf', { index: index + 1, total: picks.length })}</span></PlaceTitle>
       <PlacePrimary>
-        {mode === 'formats' && (
-          <button type="button" className={phone ? 'v3-shell-icon-button' : 'v3-shell-button'} aria-label={T.saveSettings}
-            title={T.saveSettings} aria-haspopup="dialog" onClick={() => setSaveSettings(true)} data-testid="v3-share-save-settings" data-ready-count={ready.length}>
-            <ShellIcon name="settings" size={18} />{!phone && <span>{T.saveSettings}</span>}
-          </button>
-        )}
         <button type="button" className="v3-primary" disabled={!canSave} aria-busy={saveBlocked || undefined}
           aria-describedby={carouselTurned ? 'v3-carousel-save-unavailable' : undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
           <Icon name="export" /><span>{primaryLabel}</span>
@@ -660,18 +669,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       <DockLayout panelId={`share-${mode}`} title={title} panel={panel} className="v3-share-dock">
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
-      <Sheet open={mode === 'formats' && saveSettings} title={T.saveSettings} onClose={() => setSaveSettings(false)} testId="v3-share-save-settings-sheet">
-        {formatSaveControls}
-      </Sheet>
       {cloudSave.sheet}
       {print && <PrintPhoto {...print} onClose={() => setPrint(null)} />}
-      <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onVideo={() => {
-        setAdding(false);
-        setVideo((settings) => ({ ...settings, onFormats: true }));
-        setMode('video');
-        // This choice leaves Formats, so the button that opened the sheet is no longer on screen.
-        requestAnimationFrame(() => videoModeButton.current?.focus());
-      }} onAdd={(preset, aspect, every) => {
+      <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
         const name = preset === 'custom' ? say('presetCustom', { ratio: String(aspect) }) : shapeName({ id: preset, preset });
         if (preset !== 'custom' && share.shapes.some((s) => s.preset === preset) && !every) { tell('info', say('shareAlreadyThere', { name })); return; }
         change((d) => addShape(d, current.id, preset, aspect, every, allIds));
@@ -684,7 +684,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
 
 /** "+ Add a shape": social platforms most used first (with their logos), general shapes, prints (A0–A7 and inches, each
  * saying in words how sharp it prints from this photo), and a custom ratio, for this photo or all photos. */
-function AddShapeSheet({ open, onClose, onAdd, onVideo, base }: { open: boolean; onClose: () => void; onVideo: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void; base: PhotoBase }) {
+function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void; base: PhotoBase }) {
   const [every, setEvery] = useState(false);
   const [ratio, setRatio] = useState('');
   const [bad, setBad] = useState(false);
@@ -708,6 +708,7 @@ function AddShapeSheet({ open, onClose, onAdd, onVideo, base }: { open: boolean;
           <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
           <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
         </div>
+        <h3 className="v3-small-heading">{T.sizesHeading}</h3>
         <SocialPresetPicker presetButton={button} />
         <h3 className="v3-small-heading">{T.shareGroupOther}</h3>
         <div className="v3-share-presets">{SHARE_PRESETS.filter((p) => p.group === 'other').map((p) => button(p, shapeName({ id: p.id, preset: p.id })))}</div>
@@ -734,7 +735,6 @@ function AddShapeSheet({ open, onClose, onAdd, onVideo, base }: { open: boolean;
           <button type="submit" className="v3-button">{T.shareCustomAdd}</button>
         </form>
         {bad && <p role="alert">{T.shareCustomBad}</p>}
-        <button type="button" className="v3-button v3-tall" onClick={onVideo}>{T.shareModeVideo}</button>
       </div>
     </Sheet>
   );

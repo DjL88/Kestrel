@@ -141,6 +141,30 @@ export function moveBox(box: Box, dx: number, dy: number): Box {
   return containBox({ ...box, x: box.x + dx, y: box.y + dy });
 }
 
+/** How near (share of the frame) a dragged box's edge or centre must be to a guide to be drawn to it. */
+export const BOX_SNAP = 0.02;
+
+/**
+ * Snap a dragged box to the frame's edges, its centre lines and the thirds (V2's canvas guides). Returns the box and
+ * which guides caught it (for drawing); `free` (Alt held) leaves it exactly where it is.
+ */
+export function snapBox(box: Box, free = false): { box: Box; x: number | null; y: number | null } {
+  if (free) return { box, x: null, y: null };
+  const pull = (lo: number, size: number) => {
+    const marks = [0, 1 / 3, 0.5, 2 / 3, 1];
+    let best: { d: number; shift: number; at: number } | null = null;
+    for (const point of [lo, lo + size / 2, lo + size]) {
+      for (const at of marks) {
+        const d = Math.abs(point - at);
+        if (d <= BOX_SNAP && (!best || d < best.d)) best = { d, shift: at - point, at };
+      }
+    }
+    return best;
+  };
+  const px = pull(box.x, box.w), py = pull(box.y, box.h);
+  return { box: containBox({ ...box, x: box.x + (px?.shift ?? 0), y: box.y + (py?.shift ?? 0) }), x: px?.at ?? null, y: py?.at ?? null };
+}
+
 /**
  * Resize round the centre by `factor`, keeping the box's own aspect (so it stays the video's shape) and inside the
  * picture: a box that would not fit is made as large as fits, never stretched.

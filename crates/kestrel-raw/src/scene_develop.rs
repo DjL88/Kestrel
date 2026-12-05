@@ -1957,6 +1957,15 @@ pub fn to_rgb8_dithered(image: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> RgbImage {
     RgbImage::from_raw(w, h, out).expect("buffer matches its dimensions")
 }
 
+/// Any picture to 8-bit RGB for display, preview or export. Pictures wider than 8 bits are dithered (never truncated),
+/// so a smooth gradient does not band; 8-bit pictures convert exactly as before.
+pub fn dynamic_to_rgb8_dithered(image: &DynamicImage) -> RgbImage {
+    match image {
+        DynamicImage::ImageRgb8(_) | DynamicImage::ImageLuma8(_) | DynamicImage::ImageLumaA8(_) | DynamicImage::ImageRgba8(_) => image.to_rgb8(),
+        _ => to_rgb8_dithered(&image.to_rgb16()),
+    }
+}
+
 /// Convenience for callers that want a `DynamicImage`.
 pub fn develop_display(raw: &RawImage) -> Result<Option<DynamicImage>, String> {
     Ok(develop_display_rgb16(raw, &Look::default())?.map(DynamicImage::ImageRgb16))
@@ -3287,5 +3296,19 @@ mod micro_bench {
         println!("guided coefficients  {:6.1} ns/half px", t * 1e9 / (hw * hh) as f64);
         let t = fastest(5, || { median3(&g, hw, hh); });
         println!("median3              {:6.1} ns/half px", t * 1e9 / (hw * hh) as f64);
+    }
+
+    #[test]
+    fn smooth_16_bit_gradient_does_not_band_through_the_dynamic_path() {
+        // 4,096 columns climbing 16 levels of 16-bit per column span only ~1 level of 8-bit per 257 steps.
+        let img = ImageBuffer::from_fn(4096, 8, |x, _| { let v = (20_000 + x * 4) as u16; Rgb([v, v, v]) });
+        let dithered = dynamic_to_rgb8_dithered(&DynamicImage::ImageRgb16(img.clone()));
+        let truncated = DynamicImage::ImageRgb16(img.clone()).to_rgb8();
+        // Banding is long runs of one level: a hard cast changes level only ~64 times along the row, dithering far more.
+        let changes = |out: &RgbImage| (1..4096).filter(|&x| out.get_pixel(x, 0).0[0] != out.get_pixel(x - 1, 0).0[0]).count();
+        let (d, t) = (changes(&dithered), changes(&truncated));
+        assert!(t <= 70, "the hard cast bands into {t} steps");
+        assert!(d > 3 * t, "dithering must break the bands up ({d} changes against {t})");
+        for x in 0..4096 { assert!((dithered.get_pixel(x, 0).0[0] as f32 - img.get_pixel(x, 0).0[0] as f32 / 257.0).abs() <= 1.0); }
     }
 }

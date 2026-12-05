@@ -89,7 +89,7 @@ test('Choose: subject groups use labels, and uncertain species stay off the tile
   await expect(tile(page, 'shag-1.jpg').getByTestId('v3-tile-subject')).toHaveCount(0);
 
   // Group by Subjects: plain names from the labels, the rest by look (approximate) or "No subject found".
-  await page.locator('[data-group-by="subjects"]').click();
+  await page.getByTestId('v3-group-by').selectOption('subjects');
   const groups = page.getByTestId('v3-grid-group');
   await expect(groups.filter({ hasText: 'Birds · 2 kinds' })).toHaveCount(1);
   await expect(groups.filter({ hasText: 'Aircraft' })).toHaveCount(1);
@@ -106,7 +106,7 @@ test('Choose: subject groups use labels, and uncertain species stay off the tile
   await page.getByTestId('v3-grid').evaluate((grid) => { grid.scrollTop = grid.scrollHeight; });
   await expect(tile(page, 'mystery-1.jpg')).toHaveCount(1);
 
-  await page.locator('[data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
   expect(errors).toEqual([]);
 });
 
@@ -197,8 +197,8 @@ test('with no stand-ins (every model off) Choose works as before: no chips, appr
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addPhotos(page, ['puffin-1.jpg', 'plane-1.jpg']);
   await expect(page.getByTestId('v3-subject-chips')).toHaveCount(0);
-  await page.locator('[data-group-by="subjects"]').click();
+  await page.getByTestId('v3-group-by').selectOption('subjects');
   await expect(page.locator('.v3-group-hint')).not.toContainText('By what each photo shows');
-  await page.locator('[data-group-by="parts"]').click();
+  await page.getByTestId('v3-group-by').selectOption('parts');
   expect(errors).toEqual([]);
 });

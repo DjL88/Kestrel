@@ -7,7 +7,7 @@
  *
  * Not here (contract need): Flip. `PhotoFraming` has no mirror field, so the export could not carry one.
  */
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { DEFAULT_FRAMING, drawFramedPhoto, type PhotoFraming } from '../../../core/photoFraming';
 import {
   baseFrameForRect, basePixels, baseRect, cleanBaseFrame, frameFields, frameOnSubject, MAX_STRAIGHTEN, nudgeFrame, uprightSize,
@@ -20,10 +20,12 @@ import { namedStep } from '../historyStore';
 import { useSay } from '../shellContext';
 import { T, num, say, type TextKey } from '../text';
 import { CropOverlay } from './CropOverlay';
-import { analyseUprightLines, lumaFromRgba, proposeUpright, type UprightMode } from '../../../core/uprightLines';
+import { analyseUprightLines, lumaFromRgba, proposePerspective, proposeUpright, type PerspectiveMode, type UprightMode } from '../../../core/uprightLines';
+import { cleanPerspective, MAX_PERSPECTIVE } from '../../../core/perspective';
+import { previewOn, previewsVersion, subscribePreviews } from '../../../core/previewFeatures';
 
 /** Straight lines in the preview (long side 384 px), or null when the picture can't be read. */
-async function readUpright(url: string, mode: UprightMode) {
+async function readLines(url: string) {
   const img = new Image();
   img.src = url;
   await img.decode();
@@ -34,7 +36,17 @@ async function readUpright(url: string, mode: UprightMode) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.drawImage(img, 0, 0, w, h);
-  return proposeUpright(analyseUprightLines(lumaFromRgba(ctx.getImageData(0, 0, w, h).data, w, h), w, h), mode);
+  return analyseUprightLines(lumaFromRgba(ctx.getImageData(0, 0, w, h).data, w, h), w, h);
+}
+
+async function readUpright(url: string, mode: UprightMode) {
+  const lines = await readLines(url);
+  return lines ? proposeUpright(lines, mode) : null;
+}
+
+/** This device's Frame perspective switch (off by default): with it off the tab is exactly as before. */
+function usePerspectiveOn(): boolean {
+  return useSyncExternalStore(subscribePreviews, () => `${previewsVersion()}:${previewOn('framePerspective')}`, () => 'off').endsWith('true');
 }
 
 const RATIO_WORDS: Record<RatioChoice, TextKey> = { shot: 'frameShot', free: 'frameFree', r45: 'frame45', r11: 'frame11', r32: 'frame32', r169: 'frame169' };
@@ -44,6 +56,7 @@ const isWhole = (f: PhotoFraming) => same(f, DEFAULT_FRAMING);
 
 export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
   const tell = useSay();
+  const perspectiveOn = usePerspectiveOn();
   const saved = useMemo(() => cleanBaseFrame(photo.edit.framing ?? DEFAULT_FRAMING), [photo.edit.framing]);
   const [pending, setPending] = useState<PhotoFraming>(saved);
   useEffect(() => setPending(saved), [saved, id]);
@@ -107,7 +120,7 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
   const choose = (choice: RatioChoice) => {
     if (!pixels) return;
     if (choice === 'free') { setPending(baseFrameForRect(width, height, pending, rect)); return; }
-    setPending(cleanBaseFrame({ ratio: ratioFor(choice, up.width, up.height), turns: pending.turns, straighten: pending.straighten, x: 0.5, y: 0.5 }));
+    setPending(cleanBaseFrame({ ratio: ratioFor(choice, up.width, up.height), turns: pending.turns, straighten: pending.straighten, perspective: pending.perspective, x: 0.5, y: 0.5 }));
   };
   const onSubject = () => {
     const subject = photo.edit.auto?.subject;
@@ -127,6 +140,24 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
       tell('info', p.keystoneDegrees && p.keystoneDegrees >= 1 ? say('frameUprightKeystone', words) : say('frameUprightDone', words));
     }).catch(() => tell('info', T.frameUprightUnknown));
   };
+  // Auto vertical and Auto full with the perspective switch on: turn and pull converging lines parallel (a suggestion).
+  const autoPerspective = (mode: PerspectiveMode) => {
+    const url = photo.edit.afterUrl ?? photo.thumbUrl;
+    if (!url) { tell('info', T.frameUprightUnknown); return; }
+    readLines(url).then((lines) => {
+      const p = lines ? proposePerspective(lines, mode) : null;
+      if (!p || p.kind === 'unknown') { tell('info', T.frameUprightUnknown); return; }
+      const angle = Math.max(-MAX_STRAIGHTEN, Math.min(MAX_STRAIGHTEN, p.straighten));
+      const keystone = cleanPerspective(p.perspective);
+      setPending((f) => { const { perspective: _drop, ...rest } = f; return { ...rest, straighten: angle, ...(keystone ? { perspective: keystone } : {}) }; });
+      tell('info', say('frameUprightFull', { angle: num(angle), vertical: num(p.perspective.vertical), horizontal: num(p.perspective.horizontal), lines: num(p.lines) }));
+    }).catch(() => tell('info', T.frameUprightUnknown));
+  };
+  const setKeystone = (key: 'vertical' | 'horizontal', value: number) => setPending((f) => {
+    const next = cleanPerspective({ vertical: f.perspective?.vertical ?? 0, horizontal: f.perspective?.horizontal ?? 0, [key]: value });
+    const { perspective: _drop, ...rest } = f;
+    return next ? { ...rest, perspective: next } : rest;
+  });
   const done = () => {
     const shape = T[RATIO_WORDS[ratioChoiceOf(pending, up.width, up.height)]];
     const label = isWhole(pending) ? T.histFrameWhole : say('histFrame', { shape });
@@ -166,13 +197,20 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
         format={(v) => `${num(Math.round(v * 10) / 10)}°`} hint={T.tipStraighten} typeable testId="v3-frame-straighten"
         onDraft={(v) => setPending((f) => ({ ...f, straighten: v }))} onCommit={(v) => setPending((f) => ({ ...f, straighten: v }))} />
 
+      {perspectiveOn && (['vertical', 'horizontal'] as const).map((key) => (
+        <CommitSlider key={key} label={key === 'vertical' ? T.framePerspVertical : T.framePerspHorizontal} min={-MAX_PERSPECTIVE} max={MAX_PERSPECTIVE} step={0.1}
+          value={pending.perspective?.[key] ?? 0} format={(v) => `${num(Math.round(v * 10) / 10)}°`} hint={T.tipPersp} typeable testId={`v3-frame-persp-${key}`}
+          onDraft={(v) => setKeystone(key, v)} onCommit={(v) => setKeystone(key, v)} />
+      ))}
+
       <div className="v3-row v3-studio-row">
         <button type="button" className="v3-button" onClick={() => setPending(turnFrame(pending, -1))} title={T.tipTurn} data-testid="v3-frame-left">↺ {T.frameTurnLeft}</button>
         <button type="button" className="v3-button" onClick={() => setPending(turnFrame(pending, 1))} title={T.tipTurn} data-testid="v3-frame-right">↻ {T.frameTurnRight}</button>
       </div>
       <div className="v3-row v3-studio-row">
         <button type="button" className="v3-button" onClick={() => autoUpright('level')} title={T.tipFrameAutoLevel} data-testid="v3-frame-auto-level">{T.frameAutoLevel}</button>
-        <button type="button" className="v3-button" onClick={() => autoUpright('vertical')} title={T.tipFrameAutoVertical} data-testid="v3-frame-auto-vertical">{T.frameAutoVertical}</button>
+        <button type="button" className="v3-button" onClick={() => (perspectiveOn ? autoPerspective('vertical') : autoUpright('vertical'))} title={T.tipFrameAutoVertical} data-testid="v3-frame-auto-vertical">{T.frameAutoVertical}</button>
+        {perspectiveOn && <button type="button" className="v3-button" onClick={() => autoPerspective('full')} title={T.tipFrameAutoFull} data-testid="v3-frame-auto-full">{T.frameAutoFull}</button>}
       </div>
       <div className="v3-row v3-studio-row">
         <button type="button" className="v3-button" onClick={onSubject} title={T.tipFrameOnSubject} data-testid="v3-frame-subject">{T.frameOnSubject}</button>

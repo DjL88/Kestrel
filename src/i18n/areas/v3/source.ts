@@ -9,12 +9,17 @@ import { motionBlurWords } from './motionBlurWords';
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
 import { brightDetail } from './brightDetail';
+import { menusEditPanel } from './menusEditPanel';
+import { menusView } from './menusView';
+import { menusChoose } from './menusChoose';
+import { menusShare } from './menusShare';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
 import { startup } from './startup';
 import { lutWords } from './lutWords';
 import { importListing } from './importListing';
+import { shareMenus } from './shareMenus';
 import { homeWords } from './homeWords';
 import { syncWords } from './syncWords';
 import { plans } from './plans';
@@ -26,6 +31,7 @@ import { shareOverlay } from './shareOverlay';
 import { usage } from './usage';
 import { photoBar } from './photoBar';
 import { lrPreset } from './lrPreset';
+import { tagFilter } from './tagFilter';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -489,6 +495,7 @@ export const source = {
   // Colour LUTs (.cube) in Styles, and the before/after label on style previews (B4/B6).
   ...lutWords,
   ...importListing,
+  ...shareMenus,
   ...builtInStyleWords,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,
@@ -497,6 +504,7 @@ export const source = {
   ...driveShareWords,
   ...photoBar,
   ...lrPreset,
+  ...tagFilter,
   ...usage,
   ...shareOverlay,
   ...liveShoot,
@@ -513,6 +521,10 @@ export const source = {
   ...homeWords,
   ...syncWords,
   ...brightDetail,
+  ...menusEditPanel,
+  ...menusView,
+  ...menusChoose,
+  ...menusShare,
   ...explainEdit,
   ...motionBlurWords,
 };

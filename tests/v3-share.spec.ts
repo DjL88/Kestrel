@@ -163,7 +163,8 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   // One job counts every file of every format: 6 files from 1 photo (never "1 photo exported"), each format listed.
   await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 6 files from 1 photo');
   if (!phone) {
-    await page.getByTestId('v3-jobs-toggle').click();
+    // The progress line is read-only; its "Open jobs" button is the way to the list.
+    await page.getByTestId('v3-share-open-jobs').first().click();
     const list = page.getByTestId('v3-jobs-list');
     // Finished jobs sit folded under "Done" in the Jobs list: open it if it is closed.
     const done = list.getByTestId('v3-jobs-done');

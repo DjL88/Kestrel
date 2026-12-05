@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportEdit, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3DetailTilesOptions, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportEdit, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import type { V3Place } from '../contract';
@@ -1963,10 +1963,10 @@ export function createV3Engine(): V3Engine {
           const opened = await developRawFor(forExport, {
             full: () => (atDisk && fromDisk
               ? develop.developFullFrom(fromDisk, () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback, recoveryEv })
-              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv })).catch(timedOut),
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, priority: forExport ? 'export' : 'view' })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (recoveryEv === undefined ? await developedAhead(rec.id, file.size) : await takePrewarmedRecovery(rec.id, recoveryEv))
-              ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, ...(recoveryEv !== undefined && recoverySeeds.has(rec.id) ? { recoverySeed: recoverySeeds.get(rec.id) } : {}) }).catch(timedOut),
+              ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, priority: forExport ? 'export' : 'view', ...(recoveryEv !== undefined && recoverySeeds.has(rec.id) ? { recoverySeed: recoverySeeds.get(rec.id) } : {}) }).catch(timedOut),
           }, rec.fullPixels, forExport ? null : screenDevicePixels());
           // A default half develop with its frame settings (its camera look): kept (copied, as the picture is handed to the
           // edit worker) for a recovery.
@@ -3216,6 +3216,8 @@ export function createV3Engine(): V3Engine {
   /** The photo being looked at closely (DetailTiles on screen, or Share drawing from the full develop). */
   let detailActive: string | null = null;
   let detailSeq = 0;
+  /** How many times full detail was opened per photo (v3:detail-open marks carry the count and why), to find repeat makes. */
+  const detailOpens = new Map<string, number>();
 
   /** The full-size slot held while a photo is looked at closely (openDetail), or null. */
   let detailSlot: (() => void) | null = null;
@@ -3353,15 +3355,18 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1, onTile?: (tile: V3DetailTile) => void): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1, onTile?: (tile: V3DetailTile) => void, options?: V3DetailTilesOptions): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
-    const recipe = rec ? currentRecipe(rec) : null;
+    const edited = rec ? currentRecipe(rec) : null;
+    // Before at full detail: the same develop finished with no edit. The develop (recovery) stays the edit's, so no second develop.
+    const recipe = edited && options?.unedited ? { ...DEFAULT_EDIT } : edited;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
     const seq = (detailSeq += 1);
     // Looking closely: foreground detail takes priority; background work may resume once ready with room in the pool.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
-    const recoveryEv = detailDevelopEv(rec, recipe);
+    let why = 'first';
+    const recoveryEv = detailDevelopEv(rec, edited);
     // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
     // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
     // 'outside' for them, and the whole picture is developed).
@@ -3375,7 +3380,11 @@ export function createV3Engine(): V3Engine {
       let d = detail && detail.id === id && detail.recoveryEv === recoveryEv ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
-      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined, step);
+      if (!d) {
+        detailOpens.set(id, (detailOpens.get(id) ?? 0) + 1);
+        mark('v3:detail-open', { id, why, restage, opens: detailOpens.get(id), step, unedited: Boolean(options?.unedited), regional, area });
+        d = openDetail(rec, recipe, restage, regional ? rects : undefined, area ? rects : undefined, step);
+      }
       const ok = await d.ready;
       if (!ok || seq !== detailSeq || recoveryEv !== detailDevelopEv(rec, currentRecipe(rec))) return [];
       const started = now();
@@ -3400,6 +3409,7 @@ export function createV3Engine(): V3Engine {
       if (reply.type === 'outside') {
         // Panned past the staged region. The desktop app stages the region around these tiles from the full develop the
         // worker keeps (no new develop); the browser develops the region around them (the photo stays open on the decoder).
+        why = 'outside';
         if (d.area) { if (detail === d) detail = null; restage = true; continue; }
         if (detail === d) dropDetail();
         restage = false;
@@ -3410,6 +3420,7 @@ export function createV3Engine(): V3Engine {
       // develop), or develop again when the worker kept none. Once.
       if (detail === d) detail = null;
       restage = true;
+      why = 'stage-changed';
     }
     return [];
   };

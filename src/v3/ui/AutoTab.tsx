@@ -16,6 +16,7 @@ import { namedStep } from './historyStore';
 import { ChecksList } from './ChecksList';
 import { Icon } from './Icons';
 import { SecondOpinion } from './SecondOpinion';
+import { Section } from './Section';
 import { AdjustSlider } from './SliderGroup';
 import { useV3Settings } from './settings';
 import { resetTuning, subscribeTuning, tuningFor, tuningVersion } from './editLearning';
@@ -85,8 +86,9 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
 
   return (
     <div className="v3-auto-tab" data-testid="v3-auto-tab">
+      <Section title={T.autoSectionDid} testId="v3-auto-did">
       <div className="v3-auto-head">
-        <h3 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h3>
+        <h4 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h4>
         <button type="button" className="v3-button v3-auto-this" data-testid="v3-auto-this" onClick={autoThis}
           disabled={working || atFull} title={atFull ? T.autoThisDone : T.autoThisTip} aria-describedby={`${hintId}-auto`}>
           <Icon name="modeCopilot" /><span>{T.autoThis}</span>
@@ -102,8 +104,6 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
       {!auto && (edit.status === 'none' || edit.status === 'queued' || edit.status === 'failed') && (
         <button type="button" className="v3-button" onClick={() => engine.editNow(photo.id)}>{T.autoEditNow}</button>
       )}
-      {auto && <p className="v3-auto-subject">{sure ? say('autoSubjectFound', { level }) : T.autoSubjectLow}</p>}
-      {auto && <TunedLine engine={engine} photo={photo} onCommit={onCommit} />}
 
       {lines.length > 0 && (
         <ul className="v3-auto-lines" aria-label={T.tabAuto}>
@@ -132,6 +132,10 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
           onDraft={(value) => draft(value / 100, off)}
           onCommit={(value) => { engine.setInteracting(false); if (Math.abs(value / 100 - strength) > 0.004) engine.setStrength(photo.id, value / 100); onCommit?.(); }} />
       )}
+      </Section>
+
+      {auto && <Section title={T.autoSectionSubject} testId="v3-auto-subject-section"><p className="v3-auto-subject">{sure ? say('autoSubjectFound', { level }) : T.autoSubjectLow}</p></Section>}
+      {auto && <TunedLine engine={engine} photo={photo} onCommit={onCommit} />}
 
       {auto && ready && edit.recipe && <BrightParts engine={engine} photo={photo} onDraft={onDraft} onCommit={onCommit} />}
 
@@ -229,6 +233,7 @@ function TunedLine({ engine, photo, onCommit }: Pick<AutoTabProps, 'engine' | 'p
   const tuning = tuningFor(photo);
   if (!tuning) return null;
   return (
+    <Section title={T.autoSectionLearning} testId="v3-auto-learning">
     <p className="v3-auto-tuned" data-testid="v3-auto-tuned">
       <span>{tuning.samples > 0 ? say('learnTuned', { count: tuning.samples, camera: tuning.camera }) : T.learnTunedStep}</span>{' '}
       {/* "Reset" alone does not say what it resets: the tip is its description too, for keyboard and screen readers, not only a mouse hover. */}
@@ -236,5 +241,6 @@ function TunedLine({ engine, photo, onCommit }: Pick<AutoTabProps, 'engine' | 'p
         onClick={() => { resetTuning(engine, photo); onCommit?.(); }}>{T.learnTunedReset}</button>
       <span id={tipId} className="v3-sr-only">{T.learnTunedResetTip}</span>
     </p>
+    </Section>
   );
 }

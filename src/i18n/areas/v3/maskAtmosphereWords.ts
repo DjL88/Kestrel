@@ -1,5 +1,8 @@
 export const maskAtmosphereWords = {
   maskAtmosphere: "Light and haze",
+  maskGroupFound: "Found for you",
+  maskGroupDraw: "Draw it yourself",
+  maskGroupOther: "Other ways to choose",
   maskSoftLight: "Soft light",
   maskSoftLightTip: "Brighten a soft oval. Use Warmth to tint the light.",
   maskSideLight: "Side light",

@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addCollection, addKeywords, cleanKeyword, collectionCounts, hasKeyword, keywordsForXmp, matchesTagQuery, parseKeywords,
-  removeCollection, removeKeywords, sanitiseKeywords, splitTagQuery,
-} from './keywordsCollections';
+  removeCollection, removeKeywords, sanitiseKeywords, splitTagQuery, keywordCounts, matchesTagFilter } from './keywordsCollections';
 
 test('keywords are tidied paths; the first spelling is kept and duplicates ignored', () => {
   assert.equal(cleanKeyword('birds>  kingfisher '), 'birds > kingfisher');
@@ -34,4 +33,14 @@ test('collections: add, remove, count; queries pick out keyword and collection p
   assert.deepEqual(parts, { keywords: ['Birds'], collections: ['Trip 2026'], rest: 'z 8' });
   assert.equal(matchesTagQuery({ keywords: ['Birds > Kingfisher'], collections: ['trip 2026'] }, parts), true);
   assert.equal(matchesTagQuery({ keywords: ['Birds > Kingfisher'] }, parts), false);
+});
+
+test('keyword counts group children under their top keyword; tag filter values pick photos', () => {
+  const photos = [{ keywords: ['Birds > Kingfisher', 'Birds > Heron'], collections: ['Trip'] }, { keywords: ['birds'] }, { keywords: ['Coast'] }];
+  assert.deepEqual(keywordCounts(photos), [{ name: 'Birds', count: 2 }, { name: 'Coast', count: 1 }]);
+  assert.equal(matchesTagFilter(photos[0], 'k:Birds'), true);
+  assert.equal(matchesTagFilter(photos[2], 'k:Birds'), false);
+  assert.equal(matchesTagFilter(photos[0], 'c:trip'), true);
+  assert.equal(matchesTagFilter(photos[1], 'c:Trip'), false);
+  assert.equal(matchesTagFilter(photos[1], ''), true);
 });

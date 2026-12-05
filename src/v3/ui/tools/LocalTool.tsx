@@ -90,10 +90,17 @@ function drawnByWord(mask: Mask): TextKey | null {
   return mask.approximate ? 'maskBySimilar' : 'maskByBuiltIn';
 }
 
+const ADD_GROUPS: { heading: 'found' | 'draw' | 'other'; kinds: string[] }[] = [
+  { heading: 'found', kinds: ['subject', 'background'] },
+  { heading: 'draw', kinds: ['gradient', 'oval', 'brush'] },
+  { heading: 'other', kinds: ['tap', 'range', 'whole'] },
+];
+const ADD_GROUP_WORDS = { found: 'maskGroupFound', draw: 'maskGroupDraw', other: 'maskGroupOther' } as const;
+
 const refusalWord = (reason: MaskRefusal) => known(`maskRefused${reason[0].toUpperCase()}${reason.slice(1)}`) ?? T.maskRefusedInvalid;
 
-/** The selected area, kept while moving between tabs (only for the photo it belongs to). */
-let lastSelected: { photo: string; mask: string } | null = null;
+/** Each photo's selected area, kept for this window while moving between tabs, places and photos. */
+const lastSelected = new Map<string, string>();
 
 const placementFor = (area: Mask | null | undefined): PlaceMode | null =>
   area?.kind === 'radial' ? 'oval' : area?.kind === 'linear' ? 'gradient' : area?.kind === 'brush' ? 'brush' : null;
@@ -104,8 +111,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const coverageId = useId();
   const masks = useMemo(() => recipe?.masks ?? [], [recipe]);
   const layers = userLayers(masks);
-  const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
-  const selectedId = selectedState?.photo === id ? selectedState.mask : null;
+  const [, setSelectedState] = useState(0);
+  const selectedId = lastSelected.get(id) ?? null;
   const selected = layers.find((m) => m.id === selectedId) ?? null;
   const [pickOwner, setPickOwner] = useState<string | null>(null);
   const sampleButton = useRef<HTMLButtonElement>(null);
@@ -137,8 +144,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   };
   const select = (next: string | null, keepTapping = false) => {
     if (mode === 'tap' && !keepTapping) stopTap(placementFor(layers.find((area) => area.id === next)));
-    lastSelected = next ? { photo: id, mask: next } : null;
-    setSelectedState(lastSelected);
+    if (next) lastSelected.set(id, next); else lastSelected.delete(id);
+    setSelectedState((n) => n + 1);
   };
   const altDown = useRef(false);
   const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);
@@ -476,18 +483,24 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
           <span className="v3-mask-name">{T.maskAdd}</span><span aria-hidden="true">{adding ? '−' : '+'}</span>
         </button>
         <div id="v3-mask-add-options" className="v3-mask-add-options" hidden={!adding}>
-          <div className="v3-studio-pills" role="group" aria-label={T.maskAdd}>
-            {ADD_KINDS.map(({ kind, word, tip }) => {
-              const refused = refusedOf(kind);
-              return (
-                <button key={kind} type="button" className="v3-chip" disabled={Boolean(refused)} aria-pressed={kind === 'tap' ? mode === 'tap' : undefined}
-                  title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]}
-                  onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
-                  {T[word]}
-                </button>
-              );
-            })}
-          </div>
+          {/* V2's flow, kept as one behaviour (owner, 4 Dec 2026): found for you, then drawn by you, then the rest. */}
+          {ADD_GROUPS.map(({ heading, kinds }) => (
+            <div key={heading} className="v3-mask-add-group" role="group" aria-labelledby={`v3-mask-add-${heading}`}>
+              <h4 id={`v3-mask-add-${heading}`} className="v3-small-heading">{T[ADD_GROUP_WORDS[heading]]}</h4>
+              <div className="v3-studio-pills">
+                {ADD_KINDS.filter((entry) => kinds.includes(entry.kind)).map(({ kind, word, tip }) => {
+                  const refused = refusedOf(kind);
+                  return (
+                    <button key={kind} type="button" className="v3-chip" disabled={Boolean(refused)} aria-pressed={kind === 'tap' ? mode === 'tap' : undefined}
+                      title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]}
+                      onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
+                      {T[word]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           {refusedOf('subject') && refusedOf('subject') !== 'full' && <p className="v3-hint" data-testid="v3-mask-subject-refused">{refusalWord(refusedOf('subject')!)}</p>}
           <section aria-labelledby="v3-mask-atmosphere-title">
             <h3 id="v3-mask-atmosphere-title" className="v3-small-heading">{T.maskAtmosphere}</h3>

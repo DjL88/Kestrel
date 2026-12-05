@@ -79,4 +79,6 @@ export const de: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Fügt Ähnlichen Bereich auswählen zu Masken hinzu. Ein Tippen wählt angrenzende Pixel ähnlicher Farbe und Helligkeit. Das Motiv wird nicht erkannt.",
   v3LinkedProjectsName: "InFlight-V3-Projekte merken sich ihre Fotos",
   v3LinkedProjectsDesc: "Nur in der Desktop-App. In InFlight V3 hinzugefügte Fotos werden mit ihrem Speicherort verknüpft, sodass ein Projekt sie wieder öffnet und Neu verknüpfen verschobene findet. Jedes Foto wird vollständig aus seinem Ordner gelesen, was langsamer sein kann.",
+  framePerspectiveName: "Perspektivkorrektur (Ausschnitt)",
+  framePerspectiveDesc: "Fügt dem Ausschnitt Auto komplett sowie vertikale und horizontale Perspektive hinzu. Vorschlag aus geraden Linien mit angenommenem Objektiv; das Original bleibt unverändert. Browser- und 16-Bit-Exporte wenden sie an; der native RAW-Master-Export lehnt sie ab.",
 };

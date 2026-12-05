@@ -94,7 +94,7 @@ for (const size of SIZES) {
         return (r.width * r.height) / (innerWidth * innerHeight);
       });
       expect(share, 'the photo keeps at least half the window').toBeGreaterThanOrEqual(0.5);
-      for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'More']) {
+      for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'Tools']) {
         await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
         problems.push(...await layoutProblems(page, `Edit › ${tab}`));
       }

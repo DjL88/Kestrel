@@ -114,7 +114,6 @@ test('Choose (computer): Ctrl+Z undoes a key decision; N goes to the next undeci
   await expect(page.getByTestId('v3-message').last()).toContainText('No undecided photos that way.');
 
   // Move on: Keep on the second goes to the third by itself.
-  await page.getByTestId('v3-choose-more').click();
   await page.getByTestId('v3-move-on').check();
   await page.keyboard.press('Escape');
   await tiles.nth(1).click();
@@ -125,5 +124,26 @@ test('Choose (computer): Ctrl+Z undoes a key decision; N goes to the next undeci
   // Ctrl+F goes to Search.
   await page.keyboard.press('Control+f');
   await expect(page.getByTestId('v3-choose-search')).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test('Choose: the This photo panel has headed sections; the selection bar has labelled stars, Copy edit and Paste edit with a reason', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the This photo panel is a computer and tablet panel');
+  const errors = await open(page);
+  await addDrawn(page, 4);
+  await page.getByTestId('v3-tile').first().click();
+  const panel = page.getByTestId('v3-this-photo');
+  for (const name of ['Details', 'Subject', 'Your decision', 'Check']) await expect(panel.getByRole('heading', { name })).toBeVisible();
+  await expect(panel.getByTestId('v3-loupe-actions').getByRole('button', { name: /^Keep/ })).toBeVisible();
+
+  await page.getByTestId('v3-tile').first().click({ modifiers: ['Control'] });
+  await page.getByTestId('v3-tile').nth(1).click({ modifiers: ['Control'] });
+  const bar = page.getByTestId('v3-selection-bar');
+  await expect(bar).toContainText('2 selected');
+  await bar.getByRole('button', { name: 'Give 3 stars' }).click();
+  await expect(bar.getByRole('button', { name: 'Remove stars' })).toHaveAttribute('aria-pressed', 'true');
+  // Greyed with the reason written beside it, never just missing.
+  await expect(bar.getByTestId('v3-selection-paste')).toBeDisabled();
+  await expect(bar.getByTestId('v3-selection-paste-reason')).toHaveText('Copy an edit first');
   expect(errors).toEqual([]);
 });

@@ -76,7 +76,7 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   const tMeasured = Date.now();
   await edit.click();
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
-  const ready = page.getByTestId('v3-share-save-settings');
+  const ready = page.getByTestId('v3-share-save-options');
   const consent = page.getByTestId('v3-stage-consent-send');
   let consented = false;
   while ((await ready.getAttribute('data-ready-count').catch(() => null)) !== String(picks)) {

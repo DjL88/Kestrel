@@ -72,10 +72,11 @@ test('on the desktop a Share save asks for one folder, writes there, and reports
   const result = await stub.result();
   assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1, 'one folder question for the whole save');
   assert.equal(stub.requests.length, 1);
-  assert.match(app.files[0], /^\/Out\/InFlight Exports\/[^/]+\/A-inflight-frame\.jpg$/);
+  assert.deepEqual(app.files, ['/Out/A-inflight-frame.jpg']);
+  assert.equal(app.commands.includes('plugin:fs|mkdir'), false);
   assert.deepEqual(result.failed, []);
   assert.equal(result.saved?.count, 1);
-  assert.match(result.saved?.where ?? '', /^\/Out\/InFlight Exports\/[^/]+$/);
+  assert.equal(result.saved?.where, '/Out');
 });
 
 test('on the desktop a cancelled folder question makes nothing and reports nothing saved', async (t) => {

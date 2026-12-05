@@ -3,7 +3,8 @@
  * English; drafts in `lrPresetDrafts.ts`. Honest by rule: every setting not applied is named, never dropped silently.
  */
 export const lrPreset = {
-  ctxApplyLrPreset: "Apply Lightroom preset (.xmp)…",
+  ctxApplyLrPreset: "Apply Lightroom preset (.xmp or .lrtemplate)…",
+  lrPresetMappedList: "Applied from the file: {done}.",
   lrPresetStep: "Lightroom preset {name}",
   lrPresetApplied: "Applied {name}: {count} settings, approximately. Not applied: {left}",
   lrPresetAppliedAll: "Applied {name}: {count} settings, approximately.",

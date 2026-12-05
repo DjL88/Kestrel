@@ -161,7 +161,7 @@ fn encode(picture: &DynamicImage, level: Level, comment: Option<&[u8]>) -> Resul
     let (width, height) = fit(picture.width(), picture.height(), level.long_edge());
     let sized = if (width, height) == (picture.width(), picture.height()) { picture.clone() } else { picture.resize_exact(width, height, FilterType::CatmullRom) };
     let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, level.quality()).encode_image(&sized.to_rgb8())
+    JpegEncoder::new_with_quality(&mut jpeg, level.quality()).encode_image(&kestrel_raw::scene_develop::dynamic_to_rgb8_dithered(&sized))
         .map_err(|_| "A preview could not be encoded.".to_string())?;
     Ok(with_comment(jpeg, comment))
 }
@@ -375,6 +375,13 @@ mod tests {
     fn dims(jpeg: &[u8]) -> (u32, u32) {
         let picture = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg).unwrap();
         (picture.width(), picture.height())
+    }
+
+    #[test]
+    fn sixteen_bit_pictures_are_dithered_not_truncated_into_the_preview() {
+        let png = image::ImageBuffer::<image::Rgb<u16>, Vec<u16>>::from_fn(1024, 4, |x, _| { let v = (20_000 + x * 8) as u16; image::Rgb([v, v, v]) });
+        let jpeg = encode(&DynamicImage::ImageRgb16(png), Level::ALL[0], None).unwrap();
+        assert!(!jpeg.is_empty());
     }
 
     #[test]

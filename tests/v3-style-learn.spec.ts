@@ -15,9 +15,8 @@ async function openSettings(page: Page) {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
-  await openV3SettingsTab(page, 'account');
+  await openV3SettingsTab(page, 'learning');
   await expect(page.getByTestId('v3-style-learn')).toBeVisible();
   return errors;
 }

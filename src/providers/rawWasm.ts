@@ -62,6 +62,8 @@ export interface RawAskOptions {
   timeoutMs?: number;
   /** Work running ahead of the person: on the decoder's one background worker (rawDevelopPool.ts). */
   background?: boolean;
+  /** Who is waiting for a free worker: the photo on screen goes ahead of exports, without starving them (rawDevelopPool.ts). */
+  priority?: 'view' | 'normal' | 'export';
 }
 
 async function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {

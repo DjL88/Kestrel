@@ -48,6 +48,8 @@ export const PREVIEW_FEATURES = [
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
   preview('shootMoments', 'kestrel.preview.shoot-moments.v1'),
   preview('selectSimilar', 'kestrel.preview.select-similar.v1'),
+  // Frame > Auto full and Vertical/Horizontal perspective (src/core/perspective.ts). Off until the keystone is proven on real photos.
+  preview('framePerspective', 'kestrel.preview.frame-perspective.v1'),
   preview('quickImport', 'kestrel.preview.quick-import.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),
   preview('importTimings', 'kestrel.preview.import-timings.v1'),

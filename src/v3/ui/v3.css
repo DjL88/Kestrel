@@ -14,6 +14,12 @@ html, body { margin: 0; background: #0e1116; }
   --v3-dock: 340px;
   --v3-tabbar: 0px;
   height: 100dvh;
+  /* The window is the shell. A visually hidden label (.v3-sr-only is absolute) with no positioned ancestor sat at its
+     static position, far below the window in a long grid, so the page became scrollable and a focus or find-in-page
+     scroll slid the whole shell up, leaving a black band at the foot. The root is its containing block and clips it
+     (clip, unlike hidden, can never be scrolled by script). */
+  position: relative;
+  overflow: clip;
   display: flex;
   flex-direction: column;
   background: var(--bg-app);
@@ -42,6 +48,9 @@ html, body { margin: 0; background: #0e1116; }
 .v3-narrow-only { display: none; }
 .v3-section-heading { font-size: 15px; }
 .v3-small-heading { font-size: 13px; font-weight: 700; color: var(--text-secondary); letter-spacing: 0.02em; }
+.v3-section { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border, currentColor); }
+.v3-section:first-child { border-top: 0; padding-top: 0; }
+.v3-section > .v3-small-heading, .v3-section > .v3-section-hint { margin: 0; }
 
 /* Buttons: 44 px targets, pills for the primary action and filters (as in the wireframes). */
 .v3-button, .v3-primary, .v3-filter, .v3-step, .v3-star, .v3-pick, .v3-icon-button, .v3-step-photo {
@@ -230,6 +239,8 @@ html, body { margin: 0; background: #0e1116; }
 }
 .v3-loupe-picture img { width: 100%; height: 100%; object-fit: contain; }
 .v3-loupe-title { display: flex; flex-direction: column; gap: 4px; }
+/* The actions bar: under the picture, one fixed place. */
+.v3-loupe-actions { padding-bottom: 4px; border-bottom: 1px solid var(--border-default); }
 .v3-loupe-name { font-size: 17px; overflow-wrap: anywhere; }
 .v3-loupe-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 14px; }
 .v3-loupe-meta span { display: inline-flex; align-items: center; gap: 4px; }
@@ -395,6 +406,8 @@ html, body { margin: 0; background: #0e1116; }
   .v3-large-picture { border-radius: var(--radius-sm); }
   .v3-large-tools { justify-content: space-between; }
   .v3-large-tools .v3-hint { flex: 1 1 100%; order: -1; text-align: center; }
+  /* The height of the compact Subject field (measured at 390 px wide: 70 px). */
+  .v3-subject-slot { flex: 1 1 100%; min-height: 70px; }
   .v3-decide-all.is-compact { justify-content: center; }
   .v3-decide-all.is-compact .v3-decide { justify-content: center; }
   .v3-decide kbd { display: none; }

@@ -8,7 +8,7 @@ test('Edit: Auto tab at rest, fixed tabs, overlays off, filmstrip off, one Undo 
   page.on('pageerror', (error) => errors.push(error.message));
   await openEdit(page);
   const tabs = page.getByRole('tab');
-  await expect(tabs).toHaveText([/^Auto/, /^Adjust/, /^Masks/, /^Frame/, /^More/]);
+  await expect(tabs).toHaveText([/^Auto/, /^Adjust/, /^Masks/, /^Frame/, /^Tools/]);
   await expect(page.getByRole('tab', { name: /^Auto/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('v3-filmstrip')).toHaveCount(0);
   await expect(page.getByTestId('v3-check-overlay')).toHaveCount(0);
@@ -202,4 +202,18 @@ test('Edit: a sky blown to white is reported as clipped with a Fix, never as "no
   await expect(page.getByTestId('v3-sky-fix')).toBeVisible();
   await expect(page.getByTestId('v3-sky-fix')).not.toContainText(/RAW|camera JPEG|not available yet/);
   await page.keyboard.press('Escape');
+});
+
+test('View menu on every device: groups "On the photo" and "Panels", each with its words', async ({ page }) => {
+  await openEdit(page, 2, { rest: true });
+  await page.getByTestId('v3-view-menu').click();
+  const panel = page.getByTestId('v3-view-panel');
+  await expect(panel).toBeVisible();
+  const onPhoto = panel.getByRole('group', { name: 'On the photo' });
+  const panels = panel.getByRole('group', { name: 'Panels' });
+  await expect(onPhoto.getByTestId('v3-shapes')).toBeVisible();
+  await expect(panels.getByTestId('v3-filmstrip-toggle')).toBeVisible();
+  await expect(panels.getByTestId('v3-focus-mode')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
 });

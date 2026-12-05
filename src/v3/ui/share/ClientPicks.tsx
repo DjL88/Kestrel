@@ -54,9 +54,11 @@ export function ClientPicks({ engine, photos, defaultName, projectId = null }: {
   if (standing === 'notPro') return <p className="v3-muted v3-small" data-testid="v3-client-not-pro">{T.clientNotPro}</p>;
   return (
     <>
-      <button type="button" className="v3-button" onClick={() => setOpen(true)} disabled={!photos.length} data-testid="v3-client-open" title={T.clientTip}>
+      <button type="button" className="v3-button" onClick={() => setOpen(true)} disabled={!photos.length} data-testid="v3-client-open" title={T.clientTip}
+        aria-describedby={photos.length ? undefined : 'v3-client-reason'}>
         <Icon name="export" size={16} /> {T.clientButton}
       </button>
+      {!photos.length && <span className="v3-muted v3-small" id="v3-client-reason" data-testid="v3-client-reason">{T.sendNothingToSend}</span>}
       {open && <ClientPicksSheet engine={engine} photos={photos} defaultName={defaultName} projectId={projectId} onClose={() => setOpen(false)} />}
     </>
   );
