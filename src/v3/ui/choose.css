@@ -119,6 +119,12 @@
   background: var(--bg-surface-raised); border: 2px dashed var(--border-default);
 }
 
+.v3-selection-stars { display: inline-flex; align-items: center; gap: 4px; }
+.v3-selection-label { font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.v3-selection-star { min-width: 44px; gap: 2px; padding-inline: 8px; }
+.v3-selection-star[aria-pressed="true"] { border-color: var(--brand-accent); }
+.v3-selection-reason { font-size: 13px; }
+
 /* Give the pick controls their own width. The Edit action may start a second row rather than pushing
    the stepper off the leading edge, including at narrow widths or with longer translated labels. */
 .v3-shell[data-place="choose"] .v3-thumbrow .v3-primary-slot { min-width: 0; flex-basis: 100%; }

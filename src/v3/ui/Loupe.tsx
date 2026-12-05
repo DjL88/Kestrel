@@ -15,6 +15,7 @@ import { shutterText } from './format';
 import { T, known, num, say } from './text';
 import { tierWord } from './Tile';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
+import { Section } from './Section';
 import { SubjectField } from './SubjectField';
 import { KeywordsField } from './KeywordsField';
 import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
@@ -78,53 +79,62 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         {picture ? <img src={picture} alt="" draggable={false} data-testid="v3-loupe-image"
           onLoad={(event) => cullPictureLoaded(photo.id, 'loupe', photo.screenUrl ? 'screen' : 'thumb', event.currentTarget)} /> : <span className="v3-muted">{T.noPreview}</span>}
       </button>
-      <div className="v3-loupe-title">
+      <Section title={T.loupeSecDetails} className="v3-loupe-title" testId="v3-loupe-details">
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
         <EvidenceLines photo={photo} />
         <p className="v3-source-line v3-place-line" title={T.placeTip} data-testid="v3-place-line">{T.placeLabel}: {placeStatus(photo)}</p>
         {(() => {
-          // What kind of subject it shows, from the subject labels; the name itself is in the field below.
+          // What kind of subject it shows, from the subject labels; the name itself is in the Subject section below.
           const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
           return kind ? <p className="v3-found-line" title={T.chTipKindGroup} data-testid="v3-found-line">{kindWord(kind)}</p> : null;
         })()}
-        {photo.stage === 'measured' && <SubjectField engine={engine} photo={photo} />}
-        {photo.stage === 'measured' && <KeywordsField engine={engine} photo={photo} />}
-      </div>
-
-      {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}
-      {reasons.length > 0 && (
-        <ul className="v3-reasons" aria-label={T.measuresHeading}>
-          {reasons.map((reason) => <li key={reason}><Icon name="tick" size={14} /><span>{reason}</span></li>)}
-        </ul>
-      )}
-      {!photo.measures && !problem && <p className="v3-muted">{T.stillMeasuring}</p>}
-
-      <Decide engine={engine} photo={photo} />
-      {onMoveOn && (
-        <label className="v3-check" title={T.chTipMoveOn}>
-          <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
-          <span>{T.chMoveOn}</span>
-        </label>
-      )}
-
-      {choices.length > 0 && (
-        <div className="v3-yours" data-testid="v3-your-choice">
-          <strong>{T.chYourChoice}</strong>
-          <span>{choices.join(' · ')}</span>
-        </div>
-      )}
-
-      <div className="v3-loupe-tools">
-        {photo.groupSize > 1 && (
-          <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
-            data-testid="v3-open-burst">
-            <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
-          </button>
+        {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}
+        {reasons.length > 0 && (
+          <ul className="v3-reasons" aria-label={T.measuresHeading}>
+            {reasons.map((reason) => <li key={reason}><Icon name="tick" size={14} /><span>{reason}</span></li>)}
+          </ul>
         )}
-        <button type="button" className="v3-button" aria-keyshortcuts="Z" title={T.chTipFocus} onClick={onFocusCheck} data-testid="v3-focus-button">
-          <Icon name="zoomIn" /><span>{T.chFocusCheck}</span><kbd>Z</kbd>
-        </button>
+        {!photo.measures && !problem && <p className="v3-muted">{T.stillMeasuring}</p>}
+        {choices.length > 0 && (
+          <div className="v3-yours" data-testid="v3-your-choice">
+            <strong>{T.chYourChoice}</strong>
+            <span>{choices.join(' · ')}</span>
+          </div>
+        )}
+      </Section>
+
+      {photo.stage === 'measured' && (
+        <Section title={T.autoSectionSubject} testId="v3-loupe-subject">
+          <SubjectField engine={engine} photo={photo} />
+          <KeywordsField engine={engine} photo={photo} />
+        </Section>
+      )}
+
+      {/* Pinned to the panel's foot, so the decision and the checks never scroll out of reach. */}
+      <div className="v3-loupe-actions" data-testid="v3-loupe-actions">
+        <Section title={T.loupeSecDecide}>
+          <Decide engine={engine} photo={photo} />
+          {onMoveOn && (
+            <label className="v3-check" title={T.chTipMoveOn}>
+              <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
+              <span>{T.chMoveOn}</span>
+            </label>
+          )}
+        </Section>
+        <Section title={T.loupeSecCheck}>
+          <div className="v3-loupe-tools">
+            {photo.groupSize > 1 && (
+              <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
+                data-testid="v3-open-burst">
+                <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
+              </button>
+            )}
+            <button type="button" className="v3-button" aria-keyshortcuts="Z" title={T.chTipFocus} onClick={onFocusCheck} data-testid="v3-focus-button">
+              <Icon name="zoomIn" /><span>{T.chFocusCheck}</span><kbd>Z</kbd>
+            </button>
+          </div>
+        </Section>
       </div>
       <p className="v3-keys">{T.chKeysHelp}</p>
     </div>

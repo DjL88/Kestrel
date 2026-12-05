@@ -11,6 +11,7 @@ import { motionBlurWords } from './motionBlurWords';
 import { brightDetail } from './brightDetail';
 import { menusEditPanel } from './menusEditPanel';
 import { menusView } from './menusView';
+import { menusChoose } from './menusChoose';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
@@ -521,6 +522,7 @@ export const source = {
   ...brightDetail,
   ...menusEditPanel,
   ...menusView,
+  ...menusChoose,
   ...explainEdit,
   ...motionBlurWords,
 };
