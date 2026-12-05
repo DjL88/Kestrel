@@ -3358,15 +3358,16 @@ export function createV3Engine(): V3Engine {
   const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1, onTile?: (tile: V3DetailTile) => void, options?: V3DetailTilesOptions): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const edited = rec ? currentRecipe(rec) : null;
-    // Before at full detail: the same develop finished with no edit. The develop (recovery) stays the edit's, so no second develop.
-    const recipe = edited && options?.unedited ? { ...DEFAULT_EDIT } : edited;
+    const recoveryEv = rec ? detailDevelopEv(rec, edited) : undefined;
+    // Before removes the finishing edits, not the recovery develop. If Before asks first, the same recovery EV
+    // also selects the correct decoder and tags the session so that After can reuse it.
+    const recipe = edited && options?.unedited ? { ...DEFAULT_EDIT, recoveryEv } : edited;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
     const seq = (detailSeq += 1);
     // Looking closely: foreground detail takes priority; background work may resume once ready with room in the pool.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
     let why = 'first';
-    const recoveryEv = detailDevelopEv(rec, edited);
     // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
     // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
     // 'outside' for them, and the whole picture is developed).
