@@ -371,6 +371,10 @@ pub struct FrameSettings {
     /// How the camera's own JPEG is turned against the develop before orientation, when the look fit could tell
     /// clearly (`camera_look::fit_turned`: 0 to 3 quarter turns); None when it could not or there is no JPEG.
     pub preview_turn: Option<u8>,
+    /// The camera look was fitted on the full-size develop (true), not the half-size one (false). The half-size fit
+    /// differs from the whole frame's, mostly the shading and corner gain (see `region_matches_the_full_develop`), so
+    /// `RegionDevelop::open` refits once on the full frame when this is false and keeps the result in the settings.
+    pub look_from_full: bool,
 }
 
 impl FrameSettings {
@@ -386,9 +390,10 @@ impl FrameSettings {
 
     /// As bytes for the page to keep with the photo and hand back (`from_bytes`).
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = b"KFS3".to_vec();
+        let mut out = b"KFS4".to_vec();
         out.push(self.for_camera_look as u8);
         out.push(self.preview_turn.filter(|t| *t <= 3).unwrap_or(NO_TURN));
+        out.push(self.look_from_full as u8);
         let noise = self.noise.as_ref().map(|n| n.to_bytes()).unwrap_or_default();
         out.extend_from_slice(&(noise.len() as u32).to_le_bytes());
         out.extend(noise);
@@ -398,13 +403,19 @@ impl FrameSettings {
 
     pub fn from_bytes(bytes: &[u8]) -> Option<FrameSettings> {
         // KFS2 (before the camera JPEG's turn was kept): the file's own orientation, as those develops were turned.
-        let (base, rest, preview_turn) = if let Some(body) = bytes.strip_prefix(b"KFS3") {
+        // KFS3 (before the look's fit was recorded): fitted on the half-size develop.
+        let (base, rest, preview_turn, look_from_full) = if let Some(body) = bytes.strip_prefix(b"KFS4") {
             let (&base, rest) = body.split_first()?;
             let (&turn, rest) = rest.split_first()?;
-            (base, rest, match turn { 0..=3 => Some(turn), NO_TURN => None, _ => return None })
+            let (&full, rest) = rest.split_first()?;
+            (base, rest, match turn { 0..=3 => Some(turn), NO_TURN => None, _ => return None }, match full { 0 => false, 1 => true, _ => return None })
+        } else if let Some(body) = bytes.strip_prefix(b"KFS3") {
+            let (&base, rest) = body.split_first()?;
+            let (&turn, rest) = rest.split_first()?;
+            (base, rest, match turn { 0..=3 => Some(turn), NO_TURN => None, _ => return None }, false)
         } else {
             let (&base, rest) = bytes.strip_prefix(b"KFS2")?.split_first()?;
-            (base, rest, None)
+            (base, rest, None, false)
         };
         if rest.len() < 4 { return None; }
         let n = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
@@ -414,7 +425,7 @@ impl FrameSettings {
         let rest = &rest[n..];
         let (&has, rest) = rest.split_first()?;
         let camera_look = match has { 0 if rest.is_empty() => None, 1 => Some(crate::camera_look::CameraLook::from_bytes(rest)?), _ => return None };
-        Some(FrameSettings { for_camera_look: base == 1, camera_look, noise, preview_turn })
+        Some(FrameSettings { for_camera_look: base == 1, camera_look, noise, preview_turn, look_from_full })
     }
 }
 
@@ -426,7 +437,7 @@ fn develop_as_shot_settled(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::l
         let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::for_camera_look(), half)? else { return Ok(None) };
         if let Some((look, preview_turn)) = crate::stage_timing::time("camera-look fit", || crate::camera_look::fit_turned(&display, preview)) {
             crate::stage_timing::time("camera-look apply", || look.apply(&mut display));
-            return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None, preview_turn })));
+            return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None, preview_turn, look_from_full: !half })));
         }
     }
     let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::default(), half)? else { return Ok(None) };
@@ -437,7 +448,7 @@ fn develop_as_shot_settled(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::l
     if let Some(look) = &look {
         look.apply(&mut display);
     }
-    Ok(Some((display, FrameSettings { for_camera_look: false, camera_look: look, noise: None, preview_turn })))
+    Ok(Some((display, FrameSettings { for_camera_look: false, camera_look: look, noise: None, preview_turn, look_from_full: !half })))
 }
 
 /// Patches of the full-size picture the frame's noise is read on: a grid of this many across and down, this size each.
@@ -594,6 +605,18 @@ impl RegionDevelop {
     pub fn open(bytes: &[u8], mut settings: FrameSettings) -> Result<RegionDevelop, String> {
         let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
         let lens = correct_sensor(bytes, &mut raw);
+        if !settings.look_from_full {
+            // The look fitted on the whole frame, once (the half-size fit is off by up to a few levels, mostly in
+            // the corners). Kept only where it settles the same way as the half-size develop (same base look and
+            // turn), so the region stays in step with the editor picture's orientation and tones; else the half
+            // fit stays.
+            if let Some((_, whole)) = develop_as_shot_settled(bytes, &raw, &lens, false)? {
+                if whole.for_camera_look == settings.for_camera_look && whole.preview_turn == settings.preview_turn && whole.camera_look.is_some() == settings.camera_look.is_some() {
+                    settings.camera_look = whole.camera_look;
+                }
+            }
+            settings.look_from_full = true;
+        }
         if settings.noise.is_none() {
             settings.noise = Some(frame_noise(&raw, &lens, &settings.look()).ok_or("This sensor's detail view develops the whole picture.")?);
         }
@@ -867,14 +890,20 @@ mod tests {
 
     #[test]
     fn settings_saved_before_the_turn_was_kept_still_read() {
-        let settings = super::FrameSettings { for_camera_look: true, camera_look: None, noise: None, preview_turn: Some(1) };
+        let settings = super::FrameSettings { for_camera_look: true, camera_look: None, noise: None, preview_turn: Some(1), look_from_full: true };
         let bytes = settings.to_bytes();
-        assert_eq!(&bytes[..4], b"KFS3");
+        assert_eq!(&bytes[..4], b"KFS4");
+        assert!(super::FrameSettings::from_bytes(&bytes).unwrap().look_from_full, "the fit's source is kept");
+        // KFS3 (before the fit's source was recorded): read as fitted on the half-size develop.
+        let mut v3 = b"KFS3".to_vec();
+        v3.extend_from_slice(&bytes[4..6]);
+        v3.extend_from_slice(&bytes[7..]);
+        assert!(!super::FrameSettings::from_bytes(&v3).expect("KFS3 still reads").look_from_full);
         assert_eq!(super::FrameSettings::from_bytes(&bytes).unwrap().preview_turn, Some(1));
         // The same settings as an older build wrote them (no turn byte): read, with the file's own orientation.
         let mut old = b"KFS2".to_vec();
         old.extend_from_slice(&bytes[4..5]);
-        old.extend_from_slice(&bytes[6..]);
+        old.extend_from_slice(&bytes[7..]);
         let read = super::FrameSettings::from_bytes(&old).expect("KFS2 still reads");
         assert!(read.for_camera_look);
         assert_eq!(read.preview_turn, None);
@@ -1080,10 +1109,12 @@ mod region_tests {
                 let took = started.elapsed();
                 let (mean, p999, max) = differences(&region, &reference);
                 eprintln!("[region] {name} {rect:?}: exact with own settings; with the app's: mean {mean:.3} p99.9 {p999:.2} max {max:.1} (8-bit levels), {took:?}");
-                // Measured on the CC0 Z 8 frames: means 0.5 to 3 levels in 255 (most in corners, from the shading fitted on
-                // the half-size develop), the 99.9th percentile 4 to 7.5.
-                assert!(mean < 4.0, "{name} {rect:?}: mean difference {mean:.3} levels");
-                assert!(p999 < 10.0, "{name} {rect:?}: 99.9th percentile {p999:.2} levels");
+                // The look is refitted on the whole frame when a region develop opens (`FrameSettings::look_from_full`),
+                // so what is left is the noise read on patches. Measured on the CC0 Z 8 and Z5 II frames: means 0 to 0.55
+                // levels in 255 (before: 0.5 to 1.9 on the Z 8, from the shading fitted on the half-size develop), the
+                // 99.9th percentile 0.01 to 5 (before: up to 6.2).
+                assert!(mean < 0.8, "{name} {rect:?}: mean difference {mean:.3} levels");
+                assert!(p999 < 6.0, "{name} {rect:?}: 99.9th percentile {p999:.2} levels");
             }
         }
     }
