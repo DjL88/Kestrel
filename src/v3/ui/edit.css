@@ -481,6 +481,9 @@
   padding: 6px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: var(--shadow-popover);
 }
 .v3-view-panel[hidden] { display: none; }
+.v3-view-group { display: flex; flex-direction: column; gap: 2px; }
+.v3-view-group + .v3-view-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
+.v3-view-group-head { margin: 0; padding: 4px 10px 2px; font-size: 12px; font-weight: 800; color: var(--text-secondary); }
 .v3-view-item {
   display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
   background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: start; cursor: pointer;

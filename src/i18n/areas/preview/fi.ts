@@ -79,4 +79,6 @@ export const fi: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Lisää Maskeihin Valitse samankaltainen alue. Napautus valitsee vierekkäiset pikselit, joiden väri ja kirkkaus ovat samankaltaiset. Se ei löydä kohdetta.",
   v3LinkedProjectsName: "InFlight V3 -projektit muistavat kuvansa",
   v3LinkedProjectsDesc: "Vain työpöytäsovelluksessa. InFlight V3:ssa lisätyt kuvat linkitetään niiden sijaintiin, joten projekti avaa ne uudelleen ja Linkitä uudelleen löytää siirretyt. Jokainen kuva luetaan kokonaan kansiostaan, mikä voi olla hitaampaa.",
+  framePerspectiveName: "Perspektiivikorjaus (Kehys)",
+  framePerspectiveDesc: "Lisää Kehykseen Automaattinen täysi -toiminnon sekä pysty- ja vaakaperspektiivin. Ehdotus perustuu suoriin viivoihin ja oletettuun objektiiviin; alkuperäinen ei koskaan muutu. Selaimen ja 16-bittiset viennit käyttävät sitä; natiivi RAW-mestarivienti kieltäytyy siitä.",
 };

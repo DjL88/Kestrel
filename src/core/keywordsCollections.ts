@@ -128,3 +128,29 @@ export function matchesTagQuery(
   return parts.keywords.every((k) => hasKeyword(photo.keywords, k))
     && parts.collections.every((c) => { const name = cleanCollection(c); return Boolean(name && mine.has(key(name))); });
 }
+
+/** Every top-level keyword (the first part of its path, so "Birds > Kingfisher" counts under "Birds"), sorted, with photo counts. */
+export function keywordCounts(photos: readonly { keywords?: readonly string[] }[]): { name: string; count: number }[] {
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const photo of photos) {
+    const seen = new Set<string>();
+    for (const item of photo.keywords ?? []) {
+      const top = item.split(' > ')[0];
+      if (seen.has(key(top))) continue;
+      seen.add(key(top));
+      const entry = counts.get(key(top)) ?? { name: top, count: 0 };
+      entry.count += 1;
+      counts.set(key(top), entry);
+    }
+  }
+  return [...counts.values()].sort((a, b) => a.name.localeCompare(b.name, 'en-GB'));
+}
+
+/** A filter value from the Choose tag select: "k:Birds" (keyword, children included) or "c:Trip" (collection). */
+export function matchesTagFilter(photo: { keywords?: readonly string[]; collections?: readonly string[] }, value: string): boolean {
+  if (!value) return true;
+  const name = value.slice(2);
+  if (value.startsWith('k:')) return matchesTagQuery(photo, { keywords: [name], collections: [] });
+  if (value.startsWith('c:')) return matchesTagQuery(photo, { keywords: [], collections: [name] });
+  return true;
+}

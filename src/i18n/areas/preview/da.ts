@@ -79,4 +79,6 @@ export const da: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Tilføjer Vælg lignende område under Masker. Et tryk vælger tilstødende pixels med lignende farve og lysstyrke. Det finder ikke motivet.",
   v3LinkedProjectsName: "InFlight V3-projekter husker deres billeder",
   v3LinkedProjectsDesc: "Kun i skrivebordsappen. Billeder, der tilføjes i InFlight V3, knyttes til, hvor de ligger, så et projekt åbner dem igen, og Genforbind finder dem, der er flyttet. Hvert billede læses helt fra sin mappe, hvilket kan være langsommere.",
+  framePerspectiveName: "Perspektivkorrektion (Udsnit)",
+  framePerspectiveDesc: "Tilføjer Auto fuld samt lodret og vandret perspektiv til Udsnit. Foreslået ud fra lige linjer med et antaget objektiv; originalen ændres aldrig. Browser- og 16-bit-eksport anvender det; den native RAW-masterekspot afviser det.",
 };

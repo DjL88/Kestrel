@@ -88,6 +88,8 @@ export interface ShellApi {
   titleSlot: HTMLElement | null;
   /** The top bar's place for a place's own icon buttons, left of Undo and Redo (Edit's Full screen). */
   toolSlot?: HTMLElement | null;
+  /** Opens the Jobs list (the Jobs bar, or the sheet on a phone); Share's progress line points at it. */
+  openJobs?: () => void;
 }
 
 const fallback: ShellApi = {

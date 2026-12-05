@@ -79,4 +79,6 @@ export const nl: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
   v3LinkedProjectsName: "InFlight V3-projecten onthouden hun foto’s",
   v3LinkedProjectsDesc: "Alleen in de desktop-app. Foto’s die in InFlight V3 worden toegevoegd, worden gekoppeld aan waar ze staan, zodat een project ze opnieuw opent en Opnieuw koppelen de verplaatste vindt. Elke foto wordt helemaal uit zijn map gelezen, wat trager kan zijn.",
+  framePerspectiveName: "Perspectiefcorrectie (Kader)",
+  framePerspectiveDesc: "Voegt Auto volledig en verticaal en horizontaal perspectief toe aan Kader. Voorgesteld uit rechte lijnen met een aangenomen lens; het origineel verandert nooit. Browser- en 16-bit-exports passen het toe; de native RAW-masterexport weigert het.",
 };

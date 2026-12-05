@@ -79,4 +79,6 @@ export const is: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Bætir Velja svipað svæði við Grímur. Snerting velur aðliggjandi díla með svipuðum lit og birtu. Það finnur ekki viðfangsefnið.",
   v3LinkedProjectsName: "InFlight V3-verkefni muna myndirnar sínar",
   v3LinkedProjectsDesc: "Aðeins í tölvuforritinu. Myndir sem bætt er við í InFlight V3 eru tengdar við staðinn þar sem þær eru. Þá opnar verkefni þær aftur og Tengja aftur finnur þær sem voru færðar. Hver mynd er lesin í heild úr möppunni sinni, sem getur verið hægara.",
+  framePerspectiveName: "Sjónarhornsleiðrétting (Rammi)",
+  framePerspectiveDesc: "Bætir Sjálfvirkt fullt og lóðréttu og láréttu sjónarhorni við Ramma. Tillaga út frá beinum línum með ætlaðri linsu; frumritinu er aldrei breytt. Vafra- og 16 bita útflutningur nýtir það; innbyggður RAW-meistaraútflutningur hafnar því.",
 };

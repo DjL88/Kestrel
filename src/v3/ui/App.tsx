@@ -544,8 +544,8 @@ export default function App({ engine }: { engine: V3Engine }) {
   };
 
   const shell: ShellApi = useMemo(() => ({
-    layout, commands, docks, say: tell, primarySlot, titleSlot, toolSlot,
-  }), [layout, commands, docks, tell, primarySlot, titleSlot, toolSlot]);
+    layout, commands, docks, say: tell, primarySlot, titleSlot, toolSlot, openJobs: () => openReceipts(true),
+  }), [layout, commands, docks, tell, primarySlot, titleSlot, toolSlot, openReceipts]);
 
   const phone = layout === 'phone';
   const phoneEditTop = phone && place === 'edit';

@@ -10,6 +10,9 @@ import { motionBlurWords } from './motionBlurWords';
  */
 import { brightDetail } from './brightDetail';
 import { menusEditPanel } from './menusEditPanel';
+import { menusView } from './menusView';
+import { menusChoose } from './menusChoose';
+import { menusShare } from './menusShare';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
@@ -28,6 +31,7 @@ import { shareOverlay } from './shareOverlay';
 import { usage } from './usage';
 import { photoBar } from './photoBar';
 import { lrPreset } from './lrPreset';
+import { tagFilter } from './tagFilter';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -500,6 +504,7 @@ export const source = {
   ...driveShareWords,
   ...photoBar,
   ...lrPreset,
+  ...tagFilter,
   ...usage,
   ...shareOverlay,
   ...liveShoot,
@@ -517,6 +522,9 @@ export const source = {
   ...syncWords,
   ...brightDetail,
   ...menusEditPanel,
+  ...menusView,
+  ...menusChoose,
+  ...menusShare,
   ...explainEdit,
   ...motionBlurWords,
 };

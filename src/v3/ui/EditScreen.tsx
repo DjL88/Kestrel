@@ -36,6 +36,7 @@ import { keyContext } from './keyContext';
 import { sampleBitmap, usePictureSample } from './live/sample';
 import { toggleOverlay, type OverlayId } from './overlays';
 import { photoKeyAction, type EditTab } from './photoKeys';
+import { peekView, pokeView, useShareView } from './share/shareView';
 import { PhotoPanel, type SheetHeight } from './PhotoPanel';
 import { EditSummary } from './EditSummary';
 import { flushEditLearning, noteEditSeen } from './editLearning';
@@ -95,17 +96,47 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   // view on screen is kept as a true percent and the picture point in the middle, and set on the new photo as soon as its
   // size is known (onGeometry), inside its own picture. Fit stays Fit. A view not yet set (photos changed quickly) is
   // passed on to the next photo.
+  //
+  // Position memory (owner, 5 Dec 2026): each photo's own view is kept for this window (like Share's position), so going to
+  // Choose or Share and back, or to another photo and back, returns to the same percent and spot. A photo with no kept
+  // view of its own still takes the carried one.
   const shownView = useRef<{ id: string | null; zoom: Zoom }>({ id, zoom });
+  const ownView = (photo: string | null) => (photo ? peekView<KeptView>(`edit.zoom.${photo}`) ?? null : null);
+  const restoring = useRef<string | null>(null);
   const carry = useRef<{ id: string; kept: KeptView } | null>(null);
+  if (carry.current === null && shownView.current.id === id && id && ownView(id) && !geometry.current) {
+    carry.current = { id, kept: ownView(id)! };
+    restoring.current = id;
+  }
   if (shownView.current.id !== id) {
     const kept = keptViewOf(shownView.current.zoom, geometry.current);
     const unset = carry.current && carry.current.id === shownView.current.id ? carry.current.kept : null;
-    carry.current = id && (kept ?? unset) ? { id, kept: (kept ?? unset)! } : null;
+    const own = ownView(id);
+    carry.current = id && (own ?? kept ?? unset) ? { id, kept: (own ?? kept ?? unset)! } : null;
+    restoring.current = own ? id : null;
   }
   shownView.current = { id, zoom };
   const [fitRatioNow, setFitRatioNow] = useState(1);
-  const [before, setBefore] = useState(false);
-  const [compare, setCompare] = useState<number | null>(null);
+  // After / Before and the Compare line are kept per photo for this window too.
+  const [looks, setLooks] = useShareView<Record<string, { before: boolean; compare: number | null }>>('edit.looks', {});
+  const look = (id && looks[id]) || { before: false, compare: null };
+  const before = look.before, compare = look.compare;
+  const setBefore = (next: boolean | ((was: boolean) => boolean)) => {
+    if (!id) return;
+    setLooks((all) => {
+      const was = all[id] ?? { before: false, compare: null };
+      const value = typeof next === 'function' ? next(was.before) : next;
+      return value === was.before ? all : { ...all, [id]: { ...was, before: value } };
+    });
+  };
+  const setCompare = (next: number | null | ((was: number | null) => number | null)) => {
+    if (!id) return;
+    setLooks((all) => {
+      const was = all[id] ?? { before: false, compare: null };
+      const value = typeof next === 'function' ? next(was.compare) : next;
+      return value === was.compare ? all : { ...all, [id]: { ...was, compare: value } };
+    });
+  };
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
   const [shapes, setShapes] = useState(false);
   // The histogram starts open on a computer, whatever its height (owner, 1 Dec 2026: "just show it"); on a phone or a
@@ -113,7 +144,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [histogramOpen, setHistogramOpen] = useState(() => remembered(HISTOGRAM_KEY, roomyScreen(layout)));
   const [filmstrip, setFilmstrip] = useState(() => remembered(FILMSTRIP_KEY, false));
   const [grid, setGrid] = useState(false);
-  const [tab, setTab] = useState<EditTab>('auto');
+  const [tab, setTab] = useShareView<EditTab>('edit.tab', 'auto');
   // A phone's sheet starts at peek, so the photo has most of the screen at rest.
   const [sheet, setSheet] = useState<SheetHeight>('peek');
   const [panHeld, setPanHeld] = useState(false);
@@ -146,7 +177,15 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     engine.setFocus(id, neighbours);
   }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => engine.setFocus(null), [engine]);
-  useEffect(() => { setBefore(false); setDraftState(null); setProxy(null); }, [id]);
+  useEffect(() => { setDraftState(null); setProxy(null); }, [id]);
+  // This photo's view is written down as it changes (Fit forgets it); not while a kept view is still being set.
+  useEffect(() => {
+    if (!id) return;
+    const kept = keptViewOf(zoom, geometry.current);
+    if (kept) { if (restoring.current === id) restoring.current = null; pokeView(`edit.zoom.${id}`, kept); return; }
+    if (restoring.current === id) return;
+    pokeView(`edit.zoom.${id}`, undefined);
+  }, [id, zoom]);
 
   // The draft ends when the exact picture of the change has landed.
   const exactSeq = current?.edit.exactSeq ?? 0;
@@ -201,6 +240,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     if (carried && carried.id === currentIdRef.current) {
       carry.current = null;
       if (zoom.scale <= 1.001) zoomToPoint(carried.kept.percent, carried.kept.fx, carried.kept.fy, g, carried.id);
+      restoring.current = null;
       return;
     }
     if (!was || !id) return;
@@ -297,12 +337,14 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     if (!id) return;
     const read = readLightroomPreset(await file.text());
     if ('error' in read) { tell('info', T.lrPresetUnreadable); return; }
-    const name = read.name ?? file.name.replace(/\.xmp$/i, '');
+    const name = read.name ?? file.name.replace(/\.(xmp|lrtemplate)$/i, '');
     const left = read.unmapped.join(', ');
+    const done = read.mapped.join(', ');
     const count = Object.keys(read.values).length;
     if (!count) { tell('info', say('lrPresetNothing', { name, left })); return; }
     namedStep(engine, id, say('lrPresetStep', { name }), () => engine.updateRecipe(id, read.values));
-    tell('done', left ? say('lrPresetApplied', { name, count, left }) : say('lrPresetAppliedAll', { name, count }));
+    const said = left ? say('lrPresetApplied', { name, count, left }) : say('lrPresetAppliedAll', { name, count });
+    tell('done', done ? `${said} ${say('lrPresetMappedList', { done })}` : said);
   };
 
   useRegisterCommands({
@@ -412,7 +454,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const edited = Boolean(current.edit.recipe) && !isNeutralEdit(current.edit.recipe!);
   const marksOn = Boolean(overlay || shapes);
   const versions = { photos: snapshot.photos, currentId: current.id, open: setCurrentId, makeCopy };
-  const marks = phone ? null : (
+  const marks = (
     <>
       <label className="v3-view-select" title={T.showOnPhoto}>
         <span>{T.photoShows}</span>
@@ -434,6 +476,11 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
         <Icon name="eyeOff" /><span>{T.marksOff}</span>
       </button>
+    </>
+  );
+
+  const panelItems = (
+    <>
       <button type="button" className="v3-view-item v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
         title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
         onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
@@ -508,14 +555,14 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={zoomFit} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} panelItems={panelItems} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
                 </>
               )} />
           </div>
         </div>
       </DockLayout>
 
-      <input ref={presetInput} type="file" accept=".xmp" hidden aria-hidden="true" tabIndex={-1} data-testid="v3-lr-preset-input"
+      <input ref={presetInput} type="file" accept=".xmp,.lrtemplate" hidden aria-hidden="true" tabIndex={-1} data-testid="v3-lr-preset-input"
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void applyLrPreset(file); }} />
       {menuAt && <ContextMenu at={menuAt} items={photoMenu} label={T.ctxPhotoMenu} onClose={closeMenu} testId="v3-photo-menu" />}
       {grid && (

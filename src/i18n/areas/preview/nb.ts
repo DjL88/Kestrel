@@ -79,4 +79,6 @@ export const nb: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Legger til Velg lignende område under Masker. Et trykk velger tilstøtende piksler med lignende farge og lysstyrke. Det finner ikke motivet.",
   v3LinkedProjectsName: "InFlight V3-prosjekter husker bildene sine",
   v3LinkedProjectsDesc: "Bare i skrivebordsappen. Bilder som legges til i InFlight V3, knyttes til der de ligger. Da åpner et prosjekt dem igjen, og Koble til på nytt finner dem som er flyttet. Hvert bilde leses helt fra mappen sin, noe som kan gå tregere.",
+  framePerspectiveName: "Perspektivkorrigering (Utsnitt)",
+  framePerspectiveDesc: "Legger til Auto full og loddrett og vannrett perspektiv i Utsnitt. Foreslått fra rette linjer med et antatt objektiv; originalen endres aldri. Nettleser- og 16-biters eksport bruker det; den native RAW-mastereksporten avslår det.",
 };

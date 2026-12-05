@@ -61,10 +61,13 @@ import { LargeView } from './LargeView';
 import { shouldFollow } from '../../core/liveShoot';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
+import { SelectionEdit } from './SelectionEdit';
 import { FIT, useZoom } from './PictureFrame';
+import { peekView, useShareView } from './share/shareView';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
+import { collectionCounts, keywordCounts, matchesTagFilter } from '../../core/keywordsCollections';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { appDateFormat } from './displayFormat';
 import { useMedia } from './useMedia';
@@ -157,11 +160,11 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const narrow = useMedia('(max-width: 760px)');
   const phone = shellPhone || narrow;
 
-  const [filter, setFilter] = useState<ChooseFilter>('all');
+  const [filter, setFilter] = useShareView<ChooseFilter>('choose.filter', 'all');
   const [subjectKind, setSubjectKind] = useState<SubjectKind | null>(null);
   const [sort, setSort] = useState<ChooseSort>('shoot');
-  const [stackBursts, setStackBursts] = useState(true);
-  const [openBurst, setOpenBurst] = useState<string | null>(null);
+  const [stackBursts, setStackBursts] = useShareView('choose.stack', true);
+  const [openBurst, setOpenBurst] = useShareView<string | null>('choose.burst', null);
   const [compare, setCompare] = useState<BurstView | null>(null);
   const [groupBy, setGroupByState] = useState<GroupBy>(loadGroupBy);
   // Combine… (panorama, focus stack) is a preview: offered only with Settings › Combine photos on.
@@ -172,7 +175,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const photosNow = useRef(snapshot.photos);
   photosNow.current = snapshot.photos;
   const [selectedId, setSelectedId] = useState<string | null>(() => (startId && snapshot.photos.some((p) => p.id === startId) ? startId : null));
-  const [reveal, setReveal] = useState<{ id: string } | null>(() => (selectedId ? { id: selectedId } : null));
+  const [reveal, setReveal] = useState<{ id: string } | null>(() => (selectedId && !peekView('choose.scroll') ? { id: selectedId } : null));
   const navigateTo = useCallback((id: string) => { setSelectedId(id); setReveal({ id }); }, []);
   useEffect(() => { if (selectedId) onCurrent?.(selectedId); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [large, setLarge] = useState(false);
@@ -226,14 +229,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   // Search by file name, camera and lens: before bursts fold, so a matching frame is never hidden behind its stack.
   const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
   const [clientOnly, setClientOnly] = useState(false);
+  // Keyword or collection filter (Lightroom-style catalogue sets): one select, only when some photo has either.
+  const [tagPick, setTagPick] = useState('');
+  const keywordList = useMemo(() => keywordCounts(snapshot.photos), [snapshot.photos]);
+  const collectionList = useMemo(() => collectionCounts(snapshot.photos), [snapshot.photos]);
+  const tagShown = tagPick && (tagPick.startsWith('k:') ? keywordList.some((k) => `k:${k.name}` === tagPick) : collectionList.some((c) => `c:${c.name}` === tagPick)) ? tagPick : '';
   const shown = useMemo(() => {
     // Every active filter runs before folding bursts: a matching non-cover frame must remain visible.
     // Keep the selected cover only while it still matches, even when the ranking changes in the background.
     return visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId, (photo) =>
       (!search || search.ids.has(photo.id))
+      && (!tagShown || matchesTagFilter(photo, tagShown))
       && (!kindShown || settled.get(photo.id) === kindShown)
       && (!clientOnly || !clientPicks || clientPicks.ids.has(photo.id)));
-  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId, clientOnly, clientPicks, settled]);
+  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, tagShown, selectedId, clientOnly, clientPicks, settled]);
   // Cull-first: the photo on screen and the next frames in viewing order are measured before the rest of the import.
   useEffect(() => { engine.setCullAhead?.(cullAheadIds(shown.map((p) => p.id), selectedId)); }, [engine, shown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
@@ -648,6 +657,24 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           }} />
         {/* Subjects found: one fixed-size control at the end of the row (owner, 4 Dec 2026), never a row of chips that
             pushes the grid down when results land. */}
+        {(keywordList.length > 0 || collectionList.length > 0) && (
+          <label className="v3-choose-filter" title={T.tipTagFilter} data-testid="v3-tag-filter">
+            <span>{T.tagFilterLabel}</span>
+            <select value={tagShown} data-testid="v3-tag-select" onChange={(event) => setTagPick(event.currentTarget.value)}>
+              <option value="">{T.chFilterAll}</option>
+              {keywordList.length > 0 && (
+                <optgroup label={T.tagFilterKeywords}>
+                  {keywordList.map(({ name, count }) => <option key={`k:${name}`} value={`k:${name}`}>{name} ({num(count)})</option>)}
+                </optgroup>
+              )}
+              {collectionList.length > 0 && (
+                <optgroup label={T.tagFilterCollections}>
+                  {collectionList.map(({ name, count }) => <option key={`c:${name}`} value={`c:${name}`}>{name} ({num(count)})</option>)}
+                </optgroup>
+              )}
+            </select>
+          </label>
+        )}
         {kinds.length > 0 && (
           <label className="v3-choose-filter v3-subject-chips" title={T.tipSubjectChip} data-testid="v3-subject-chips">
             <span>{T.subjectChipsLabel}</span>
@@ -711,6 +738,13 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, 'reject'); })}><Icon name="reject" /><span>{T.chSetAside}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, null); })}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
+          <SelectionEdit ids={[...checked]} byId={byId} shown={selected}
+            onRate={(stars) => cull.group(() => { for (const id of checked) cull.setRating(id, stars); })}
+            onCopy={() => tell('info', T.msgEditCopied)}
+            onPaste={(from) => {
+              const result = applyEditsToPhotos(engine, from, [...checked], DEFAULT_EDIT_PARTS);
+              tell(result.count ? 'done' : 'info', result.count ? say('bulkApplyDone', { count: result.count }) : T.bulkNothingChanged);
+            }} />
           <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} ask={bulkAsk} />
           {combinePhotos && <CombineActions engine={engine} ids={[...checked]} photos={snapshot.photos} />}
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>

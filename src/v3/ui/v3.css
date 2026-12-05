@@ -239,6 +239,8 @@ html, body { margin: 0; background: #0e1116; }
 }
 .v3-loupe-picture img { width: 100%; height: 100%; object-fit: contain; }
 .v3-loupe-title { display: flex; flex-direction: column; gap: 4px; }
+/* The actions bar: under the picture, one fixed place. */
+.v3-loupe-actions { padding-bottom: 4px; border-bottom: 1px solid var(--border-default); }
 .v3-loupe-name { font-size: 17px; overflow-wrap: anywhere; }
 .v3-loupe-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 14px; }
 .v3-loupe-meta span { display: inline-flex; align-items: center; gap: 4px; }
