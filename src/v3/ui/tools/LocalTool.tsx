@@ -99,8 +99,8 @@ const ADD_GROUP_WORDS = { found: 'maskGroupFound', draw: 'maskGroupDraw', other:
 
 const refusalWord = (reason: MaskRefusal) => known(`maskRefused${reason[0].toUpperCase()}${reason.slice(1)}`) ?? T.maskRefusedInvalid;
 
-/** The selected area, kept while moving between tabs (only for the photo it belongs to). */
-let lastSelected: { photo: string; mask: string } | null = null;
+/** Each photo's selected area, kept for this window while moving between tabs, places and photos. */
+const lastSelected = new Map<string, string>();
 
 const placementFor = (area: Mask | null | undefined): PlaceMode | null =>
   area?.kind === 'radial' ? 'oval' : area?.kind === 'linear' ? 'gradient' : area?.kind === 'brush' ? 'brush' : null;
@@ -111,8 +111,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const coverageId = useId();
   const masks = useMemo(() => recipe?.masks ?? [], [recipe]);
   const layers = userLayers(masks);
-  const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
-  const selectedId = selectedState?.photo === id ? selectedState.mask : null;
+  const [, setSelectedState] = useState(0);
+  const selectedId = lastSelected.get(id) ?? null;
   const selected = layers.find((m) => m.id === selectedId) ?? null;
   const [pickOwner, setPickOwner] = useState<string | null>(null);
   const sampleButton = useRef<HTMLButtonElement>(null);
@@ -144,8 +144,8 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   };
   const select = (next: string | null, keepTapping = false) => {
     if (mode === 'tap' && !keepTapping) stopTap(placementFor(layers.find((area) => area.id === next)));
-    lastSelected = next ? { photo: id, mask: next } : null;
-    setSelectedState(lastSelected);
+    if (next) lastSelected.set(id, next); else lastSelected.delete(id);
+    setSelectedState((n) => n + 1);
   };
   const altDown = useRef(false);
   const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);

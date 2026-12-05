@@ -93,6 +93,14 @@ export function useShareView<T>(key: string, initial: T): [T, (next: T | ((was: 
   return [value, set];
 }
 
+/**
+ * The same window-long memory read and written without a hook, for view-only positions that change often (Choose's
+ * scroll, Edit's zoom): nothing re-renders on a write. Edit and Choose keep their positions here too (owner, 5 Dec 2026:
+ * going between Choose, Edit and Share holds your position for the selected photo).
+ */
+export function peekView<T>(key: string): T | undefined { return view.get(key) as T | undefined; }
+export function pokeView<T>(key: string, value: T | undefined) { if (value === undefined) view.delete(key); else view.set(key, value); }
+
 // ---- Each photo's Video settings, kept in this browser ---------------------------------------------------------------
 
 const VIDEO_KEY = 'inflight.v3.share.video';

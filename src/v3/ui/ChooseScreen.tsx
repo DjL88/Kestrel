@@ -62,6 +62,7 @@ import { shouldFollow } from '../../core/liveShoot';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
+import { peekView, useShareView } from './share/shareView';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
@@ -158,11 +159,11 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const narrow = useMedia('(max-width: 760px)');
   const phone = shellPhone || narrow;
 
-  const [filter, setFilter] = useState<ChooseFilter>('all');
+  const [filter, setFilter] = useShareView<ChooseFilter>('choose.filter', 'all');
   const [subjectKind, setSubjectKind] = useState<SubjectKind | null>(null);
   const [sort, setSort] = useState<ChooseSort>('shoot');
-  const [stackBursts, setStackBursts] = useState(true);
-  const [openBurst, setOpenBurst] = useState<string | null>(null);
+  const [stackBursts, setStackBursts] = useShareView('choose.stack', true);
+  const [openBurst, setOpenBurst] = useShareView<string | null>('choose.burst', null);
   const [compare, setCompare] = useState<BurstView | null>(null);
   const [groupBy, setGroupByState] = useState<GroupBy>(loadGroupBy);
   // Combine… (panorama, focus stack) is a preview: offered only with Settings › Combine photos on.
@@ -173,7 +174,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const photosNow = useRef(snapshot.photos);
   photosNow.current = snapshot.photos;
   const [selectedId, setSelectedId] = useState<string | null>(() => (startId && snapshot.photos.some((p) => p.id === startId) ? startId : null));
-  const [reveal, setReveal] = useState<{ id: string } | null>(() => (selectedId ? { id: selectedId } : null));
+  const [reveal, setReveal] = useState<{ id: string } | null>(() => (selectedId && !peekView('choose.scroll') ? { id: selectedId } : null));
   const navigateTo = useCallback((id: string) => { setSelectedId(id); setReveal({ id }); }, []);
   useEffect(() => { if (selectedId) onCurrent?.(selectedId); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [large, setLarge] = useState(false);

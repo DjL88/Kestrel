@@ -7,6 +7,7 @@ const SIZES = [
   { name: 'wide-1.jpg', width: 2400, height: 1600 },
   { name: 'wide-2.jpg', width: 2400, height: 1600 },
   { name: 'tall-3.jpg', width: 1600, height: 2400 },
+  { name: 'wide-4.jpg', width: 2400, height: 1600 },
 ];
 
 async function addPhotos(page: Page) {
@@ -45,7 +46,7 @@ test('next and previous keep the zoom percent and spot, inside a photo of anothe
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addPhotos(page);
-  await page.getByRole('button', { name: /^Edit 3 picks\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 4 picks\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
   const level = page.getByTestId('v3-zoom-level');
@@ -60,7 +61,7 @@ test('next and previous keep the zoom percent and spot, inside a photo of anothe
   await page.keyboard.press('ArrowUp');
   let was = await view(page);
 
-  for (let step = 0; step < SIZES.length - 1; step += 1) {
+  for (let step = 0; step < SIZES.length - 2; step += 1) {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press('ArrowRight');
     await expect.poll(async () => (await view(page)).size, { timeout: 30_000 }).not.toBe('');
@@ -77,12 +78,13 @@ test('next and previous keep the zoom percent and spot, inside a photo of anothe
     was = now;
   }
 
-  // Fit stays Fit on the next photo (the navigator shows only while zoomed).
+  // Fit stays Fit on the next photo that has no view of its own yet (the navigator shows only while zoomed). A photo
+  // already looked at keeps its own view (position memory, 5 Dec 2026), so the last, unvisited photo is used.
   await page.getByTestId('v3-zoom-percent').click();
   await page.getByTestId('v3-zoom-fit').click();
   await expect(page.getByTestId('v3-navigator')).toHaveCount(0);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
   await page.waitForTimeout(800);
   await expect(page.getByTestId('v3-navigator')).toHaveCount(0);
   expect(errors).toEqual([]);
