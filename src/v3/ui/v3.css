@@ -404,6 +404,8 @@ html, body { margin: 0; background: #0e1116; }
   .v3-large-picture { border-radius: var(--radius-sm); }
   .v3-large-tools { justify-content: space-between; }
   .v3-large-tools .v3-hint { flex: 1 1 100%; order: -1; text-align: center; }
+  /* The height of the compact Subject field (measured at 390 px wide: 70 px). */
+  .v3-subject-slot { flex: 1 1 100%; min-height: 70px; }
   .v3-decide-all.is-compact { justify-content: center; }
   .v3-decide-all.is-compact .v3-decide { justify-content: center; }
   .v3-decide kbd { display: none; }
