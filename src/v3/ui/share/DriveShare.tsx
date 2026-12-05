@@ -95,9 +95,11 @@ export function DriveShare({ engine, photos, projectId, projectTitle }: { engine
   if (!connected) return <p className="v3-muted v3-small" data-testid="v3-drive-share-connect">{say('driveShareConnect', { where: where() })}</p>;
   return (
     <>
-      <button type="button" className="v3-button" onClick={() => setOpen(true)} disabled={!photos.length && !folderFor(projectId)} data-testid="v3-drive-share-open" title={T.driveShareTip}>
+      <button type="button" className="v3-button" onClick={() => setOpen(true)} disabled={!photos.length && !folderFor(projectId)} data-testid="v3-drive-share-open" title={T.driveShareTip}
+        aria-describedby={!photos.length && !folderFor(projectId) ? 'v3-drive-share-reason' : undefined}>
         <Icon name="folder" size={16} /> {T.driveShareButton}
       </button>
+      {!photos.length && !folderFor(projectId) && <span className="v3-muted v3-small" id="v3-drive-share-reason" data-testid="v3-drive-share-reason">{T.sendNothingToSend}</span>}
       {open && <DriveShareSheet engine={engine} photos={photos} projectId={projectId} projectTitle={projectTitle} onClose={() => setOpen(false)} />}
     </>
   );

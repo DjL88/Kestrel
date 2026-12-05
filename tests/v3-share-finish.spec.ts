@@ -161,6 +161,8 @@ test('Text is off until turned on, then V2\'s rows: font, colour, a box behind, 
   const row1 = page.getByRole('textbox', { name: 'Row 1' });
   await row1.fill('Kingfisher · {Filename}');
   await row1.press('Enter');
+  // The row's controls carry words, not only glyphs.
+  for (const word of ['Up', 'Down', 'Remove']) await expect(page.getByRole('button', { name: new RegExp(`^Move row 1|^Remove row 1`) }).filter({ hasText: word })).toHaveCount(1);
   await page.getByTestId('v3-share-row-look').first().click();
   await page.getByTestId('v3-share-row-font').selectOption('playfair');
   await page.getByTestId('v3-share-row-colour').fill('#ffd400');

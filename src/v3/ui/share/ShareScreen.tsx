@@ -30,7 +30,7 @@ import { DockLayout } from '../dock/DockLayout';
 import { exportableByDefault, picksInOrder } from '../filters';
 import { Icon } from '../Icons';
 import { shareSaveProgressWords } from '../jobs';
-import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
+import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShell, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
 import { PrintPhoto } from './PrintPhoto';
 import { isMobileShell } from '../../../providers/desktopShell';
@@ -123,6 +123,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   onCurrent?: (id: string) => void;
 }) {
   const layout = useShellLayout();
+  const { openJobs } = useShell();
   const phone = layout === 'phone';
   const tell = useSay();
   const cloudSave = useCloudSave(tell);
@@ -457,8 +458,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       {mode === 'formats' && (
         <div className="v3-share-send-row">
           <button type="button" className="v3-button" onClick={openPrint} aria-disabled={isMobileShell() || running || jobRunning || undefined}
-            aria-describedby={isMobileShell() ? 'v3-share-print-reason' : undefined} data-testid="v3-share-print">{T.printPhoto}…</button>
-          {isMobileShell() && <span className="v3-muted v3-small" id="v3-share-print-reason">{T.printNotOnPhones}</span>}
+            aria-describedby={isMobileShell() || running || jobRunning ? 'v3-share-print-reason' : undefined} data-testid="v3-share-print">{T.printPhoto}…</button>
+          {(isMobileShell() || running || jobRunning) && <span className="v3-muted v3-small" id="v3-share-print-reason">{isMobileShell() ? T.printNotOnPhones : T.printBusyReason}</span>}
         </div>
       )}
       {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
@@ -469,7 +470,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
           <p>{!jobRunning && endWords?.jobId === job.id ? endWords.words : shareSaveProgressWords(job)}</p>
-          {jobRunning && <button type="button" className="v3-button v3-small" onClick={() => engine.stopJob(job.id)}>{T.exportStop}</button>}
+          {/* Read-only here: Stop and Pause live in Jobs, one labelled home. */}
+          {openJobs && <button type="button" className="v3-button v3-small" onClick={openJobs} data-testid="v3-share-open-jobs">{T.shareOpenJobs}</button>}
           {!jobRunning && job.failed.length > 0 && (
             <div className="v3-share-failed">
               <h4><Icon name="warning" size={14} /> {T.saveFailedHeading}</h4>
@@ -484,6 +486,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
           <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say(progress.stopped ? 'saveStopped' : 'saveDone', { count: progress.saved }) : ''}
             {progress?.inJob ? ` ${say('saveInJobs', { count: progress.inJob })}` : ''}</p>
           {running && <button type="button" className="v3-button v3-small" onClick={() => stop.current?.abort()}>{T.exportStop}</button>}
+          {progress?.inJob ? openJobs && <button type="button" className="v3-button v3-small" onClick={openJobs} data-testid="v3-share-open-jobs">{T.shareOpenJobs}</button> : null}
         </div>
       )}
       {progress && mode === 'collage' && progress.failed.length > 0 && (

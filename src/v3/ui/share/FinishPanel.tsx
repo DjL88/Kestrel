@@ -312,9 +312,9 @@ function OverlayTab({ finish, facts, onChange, onPreview, presets, onPresets, pl
                   onChange={(event) => { const shown = event.currentTarget.checked; setBlock((b) => updateRow(b, row.id, { shown })); }} />
               </label>
               <span className="v3-share-row-moves">
-                <button type="button" className="v3-icon-button" aria-label={say('rowUp', { n })} title={say('rowUp', { n })} disabled={i === 0} onClick={() => setBlock((b) => moveRow(b, i, i - 1))}>↑</button>
-                <button type="button" className="v3-icon-button" aria-label={say('rowDown', { n })} title={say('rowDown', { n })} disabled={i === block.rows.length - 1} onClick={() => setBlock((b) => moveRow(b, i, i + 1))}>↓</button>
-                <button type="button" className="v3-icon-button" aria-label={say('rowRemove', { n })} title={say('rowRemove', { n })} onClick={() => setBlock((b) => removeRow(b, row.id))}>✕</button>
+                <button type="button" className="v3-button v3-small" aria-label={say('rowUp', { n })} title={say('rowUp', { n })} disabled={i === 0} onClick={() => setBlock((b) => moveRow(b, i, i - 1))}><span aria-hidden="true">{T.rowUpWord}</span></button>
+                <button type="button" className="v3-button v3-small" aria-label={say('rowDown', { n })} title={say('rowDown', { n })} disabled={i === block.rows.length - 1} onClick={() => setBlock((b) => moveRow(b, i, i + 1))}><span aria-hidden="true">{T.rowDownWord}</span></button>
+                <button type="button" className="v3-button v3-small" aria-label={say('rowRemove', { n })} title={say('rowRemove', { n })} onClick={() => setBlock((b) => removeRow(b, row.id))}><span aria-hidden="true">{T.rowRemoveWord}</span></button>
               </span>
               {open === row.id && <RowLook row={row} n={n} onPatch={(patch) => setBlock((b) => updateRow(b, row.id, patch))} onSizeDraft={(size) => onPreview?.(size === null ? null : (f) => ({ ...f, overlay: updateRow(f.overlay, row.id, { size }) }))} />}
             </li>

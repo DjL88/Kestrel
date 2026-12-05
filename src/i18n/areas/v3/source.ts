@@ -12,6 +12,7 @@ import { brightDetail } from './brightDetail';
 import { menusEditPanel } from './menusEditPanel';
 import { menusView } from './menusView';
 import { menusChoose } from './menusChoose';
+import { menusShare } from './menusShare';
 import { explainEdit } from './explainEdit';
 import { drives } from './drives';
 import { byoAi } from './byoAi';
@@ -523,6 +524,7 @@ export const source = {
   ...menusEditPanel,
   ...menusView,
   ...menusChoose,
+  ...menusShare,
   ...explainEdit,
   ...motionBlurWords,
 };
