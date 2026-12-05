@@ -59,10 +59,62 @@ function readSettings(xml: string): Map<string, string> {
   return settings;
 }
 
+/**
+ * The settings of a Lightroom Classic .lrtemplate (a Lua table: `s = { title = "…", value = { settings = { Exposure2012 = 0.5, … } } }`).
+ * Only the `settings` table is read, one level deep: nested tables (curves, masks) count as present but structured.
+ * Returns null when there is no settings table. Nothing in the text is ever run.
+ */
+function readTemplateSettings(text: string): { settings: Map<string, string>; title: string | null } | null {
+  const open = text.match(/\bsettings\s*=\s*\{/);
+  if (!open || open.index === undefined) return null;
+  const settings = new Map<string, string>();
+  let depth = 1;
+  let i = open.index + open[0].length;
+  let key = '';
+  let value = '';
+  let inString = false;
+  let reading: 'key' | 'value' = 'key';
+  const flush = () => {
+    const k = key.trim();
+    if (k && /^[A-Za-z0-9_]+$/.test(k) && !settings.has(k)) {
+      const v = value.trim().replace(/^"|"$/g, '');
+      settings.set(k, v === 'true' ? 'True' : v === 'false' ? 'False' : v);
+    }
+    key = ''; value = ''; reading = 'key';
+  };
+  for (; i < text.length && depth > 0; i += 1) {
+    const c = text[i];
+    if (inString) {
+      value += c;
+      if (c === '\\') { value += text[i + 1] ?? ''; i += 1; } else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') { inString = true; value += c; continue; }
+    if (c === '{') { if (depth === 1) value = '[structured]'; depth += 1; continue; }
+    if (c === '}') { depth -= 1; if (depth === 1 && value === '[structured]') continue; if (depth === 0) flush(); continue; }
+    if (depth > 1) continue;
+    if (c === '=' && reading === 'key') { reading = 'value'; continue; }
+    if (c === ',' || c === '\n') { if (reading === 'value' && value.trim() === '') continue; flush(); continue; }
+    if (reading === 'key') key += c; else value += c;
+  }
+  if (depth !== 0 || !settings.size) return null;
+  const title = text.match(/\btitle\s*=\s*"((?:[^"\\]|\\.)*)"/)?.[1]?.replace(/\\(.)/g, '$1').trim() || null;
+  return { settings, title };
+}
+
 export function readLightroomPreset(text: string): LightroomPresetResult | { error: LightroomPresetError } {
   if (text.length > MAX_BYTES) return { error: 'too-large' };
-  if (!/xmlns:crs\s*=|\bcrs:/.test(text)) return { error: 'not-preset' };
-  const settings = readSettings(text);
+  let settings: Map<string, string>;
+  let templateTitle: string | null = null;
+  if (/^\s*(--[^\n]*\n\s*)*\w+\s*=\s*\{/.test(text) && !/<x:xmpmeta|xmlns:crs/.test(text)) {
+    const read = readTemplateSettings(text);
+    if (!read) return { error: 'not-preset' };
+    settings = read.settings;
+    templateTitle = read.title;
+  } else {
+    if (!/xmlns:crs\s*=|\bcrs:/.test(text)) return { error: 'not-preset' };
+    settings = readSettings(text);
+  }
   if (!settings.size) return { error: 'not-preset' };
   const version = number(settings.get('ProcessVersion') ?? '');
   // Before Process Version 2012 (6.7) the basic sliders have different names and maths: say so, do not guess.
@@ -98,6 +150,6 @@ export function readLightroomPreset(text: string): LightroomPresetResult | { err
     if (ABOUT.has(key)) continue;
     (used.has(key) ? mapped : unmapped).push(key);
   }
-  const name = settings.get('Name')?.trim() || null;
+  const name = settings.get('Name')?.trim() || templateTitle;
   return { name: name && name !== '[structured]' ? name.slice(0, 60) : null, values: values as Partial<PhotoEdit>, mapped, unmapped };
 }
