@@ -104,15 +104,15 @@ async function exportStartFolder(): Promise<string | undefined> {
 }
 
 /**
- * An explicitly selected local desktop folder. A unique run folder makes
- * repeated exports independent, with each output opened exclusively.
+ * An explicitly selected local desktop folder. V2 keeps its own run subfolder.
+ * V3 writes in the chosen folder itself, with each output opened exclusively.
  * The app-lifetime task queue owns the files after the export dialog closes.
  */
 /**
  * clickedAt: when the person pressed Save files. The folder picker's timing is then left as a finished task in Tasks on
  * this device (src/core/pickerTiming.ts), so a slow picker can be told apart from a slow app. Nothing is sent anywhere.
  */
-export async function chooseDesktopExportFolder(clickedAt?: number) {
+export async function chooseDesktopExportFolder(clickedAt?: number, { direct = false } = {}) {
   if (!isDesktopApp() || isMobileShell()) throw new Error('Folder-based background export needs the desktop app.');
   const [{ open: choose }, { open: openFile, mkdir, remove, writeFile, exists }, { join }, { createDesktopFolderDestination }, { exportRunFolder }] = await Promise.all([
     import('@tauri-apps/plugin-dialog'),
@@ -137,12 +137,15 @@ export async function chooseDesktopExportFolder(clickedAt?: number) {
     }
   }
   if (typeof chosen !== 'string' || !chosen) return null; // Folder picker cancelled.
-  const folder = exportRunFolder(new Date(), crypto.randomUUID()).slice('export/'.length);
-  const root = await join(chosen, 'InFlight Exports', folder);
-  try {
-    await mkdir(root, { recursive: true });
-  } catch (error) {
-    throw new Error(engineText.workspace.exportFolderUnwritable(chosen, reasonOf(error)));
+  let root = chosen;
+  if (!direct) {
+    const folder = exportRunFolder(new Date(), crypto.randomUUID()).slice('export/'.length);
+    root = await join(chosen, 'InFlight Exports', folder);
+    try {
+      await mkdir(root, { recursive: true });
+    } catch (error) {
+      throw new Error(engineText.workspace.exportFolderUnwritable(chosen, reasonOf(error)));
+    }
   }
   rememberExportFolder(storage, chosen);
   return createDesktopFolderDestination(root, {
@@ -150,8 +153,11 @@ export async function chooseDesktopExportFolder(clickedAt?: number) {
     mkdir: async path => { await mkdir(path, { recursive: true }); },
     openExclusive: path => openFile(path, { write: true, createNew: true }),
     removeIncomplete: async path => { await remove(path); },
-    // The bytes as they are (writeFile sends a raw body), never replacing a file: createNew.
-    writeNew: (path, bytes) => writeFile(path, bytes, { createNew: true }),
-    exists: path => exists(path),
+    // In a fresh V2 run the one-call raw write avoids serialising every byte. In the user's V3
+    // folder, acquire an exclusive handle first so a failed open cannot trigger removal of a pre-existing file.
+    ...(!direct ? {
+      writeNew: (path: string, bytes: Uint8Array) => writeFile(path, bytes, { createNew: true }),
+      exists: (path: string) => exists(path),
+    } : {}),
   });
 }

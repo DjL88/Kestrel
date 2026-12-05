@@ -36,7 +36,7 @@ function browserPage(t: After) {
 }
 
 /** The desktop app: a fake Tauri bridge with a file system in memory. */
-function desktopApp(t: After, answers: { savePath?: string | null; folder?: string | null; existsSaysNo?: boolean }) {
+function desktopApp(t: After, answers: { savePath?: string | null; folder?: string | null; existsSaysNo?: boolean; failWrite?: boolean }) {
   const files = new Map<string, Uint8Array>();
   const commands: string[] = [];
   const handles = new Map<number, string>();
@@ -76,6 +76,7 @@ function desktopApp(t: After, answers: { savePath?: string | null; folder?: stri
         const joined = new Uint8Array(before.length + data.length);
         joined.set(before); joined.set(data, before.length);
         files.set(path, joined);
+        if (answers.failWrite) throw new Error('Disk full');
         return data.byteLength;
       }
       case 'plugin:fs|close': case 'plugin:resources|close': case 'plugin:opener|reveal_item_in_dir': return;
@@ -128,18 +129,20 @@ test('in the desktop app several files ask for a folder once and are written the
   const app = desktopApp(t, { folder: '/Volumes/Card/Out' });
   const run = await startSavingFiles();
   assert.ok(run);
+  assert.equal(app.commands.includes('plugin:fs|mkdir'), false, 'choosing a folder does not make any subfolders');
   await run.save(new Blob(['first']), 'DSC_0001.jpg');
   await run.save(new Blob(['second']), 'DSC_0002.jpg');
   await run.save(new Blob(['third']), 'DSC_0001.jpg');
   assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1, 'one folder question for the whole save');
   const written = [...app.files.keys()];
   assert.equal(written.length, 3);
-  for (const path of written) assert.match(path, /^\/Volumes\/Card\/Out\/InFlight Exports\/[^/]+\/DSC_000[12](-2)?\.jpg$/);
+  for (const path of written) assert.match(path, /^\/Volumes\/Card\/Out\/DSC_000[12](-2)?\.jpg$/);
   const byName = new Map(written.map((p) => [p.split('/').at(-1), text(app.files.get(p))]));
   assert.equal(byName.get('DSC_0001.jpg'), 'first');
   assert.equal(byName.get('DSC_0002.jpg'), 'second');
   assert.equal(byName.get('DSC_0001-2.jpg'), 'third', 'a repeated name gets a number, never replaces the first');
-  assert.match(run.where ?? '', /^\/Volumes\/Card\/Out\/InFlight Exports\/[^/]+$/, 'the run says the folder it wrote, for the receipt');
+  assert.equal(run.where, '/Volumes/Card/Out', 'the receipt names the folder the person chose');
+  assert.equal(app.commands.includes('plugin:fs|mkdir'), false);
 });
 
 test('in the desktop app two long names cut to the same 150 characters are numbered, never looped on', async (t) => {
@@ -164,6 +167,24 @@ test('in the desktop app a cancelled folder question starts no save', async (t) 
   assert.equal(app.files.size, 0);
 });
 
+test('a desktop save that never produces a file does not create a folder', async (t) => {
+  const app = desktopApp(t, { folder: '/Volumes/Card/Out' });
+  assert.ok(await startSavingFiles());
+  assert.equal(app.commands.includes('plugin:fs|mkdir'), false);
+  assert.equal(app.files.size, 0);
+});
+
+test('a desktop disk failure removes only the partial output and creates no folder', async (t) => {
+  const app = desktopApp(t, { folder: '/Volumes/Card/Out', failWrite: true });
+  const run = await startSavingFiles();
+  assert.ok(run);
+  app.files.set('/Volumes/Card/Out/keep.jpg', new TextEncoder().encode('keep'));
+  await assert.rejects(run.save(new Blob(['partial']), 'DSC_0001.jpg'), /Disk full/);
+  assert.deepEqual([...app.files.keys()], ['/Volumes/Card/Out/keep.jpg']);
+  assert.equal(text(app.files.get('/Volumes/Card/Out/keep.jpg')), 'keep');
+  assert.equal(app.commands.includes('plugin:fs|mkdir'), false);
+});
+
 test('in the desktop app an export never overwrites or removes a file already there, even one that appears after the check', async (t) => {
   // The exists check says no (the file appeared between the check and the write): createNew refuses it at the write.
   const app = desktopApp(t, { folder: '/Volumes/Card/Out', existsSaysNo: true });
@@ -174,7 +195,8 @@ test('in the desktop app an export never overwrites or removes a file already th
   const folder = path.slice(0, path.lastIndexOf('/'));
   // Someone else's file at the very path the next save will use.
   app.files.set(`${folder}/DSC_0002.jpg`, new TextEncoder().encode('not ours'));
-  await assert.rejects(run.save(new Blob(['second']), 'DSC_0002.jpg'), /exists/);
+  await run.save(new Blob(['second']), 'DSC_0002.jpg');
+  assert.equal(text(app.files.get(`${folder}/DSC_0002-2.jpg`)), 'second', 'save under the next free filename');
   assert.equal(text(app.files.get(`${folder}/DSC_0002.jpg`)), 'not ours', 'the file that was there is unchanged');
   assert.equal(app.commands.includes('plugin:fs|remove'), false, 'and never removed');
   assert.equal(text(app.files.get(path)), 'first');
