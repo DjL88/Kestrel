@@ -43,16 +43,24 @@ export function DetailTiles({ hidden = false, paused = false, unedited = false, 
     ? [...held.map].filter(([origin]) => origins.has(origin)) : []), [held, engine, generation, origins]);
   const owned = useRef(new Set<ImageBitmap>());
   const latest = useRef(held);
+  const { x, y, width, height } = visible;
   useLayoutEffect(() => {
-    let live = true;
-    // Keep only overlapping tiles when the viewport moves. A long pan should not keep the whole photo in bitmaps.
+    // Retain painted tiles that touch a viewport 20% larger than the one on screen. This is a reuse
+    // margin, not prefetch: neither the requested tiles nor the coverage count include offscreen work.
+    const dx = width / 10, dy = height / 10;
     const prior = latest.current;
-    const map = new Map(prior.engine === engine && prior.generation === generation ? [...prior.map].filter(([origin]) => origins.has(origin)) : []);
-    if (prior.engine !== engine || prior.generation !== generation || map.size !== prior.map.size) {
+    const same = prior.engine === engine && prior.generation === generation;
+    const map = new Map(same ? [...prior.map].filter(([, { rect: r }]) =>
+      r.x < x + width + dx && r.x + r.width > x - dx &&
+      r.y < y + height + dy && r.y + r.height > y - dy) : []);
+    if (!same || map.size !== prior.map.size) {
       latest.current = { engine, generation, map };
       setHeld(latest.current);
     }
-    const wanted = tilesToAsk(rects, { generation, origins: map }, generation);
+  }, [engine, generation, x, y, width, height]);
+  useLayoutEffect(() => {
+    let live = true;
+    const wanted = tilesToAsk(rects, { generation, origins: latest.current.map }, generation);
     if (paused || !wanted.length) return undefined;
     const accept = (got: V3DetailTile[]) => {
       if (!live) {
