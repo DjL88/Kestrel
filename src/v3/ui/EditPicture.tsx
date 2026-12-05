@@ -135,6 +135,8 @@ export function EditPicture({
   }, [photo.id, pixels?.width, pixels?.height, frame.width, frame.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = zoom.scale > 1.001;
+  // Both gesture consumers must agree, or a Space-drag starts a brush stroke as well as panning.
+  const mousePaints = Boolean(pen?.mousePaints && !panHeld);
   const percent = truePercent(zoom.scale, percentRatio);
   const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
   // Past what the review picture holds on this screen (device pixels count, useDevicePixelRatio).
@@ -236,7 +238,7 @@ export function EditPicture({
           className="v3-picture-frame v3-edit-canvas" busy={edit.status === 'developing' || edit.status === 'editing'}
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / percentRatio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
-          ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}
+          ignorePointerTypes={pen ? (mousePaints ? ['pen', 'mouse'] : ['pen']) : undefined}
           screen={keepTiles && pixels && visible && frameEl ? (
             <>
               <DetailTiles hidden={before || !settled} paused={before || !settled} engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
@@ -303,7 +305,7 @@ export function EditPicture({
           <p className="v3-frame-label" data-testid="v3-frame-label"
             data-room={!zoomed && labelTop >= 0 ? 'yes' : 'no'} style={{ top: Math.max(0, labelTop) }}>{frameLabel}</p>
         )}
-        {frameEl && pen && <PenSurface element={frameEl} pen={pen} zoom={zoom} frame={frame} content={content} />}
+        {frameEl && pen && <PenSurface element={frameEl} pen={pen} mousePaints={mousePaints} zoom={zoom} frame={frame} content={content} />}
         {zoomed && pixels && (
           <Navigator picture={edit.afterUrl ?? waiting} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
             onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, percentRatio) })}
@@ -503,7 +505,7 @@ function Navigator({ picture, box, aspect, onMove, onNudge }: {
 }
 
 /** Routes pen (and, when asked, mouse) strokes on the photo to the tab that paints, as picture fractions. */
-function PenSurface({ element, pen, zoom, frame, content }: { element: HTMLDivElement; pen: PhotoPen; zoom: Zoom; frame: Size; content: Size }) {
+function PenSurface({ element, pen, mousePaints, zoom, frame, content }: { element: HTMLDivElement; pen: PhotoPen; mousePaints: boolean; zoom: Zoom; frame: Size; content: Size }) {
   const ref = useRef<HTMLElement | null>(element);
   ref.current = element;
   const [hover, setHover] = useState<{ x: number; y: number; feel: BrushFeel } | null>(null);
@@ -517,7 +519,7 @@ function PenSurface({ element, pen, zoom, frame, content }: { element: HTMLDivEl
   };
   usePenSurface(ref, {
     brush: () => pen.brush(),
-    mousePaints: pen.mousePaints,
+    mousePaints,
     onStrokeStart: (p) => pen.onStrokeStart?.({ ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind }),
     onStrokeMove: (p) => pen.onStrokeMove?.({ ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind }),
     onStrokeEnd: (p) => pen.onStrokeEnd?.(p ? { ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind } : null),
