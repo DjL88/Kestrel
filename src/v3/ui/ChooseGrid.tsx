@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { V3Photo } from '../contract';
+import { peekView, pokeView } from './share/shareView';
 import { firstVisibleIndex, revealTile, sectionLayout, sectionWindow, tileAt, type SectionLayout } from './chooseLayout';
 import { gridGeometry } from './gridWindow';
 import { T } from './text';
@@ -61,6 +62,7 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
   const lastScroll = useRef(0);
   const previous = useRef<{ layout: SectionLayout; flat: readonly V3Photo[]; height: number } | null>(null);
   const appliedReveal = useRef<typeof reveal>(null);
+  const restored = useRef(false);
 
   useLayoutEffect(() => {
     const element = focusRef.current;
@@ -108,7 +110,14 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
     const old = previous.current;
     previous.current = { layout, flat, height };
     let next: number | null = null;
-    if (reveal && reveal !== appliedReveal.current) {
+    // Coming back to Choose (owner, 5 Dec 2026): the row that was at the top is put back, kept for this window by photo.
+    const kept = !restored.current && flat.length > 0 ? peekView<{ id: string; offset: number }>('choose.scroll') : undefined;
+    if (flat.length > 0) restored.current = true;
+    const keptAt = kept ? tileAt(layout, flat.findIndex((photo) => photo.id === kept.id)) : null;
+    if (kept && keptAt) {
+      appliedReveal.current = reveal;
+      next = Math.max(0, keptAt.top + kept.offset);
+    } else if (reveal && reveal !== appliedReveal.current) {
       appliedReveal.current = reveal;
       const index = flat.findIndex((photo) => photo.id === reveal.id);
       next = revealTile(layout, index, element.scrollTop, element.clientHeight || height);
@@ -142,6 +151,12 @@ export function ChooseGrid({ sections, flat, selectedId, reveal, checked, select
   }, [layout, flat, reveal, focusRef, height, geometry.rowHeight, geometry.gap]);
 
   const top = firstVisibleIndex(layout, scrollTop);
+  // The row at the top is written down as the grid is scrolled (not while a kept scroll is still being put back).
+  useEffect(() => {
+    if (!restored.current || scrollTop !== lastScroll.current) return;
+    const photo = flat[top], at = tileAt(layout, top);
+    if (photo && at) pokeView('choose.scroll', { id: photo.id, offset: scrollTop - at.top });
+  }, [scrollTop, top, flat, layout]);
   useEffect(() => { onTopIndex?.(top); }, [top, onTopIndex]);
 
   const groups: ReactNode[] = [];
