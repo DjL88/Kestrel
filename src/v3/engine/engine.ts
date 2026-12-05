@@ -1963,10 +1963,10 @@ export function createV3Engine(): V3Engine {
           const opened = await developRawFor(forExport, {
             full: () => (atDisk && fromDisk
               ? develop.developFullFrom(fromDisk, () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback, recoveryEv })
-              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv })).catch(timedOut),
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, priority: forExport ? 'export' : 'view' })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (recoveryEv === undefined ? await developedAhead(rec.id, file.size) : await takePrewarmedRecovery(rec.id, recoveryEv))
-              ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, ...(recoveryEv !== undefined && recoverySeeds.has(rec.id) ? { recoverySeed: recoverySeeds.get(rec.id) } : {}) }).catch(timedOut),
+              ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, priority: forExport ? 'export' : 'view', ...(recoveryEv !== undefined && recoverySeeds.has(rec.id) ? { recoverySeed: recoverySeeds.get(rec.id) } : {}) }).catch(timedOut),
           }, rec.fullPixels, forExport ? null : screenDevicePixels());
           // A default half develop with its frame settings (its camera look): kept (copied, as the picture is handed to the
           // edit worker) for a recovery.

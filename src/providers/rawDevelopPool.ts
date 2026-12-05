@@ -32,7 +32,16 @@ export interface AskOptions {
    * never takes more than one core and one develop's memory (V3's budget sets that aside while the import lane works).
    */
   background?: boolean;
+  /**
+   * Who is waiting: 'view' (the photo on screen) is handed the next free worker ahead of earlier 'normal' and 'export'
+   * requests; 'export' and 'normal' keep arrival order between themselves. Ahead is not forever: after `VIEW_STREAK`
+   * view requests in a row while an older one waits, the oldest waiter goes next, so exports are slowed, never starved.
+   */
+  priority?: 'view' | 'normal' | 'export';
 }
+
+/** View requests served in a row ahead of an older waiting request before the older one is served (no starvation). */
+export const VIEW_STREAK = 3;
 
 export interface PoolErrors {
   /** The worker died (for example, out of memory). */
@@ -47,7 +56,7 @@ interface Slot {
   busy: { id: number; resolve: (reply: PoolReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null } | null;
 }
 
-interface Waiter { run: (slot: Slot) => void; background: boolean }
+interface Waiter { run: (slot: Slot) => void; background: boolean; view: boolean }
 
 export class RawDevelopPool {
   private slots: Slot[] = [];
@@ -56,6 +65,8 @@ export class RawDevelopPool {
   private waiters: Waiter[] = [];
   private size: number;
   private nextId = 0;
+  /** View requests served in a row while an older, non-view request waited. */
+  private viewStreak = 0;
 
   constructor(private readonly create: () => DecoderWorker, private readonly errors: PoolErrors, size = 1) {
     this.size = RawDevelopPool.count(size);
@@ -84,6 +95,7 @@ export class RawDevelopPool {
     return new Promise<PoolReply>((resolve, reject) => {
       this.waiters.push({
         background: options.background === true,
+        view: options.priority === 'view',
         run: (slot) => {
           const id = (this.nextId += 1);
           const limit = options.timeoutMs;
@@ -154,12 +166,15 @@ export class RawDevelopPool {
   /** Hand waiting requests to free workers, making new ones up to the size; background requests to their own worker. */
   private serve(): void {
     for (;;) {
-      const at = this.waiters.findIndex((waiter) => !waiter.background);
-      if (at < 0) break;
+      const first = this.waiters.findIndex((waiter) => !waiter.background);
+      if (first < 0) break;
+      const view = this.waiters.findIndex((waiter) => !waiter.background && waiter.view);
+      const at = view > first && this.viewStreak < VIEW_STREAK ? view : first;
       let slot = this.slots.find((candidate) => !candidate.busy && candidate.worker) ?? this.slots.find((candidate) => !candidate.busy);
       if (!slot && this.slots.length < this.size) { slot = { worker: null, busy: null }; this.slots.push(slot); }
       if (!slot) break;
       const [waiter] = this.waiters.splice(at, 1);
+      this.viewStreak = at > first ? this.viewStreak + 1 : 0;
       waiter.run(slot);
     }
     if (!this.background.busy) {

@@ -31,7 +31,7 @@ import { AiSection } from './AiSection';
 import { DrivesSection } from './DrivesSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { readPlaceInFiles, savePlaceInFiles } from '../../providers/placeInFiles';
-import { gpuFinishFlagOn, type GraphicsChoice } from '../../providers/gpu/gpuFlag';
+import { type GraphicsChoice } from '../../providers/gpu/gpuFlag';
 import { StyleLearnSection } from './StyleLearnSection';
 import { LiveShootSetting } from './LiveShoot';
 import type { V3Engine } from '../contract';
@@ -246,17 +246,13 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
               options={OVERLAY_STYLES.map((style) => ({ value: style, label: T[STYLE_WORDS[style]] }))}
               onChange={(style) => updateSettings((now) => ({ ...now, overlay: { ...now.overlay, style } }))} />
           </section>
-          {/* Only behind the 'gpu-finish' flag (off by default): until the engine wiring lands, the choice reaches nothing
-              the edit picture uses, so showing it to everyone would promise behaviour that does not exist yet. */}
-          {gpuFinishFlagOn() && (
-            <section className="v3-settings-section" aria-labelledby="v3-set-graphics" data-testid="v3-graphics">
-              <h3 id="v3-set-graphics">{T.graphicsHeading}</h3>
-              <Choice<GraphicsChoice> legend={T.graphicsWhen} name="v3-graphics" value={settings.graphics}
-                options={[{ value: 'auto', label: T.graphicsAuto }, { value: 'off', label: T.graphicsOff }]}
-                onChange={(graphics) => updateSettings((now) => ({ ...now, graphics }))} />
-              <p className="v3-muted">{T.graphicsNote}</p>
-            </section>
-          )}
+          <section className="v3-settings-section" aria-labelledby="v3-set-graphics" data-testid="v3-graphics">
+            <h3 id="v3-set-graphics">{T.graphicsHeading}</h3>
+            <Choice<GraphicsChoice> legend={T.graphicsWhen} name="v3-graphics" value={settings.graphics}
+              options={[{ value: 'auto', label: T.graphicsAuto }, { value: 'off', label: T.graphicsOff }]}
+              onChange={(graphics) => updateSettings((now) => ({ ...now, graphics }))} />
+            <p className="v3-muted">{T.graphicsNote}</p>
+          </section>
         </>
       );
       case 'learning': return (
