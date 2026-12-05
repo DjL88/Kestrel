@@ -18,8 +18,9 @@ for (const format of ['JPEG', '16-bit TIFF']) {
     await expect(page.getByRole('status').filter({ hasText: 'All 1 measured' }).first()).toBeVisible();
     if (phone) await page.getByRole('button', { name: 'Select', exact: true }).click();
     await tile.click();
-    const picking = phone ? page.getByTestId('v3-selection-bar') : page;
-    if (phone) await expect(picking).toContainText('1 selected');
+    const selectionBar = page.getByTestId('v3-selection-bar');
+    if (phone) await expect(selectionBar).toContainText('1 selected');
+    const picking = phone ? selectionBar : page;
     await picking.getByRole('button', { name: /Add to picks/i }).first().click();
     const photo = () => page.evaluate(() => {
       const photo = (window as unknown as Probe).__inflightV3.engine.snapshot().photos[0];
