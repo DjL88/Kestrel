@@ -297,12 +297,14 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     if (!id) return;
     const read = readLightroomPreset(await file.text());
     if ('error' in read) { tell('info', T.lrPresetUnreadable); return; }
-    const name = read.name ?? file.name.replace(/\.xmp$/i, '');
+    const name = read.name ?? file.name.replace(/\.(xmp|lrtemplate)$/i, '');
     const left = read.unmapped.join(', ');
+    const done = read.mapped.join(', ');
     const count = Object.keys(read.values).length;
     if (!count) { tell('info', say('lrPresetNothing', { name, left })); return; }
     namedStep(engine, id, say('lrPresetStep', { name }), () => engine.updateRecipe(id, read.values));
-    tell('done', left ? say('lrPresetApplied', { name, count, left }) : say('lrPresetAppliedAll', { name, count }));
+    const said = left ? say('lrPresetApplied', { name, count, left }) : say('lrPresetAppliedAll', { name, count });
+    tell('done', done ? `${said} ${say('lrPresetMappedList', { done })}` : said);
   };
 
   useRegisterCommands({
@@ -515,7 +517,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         </div>
       </DockLayout>
 
-      <input ref={presetInput} type="file" accept=".xmp" hidden aria-hidden="true" tabIndex={-1} data-testid="v3-lr-preset-input"
+      <input ref={presetInput} type="file" accept=".xmp,.lrtemplate" hidden aria-hidden="true" tabIndex={-1} data-testid="v3-lr-preset-input"
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void applyLrPreset(file); }} />
       {menuAt && <ContextMenu at={menuAt} items={photoMenu} label={T.ctxPhotoMenu} onClose={closeMenu} testId="v3-photo-menu" />}
       {grid && (

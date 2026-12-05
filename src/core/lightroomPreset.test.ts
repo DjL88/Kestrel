@@ -43,3 +43,43 @@ test('refuses files that are not presets, and old process versions', () => {
   assert.deepEqual(readLightroomPreset('<x xmlns:crs="c" crs:ProcessVersion="5.7" crs:Exposure="1"/>'), { error: 'old-process' });
   assert.deepEqual(readLightroomPreset(`<x xmlns:crs="c" crs:Exposure2012="1"/>${' '.repeat(2_000_001)}`), { error: 'too-large' });
 });
+
+const TEMPLATE = `s = {
+	id = "ABC",
+	internalName = "Warm Evening",
+	title = "Warm \\"Evening\\"",
+	type = "Develop",
+	value = {
+		settings = {
+			ProcessVersion = "11.0",
+			WhiteBalance = "As Shot",
+			Exposure2012 = 0.5,
+			Contrast2012 = 20,
+			Clarity2012 = 10,
+			ConvertToGrayscale = false,
+			ToneCurvePV2012 = {
+				0,
+				0,
+				255,
+				255,
+			},
+		},
+	},
+	version = 0,
+}`;
+
+test('reads a .lrtemplate with the same mapping and the same honest report', () => {
+  const r = readLightroomPreset(TEMPLATE);
+  assert.ok(!('error' in r));
+  assert.equal(r.values.exposure, 1.25);
+  assert.equal(r.values.contrast, 0.2);
+  assert.deepEqual(r.unmapped, ['Clarity2012', 'ToneCurvePV2012']);
+  assert.ok(r.mapped.includes('Exposure2012') && r.mapped.includes('ConvertToGrayscale'));
+  assert.equal(r.name, 'Warm "Evening"');
+});
+
+test('a .lrtemplate without settings, or with an old process version, is refused, not guessed', () => {
+  assert.deepEqual(readLightroomPreset('s = { id = "x", title = "none" }'), { error: 'not-preset' });
+  const old = readLightroomPreset('s = { value = { settings = { ProcessVersion = "5.7", Exposure = 1, }, }, }');
+  assert.deepEqual(old, { error: 'old-process' });
+});
