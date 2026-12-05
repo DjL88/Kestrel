@@ -3,7 +3,7 @@ import { openEdit } from './v3-edit-helpers';
 
 test('More separates whole-photo Effects from checking, repairs and history', async ({ page }) => {
   await openEdit(page, 1);
-  await page.getByRole('tab', { name: /^More/ }).click();
+  await page.getByRole('tab', { name: /^Tools/ }).click();
   const look = page.getByRole('region', { name: 'Look and colour' });
   const repair = page.getByRole('region', { name: 'Check and repair' });
   const history = page.getByRole('region', { name: 'History and reuse' });

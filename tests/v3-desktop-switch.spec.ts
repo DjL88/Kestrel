@@ -136,7 +136,7 @@ test.skip('with Open InFlight V3 on, the desktop app starts in V3 after a restar
 test('V3 Settings shows Build information: commit, build time and kind of build', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3SettingsTab(page, 'account'); // Build information is at the foot of Settings › Account
+  await openV3SettingsTab(page, 'about'); // Build information is in Settings › About and help
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
@@ -144,18 +144,13 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   await expect(build.getByTestId('v3-build-kind')).toHaveText(/^(Release \(optimised\)|Test build, not a release|Debug build \(slow, not for everyday use\))$/);
 });
 
-test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
+test('V3 Settings › Graphics processor is shown by default, with Auto selected', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3SettingsTab(page, 'account');
-  await expect(page.getByTestId('v3-build-information')).toBeVisible();
-  await openV3SettingsTab(page, 'appearance'); // the graphics choice would be here, under Appearance
-  await expect(page.getByTestId('v3-graphics')).toHaveCount(0);
-  await page.evaluate(() => localStorage.setItem('kestrel.flag.gpu-finish', '1'));
-  await page.reload();
-  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await openV3SettingsTab(page, 'appearance');
-  await expect(page.getByTestId('v3-graphics').getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
+  const graphics = page.getByTestId('v3-graphics');
+  await expect(graphics.getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
+  await expect(graphics.getByRole('radio', { name: 'Auto' })).toBeChecked();
 });
 
 test('a slider change and Photo > Undo in one slow frame: the slider shows the undone value (frames held ~200 ms)', async ({ page }) => {

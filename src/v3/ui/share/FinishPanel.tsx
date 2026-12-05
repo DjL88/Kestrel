@@ -356,10 +356,10 @@ function OverlayTab({ finish, facts, onChange, onPreview, presets, onPresets, pl
       </>)}
       {/* Saved overlays are a rare, keep-for-later tool: folded away like Settings' advanced parts, with a count. */}
       <details className="v3-share-presets" data-testid="v3-share-presets">
-      <summary className="v3-small-heading">{T.presetsLabel}{presets.length ? ` (${presets.length})` : ''}</summary>
+      <summary className="v3-small-heading">{T.savedLooksHeading}{presets.length ? ` (${presets.length})` : ''}</summary>
       {presets.length === 0 ? <p className="v3-muted v3-small">{T.presetNone}</p> : (
         <div className="v3-row">
-          <select className="v3-share-select" aria-label={T.presetsLabel} value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
+          <select className="v3-share-select" aria-label={T.savedLooksHeading} value={chosen} onChange={(event) => setChosen(event.currentTarget.value)}>
             <option value="" />
             {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>

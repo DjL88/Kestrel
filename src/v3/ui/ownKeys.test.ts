@@ -53,18 +53,16 @@ test('Shortcuts: keys a place or the browser keeps cannot be chosen, and saved j
   assert.deepEqual(sanitiseKeyOverrides(null), {});
 });
 
-test('Settings tabs: each device shows what it can use, in the wireframe order', () => {
-  assert.deepEqual(settingsTabsFor({ layout: 'desktop', keyboard: false, autoCorrect: false, asked: null }),
-    ['account', 'appearance', 'files', 'shortcuts', 'peripherals', 'own']);
-  assert.deepEqual(settingsTabsFor({ layout: 'wide', keyboard: false, autoCorrect: true, asked: null }),
-    ['account', 'appearance', 'files', 'autoCorrect', 'shortcuts', 'peripherals', 'own']);
-  // Tablet and phone: Shortcuts only with a keyboard (or when asked for by name, from the menu or ?).
-  assert.deepEqual(settingsTabsFor({ layout: 'phone', keyboard: false, autoCorrect: false, asked: null }), ['account', 'appearance', 'files', 'peripherals', 'own']);
-  assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: true, autoCorrect: false, asked: null }).includes('shortcuts'));
-  assert.ok(settingsTabsFor({ layout: 'tablet', keyboard: false, autoCorrect: false, asked: 'shortcuts' }).includes('shortcuts'));
+test('Settings tabs: every device lists every tab, in the owner\'s order (Shortcuts says "Needs a keyboard" instead of vanishing)', () => {
+  const all = ['account', 'appearance', 'files', 'learning', 'shortcuts', 'peripherals', 'own', 'about'];
+  for (const layout of ['desktop', 'wide', 'tablet', 'phone'] as const) {
+    assert.deepEqual(settingsTabsFor({ layout, keyboard: false, asked: null }), all);
+  }
 });
 
-test('Settings section links route workflow preferences to Files and providers to Bring your own', () => {
-  for (const section of ['copy-to', 'combine', 'prewarm', 'place-names']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'files');
-  for (const section of ['own-ai', 'drives', 'packs']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'own');
+test('Settings section links route workflow preferences and cloud drives to Files, About to About and help, providers to Your own AI', () => {
+  for (const section of ['copy-to', 'combine', 'prewarm', 'place-names', 'cloud', 'drives']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'files');
+  for (const section of ['own-ai', 'packs']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'own');
+  for (const section of ['about', 'build']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'about');
+  for (const section of ['learning', 'style', 'autocorrect']) assert.equal(SECTION_TAB[`v3-set-${section}`], 'learning');
 });

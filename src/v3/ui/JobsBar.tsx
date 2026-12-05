@@ -231,13 +231,14 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
         )}
         {desktopPhotoSave && <div className="v3-jobs-photo-save">{desktopPhotoSave}</div>}
         <button type="button" className="v3-shell-button" aria-expanded={open} aria-controls="v3-jobs-panel" onClick={onToggle}
-          title={T.jobsTipOpen} data-testid="v3-jobs-toggle">
+          aria-keyshortcuts="J" title={T.jobsTipOpen} data-testid="v3-jobs-toggle">
           <span>{open ? T.jobsHideList : T.jobsShowList}</span>
+          <kbd className="v3-jobs-key" aria-hidden="true">J</kbd>
           <ShellIcon name={open ? 'down' : 'up'} size={16} />
           {marker && !open && (
             <span className="v3-jobs-new" data-marker={marker} title={marker === 'failed' ? T.markerFailed : T.markerDone} data-testid="v3-jobs-new">
               {marker === 'failed' ? <ShellIcon name="warning" size={16} /> : <span className="v3-jobs-new-dot" aria-hidden="true" />}
-              <span className="v3-sr-only">{marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+              <span>{marker === 'failed' ? T.markerFailed : T.markerDone}</span>
             </span>
           )}
         </button>

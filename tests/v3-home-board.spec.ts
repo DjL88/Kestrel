@@ -69,6 +69,6 @@ test('Your subjects: only a name a person typed is listed; See all opens Choose 
   await expect(subjects).toContainText('Only names you typed or confirmed.');
   await subjects.getByRole('button', { name: 'See all subjects in Choose' }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('choose');
-  await expect(page.locator('[data-group-by="subjects"][aria-pressed="true"]').first()).toBeVisible();
+  await expect(page.getByTestId('v3-group-by')).toHaveValue('subjects');
   expect(errors).toEqual([]);
 });

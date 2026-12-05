@@ -1,7 +1,8 @@
 /**
  * The way round InFlight: four places, Add → Choose → Edit → Share, plus Jobs.
  * - Computer and tablet held sideways: a 72 px rail on the left (on the right when left-handed), the kite at the top,
- *   the places as icon and word, then the account menu at the foot (Settings, Keyboard shortcuts, Sign in). Jobs is the bar along the bottom (owner, 30 Nov
+ *   the places as icon and word, then a plain Settings item at the foot that opens Settings directly (account, language,
+ *   About, shortcuts and sign in are tabs there). Jobs is the bar along the bottom (owner, 30 Nov
  *   2026), with V2's progress line on its top edge; J still opens its receipts. A slim top bar holds the
  *   place's name and counts, the saved line, Undo and Redo, and the place's one primary button at the far right.
  * - Phone and tablet held upright: one bottom tab bar (Add, Choose, Edit, Share), with the Jobs line just above it. The top bar holds only Back and
@@ -10,7 +11,6 @@
  * marked by a filled block behind its icon and bold words as well as colour.
  */
 import type { ReactNode, Ref } from 'react';
-import { AccountMenu, type AccountMenuActions } from './AccountMenu';
 import { ProjectName } from './ProjectName';
 import type { ShellLayout } from './dock/dockRules';
 import { disabledReason, type Place, type PlaceContent } from './placeKeys';
@@ -97,7 +97,7 @@ function RailJobsButton({ props }: { props: PlaceNavProps }) {
   );
 }
 
-export function Rail({ props, menu, side }: { props: PlaceNavProps; menu: AccountMenuActions; side: 'left' | 'right' }) {
+export function Rail({ props, onSettings }: { props: PlaceNavProps; onSettings: () => void }) {
   return (
     <nav className="v3-rail" aria-label={T.placesLabel}>
       <h1 className="v3-rail-logo" data-testid="v3-heading">
@@ -108,10 +108,12 @@ export function Rail({ props, menu, side }: { props: PlaceNavProps; menu: Accoun
         {(['add', 'choose', 'edit', 'share'] as const).map((place) => <PlaceButton key={place} place={place} props={props} className="v3-rail-button" />)}
         <RailJobsButton props={props} />
       </div>
-      {/* One button at the foot, like a chat app's name in the corner: your initial, and a short menu with Settings,
-          Keyboard shortcuts, Language, About and Sign in (AccountMenu.tsx). */}
+      {/* A plain "Settings" item at the foot: it opens Settings directly (owner IA rule 1; the account menu is retired). */}
       <div className="v3-rail-foot">
-        <AccountMenu variant="rail" actions={menu} side={side} />
+        <button type="button" className="v3-rail-button" onClick={onSettings} aria-keyshortcuts="Control+, Meta+," data-testid="v3-settings-button">
+          <ShellIcon name="settings" size={22} />
+          <span className="v3-place-word">{T.settingsButton}</span>
+        </button>
       </div>
     </nav>
   );
@@ -137,7 +139,7 @@ export function SavedLine({ state, onRetry }: { state: SaveState | null; onRetry
   return <span className="v3-saved" role="status" data-testid="v3-photo-save-state" data-state={state}><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
 }
 
-export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, menu, toolSlot }: {
+export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, onSettings, toolSlot }: {
   layout: ShellLayout;
   place: Place;
   counts: string | null;
@@ -152,8 +154,8 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
   /** Computer and tablet: the place's icon buttons left of Undo (Edit's Full screen). */
   toolSlot?: Ref<HTMLDivElement>;
   primarySlot: Ref<HTMLDivElement> | null;
-  /** The phone's ⋯ menu: the same account menu as the rail's foot. */
-  menu: AccountMenuActions;
+  /** The phone's Settings button (the phone has no rail foot): opens Settings directly. */
+  onSettings: () => void;
 }) {
   if (layout === 'phone') {
     return (
@@ -170,7 +172,9 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
         <div className="v3-topbar-end">
           {undo}
           {primarySlot && <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />}
-          <AccountMenu variant="phone" actions={menu} />
+          <button type="button" className="v3-shell-button v3-topbar-settings" onClick={onSettings} title={T.settingsButton} data-testid="v3-settings-button">
+            <ShellIcon name="settings" size={18} /><span>{T.settingsButton}</span>
+          </button>
         </div>
       </header>
     );
@@ -197,10 +201,10 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
 export function UndoRedo({ onUndo, onRedo }: { onUndo: () => void; onRedo: () => void }) {
   return (
     <span className="v3-undo-redo">
-      <button type="button" className="v3-shell-icon-button" onClick={onUndo} aria-keyshortcuts="Control+Z Meta+Z" aria-label={T.undo} title={T.undo}
-        data-testid="v3-undo"><ShellIcon name="undo" size={20} /></button>
-      <button type="button" className="v3-shell-icon-button" onClick={onRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" aria-label={T.redo} title={T.redo}
-        data-testid="v3-redo"><ShellIcon name="redo" size={20} /></button>
+      <button type="button" className="v3-shell-icon-button has-word" onClick={onUndo} aria-keyshortcuts="Control+Z Meta+Z" aria-label={T.undo} title={T.undo}
+        data-testid="v3-undo"><ShellIcon name="undo" size={20} /><span className="v3-wide-only v3-bar-word">{T.undo}</span></button>
+      <button type="button" className="v3-shell-icon-button has-word" onClick={onRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" aria-label={T.redo} title={T.redo}
+        data-testid="v3-redo"><ShellIcon name="redo" size={20} /><span className="v3-wide-only v3-bar-word">{T.redo}</span></button>
     </span>
   );
 }

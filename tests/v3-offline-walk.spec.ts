@@ -142,7 +142,7 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   await expect(opinion.getByTestId('v3-second-opinion-ask')).toBeDisabled();
 
   // More › Styles: a style goes on offline.
-  await page.getByRole('tab', { name: /^More/ }).click();
+  await page.getByRole('tab', { name: /^Tools/ }).click();
   await page.getByTestId('v3-more-styles').click();
   const style = page.getByTestId('v3-tool-styles').locator('button[data-style-id]').first();
   await style.click();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSaveSettings } from './v3-share-helpers';
 
 test('V3 uses French for photo details and Export in an English browser', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('kestrel-language', 'fr'));
@@ -38,7 +39,7 @@ test('V3 uses French for photo details and Export in an English browser', async 
   }
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', 'edit');
   await page.getByRole('button', { name: /^Exporter/ }).first().click();
-  await page.getByTestId('v3-share-save-settings').click();
+  await openSaveSettings(page);
   const summary = page.getByTestId('v3-share-edit-receipt');
   await expect(summary).toHaveAccessibleName('Enregistrer le résumé des retouches');
   await expect(summary).toHaveAccessibleDescription(/fichier texte/);

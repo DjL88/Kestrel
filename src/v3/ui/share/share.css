@@ -155,7 +155,7 @@
 .v3-video-style span { color: var(--text-secondary); font-size: 12px; }
 .v3-video-style[aria-checked="true"] { border: 2px solid var(--brand-accent); background: var(--brand-accent-soft); }
 .v3-video-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }
-.v3-video-board { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 40px; border-radius: var(--radius-lg, 12px);
+.v3-video-board { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 28px; border-radius: var(--radius-lg, 12px);
   background: var(--bg-canvas, var(--bg-base)); background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px); background-size: 22px 22px; padding: 12px; }
 .v3-video-figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .v3-video-frame { position: relative; overflow: hidden; border-radius: 6px; background: var(--bg-surface); touch-action: none; }
@@ -164,7 +164,14 @@
 .v3-video-box.is-end { border: 2px dashed var(--brand-accent); }
 .v3-video-box:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .v3-video-box-name { position: absolute; left: 2px; top: 2px; padding: 0 4px; border-radius: 3px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(12,14,19,.78); white-space: nowrap; }
-.v3-video-box-corner { position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 3px; background: var(--brand-accent); cursor: nwse-resize; touch-action: none; }
+.v3-video-box-corner { position: absolute; width: 16px; height: 16px; border-radius: 3px; background: var(--brand-accent); touch-action: none; }
+.v3-video-box-corner.is-tl { left: -8px; top: -8px; cursor: nwse-resize; }
+.v3-video-box-corner.is-tr { right: -8px; top: -8px; cursor: nesw-resize; }
+.v3-video-box-corner.is-bl { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.v3-video-box-corner.is-br { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.v3-video-guide { position: absolute; pointer-events: none; border: 0 dashed #fff; filter: drop-shadow(0 0 1px rgba(0,0,0,.8)); }
+.v3-video-guide.is-x { top: 0; bottom: 0; border-left-width: 1px; }
+.v3-video-guide.is-y { left: 0; right: 0; border-top-width: 1px; }
 .v3-video-under { display: flex; align-items: center; gap: 8px; margin: 0; }
 .v3-video-screen { position: relative; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 14px 36px rgba(0,0,0,.48); }
 .v3-video-canvas { display: block; width: 100%; height: 100%; }

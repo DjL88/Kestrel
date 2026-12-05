@@ -39,7 +39,8 @@ test('place keys: A, G, E, S go to the places; J and T open Jobs; ? the keys; Mo
   assert.equal(resolve({ key: 'e', code: 'KeyE', ctrlKey: true }), 'place.share');
   assert.equal(resolve({ key: 'e', code: 'KeyE', metaKey: true }, { isMac: true }), 'place.share');
   assert.equal(resolve({ key: 'j', code: 'KeyJ' }), 'jobs.toggle');
-  assert.equal(resolve({ key: 't', code: 'KeyT' }), 'jobs.toggle');
+  assert.equal(resolve({ key: 't', code: 'KeyT' }), null, 'T no longer opens Jobs');
+  assert.equal(resolve({ key: 's', code: 'KeyS', ctrlKey: true }, { registered: new Set<V3CommandId>(['share.save']) }), 'share.save');
   assert.equal(resolve({ key: '?', code: 'Slash', shiftKey: true }), 'help.keys');
   assert.equal(resolve({ key: 'o', code: 'KeyO', ctrlKey: true }), 'file.open');
   assert.equal(resolve({ key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }), 'panel.dockCycle');

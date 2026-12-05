@@ -473,7 +473,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
             <Icon name="right" />
           </button>
           <button type="button" className="v3-shell-button" aria-expanded={grid} aria-keyshortcuts="G" onClick={() => setGrid((open) => !open)} data-testid="v3-picks-open">
-            <span aria-hidden="true">▦</span><span>{T.picksGrid}</span><kbd className="v3-wide-only">G</kbd>
+            <Icon name="grid" size={16} /><span>{T.picksGrid}</span><kbd className="v3-wide-only">G</kbd>
           </button>
           <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'}
             onRemovePhoto={onRemovePhoto && engine.projectPhotoRemoval?.(current.id) ? () => onRemovePhoto(current.id) : undefined} />
