@@ -61,6 +61,7 @@ import { LargeView } from './LargeView';
 import { shouldFollow } from '../../core/liveShoot';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
+import { SelectionEdit } from './SelectionEdit';
 import { FIT, useZoom } from './PictureFrame';
 import { peekView, useShareView } from './share/shareView';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
@@ -737,6 +738,13 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, 'reject'); })}><Icon name="reject" /><span>{T.chSetAside}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, null); })}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
+          <SelectionEdit ids={[...checked]} byId={byId} shown={selected}
+            onRate={(stars) => cull.group(() => { for (const id of checked) cull.setRating(id, stars); })}
+            onCopy={() => tell('info', T.msgEditCopied)}
+            onPaste={(from) => {
+              const result = applyEditsToPhotos(engine, from, [...checked], DEFAULT_EDIT_PARTS);
+              tell(result.count ? 'done' : 'info', result.count ? say('bulkApplyDone', { count: result.count }) : T.bulkNothingChanged);
+            }} />
           <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} ask={bulkAsk} />
           {combinePhotos && <CombineActions engine={engine} ids={[...checked]} photos={snapshot.photos} />}
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
