@@ -365,7 +365,7 @@
 
 /* Tabs: "Changed" is a dot and the word on a second line whose height every tab keeps. */
 .v3-edit-tabs [role="tab"] { flex-direction: column; gap: 0; line-height: 1.15; }
-.v3-edit-tabs .v3-tab-changed { flex: none; min-height: 14px; min-width: 62px; justify-content: center; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; }
+.v3-edit-tabs .v3-tab-changed { flex: none; min-height: 14px; justify-content: center; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; }
 .v3-edit-tabs .v3-tab-changed[data-on="false"] .v3-dot { visibility: hidden; }
 .v3-edit-tabs .v3-tab-changed .v3-dot { width: 6px; height: 6px; }
 
