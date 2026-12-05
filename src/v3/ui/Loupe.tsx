@@ -79,6 +79,32 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         {picture ? <img src={picture} alt="" draggable={false} data-testid="v3-loupe-image"
           onLoad={(event) => cullPictureLoaded(photo.id, 'loupe', photo.screenUrl ? 'screen' : 'thumb', event.currentTarget)} /> : <span className="v3-muted">{T.noPreview}</span>}
       </button>
+      {/* The actions bar sits in one fixed place, straight under the picture, whatever the details below hold. */}
+      <div className="v3-loupe-actions" data-testid="v3-loupe-actions">
+        <Section title={T.loupeSecDecide}>
+          <Decide engine={engine} photo={photo} />
+          {onMoveOn && (
+            <label className="v3-check" title={T.chTipMoveOn}>
+              <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
+              <span>{T.chMoveOn}</span>
+            </label>
+          )}
+        </Section>
+        <Section title={T.loupeSecCheck}>
+          <div className="v3-loupe-tools">
+            {photo.groupSize > 1 && (
+              <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
+                data-testid="v3-open-burst">
+                <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
+              </button>
+            )}
+            <button type="button" className="v3-button" aria-keyshortcuts="Z" title={T.chTipFocus} onClick={onFocusCheck} data-testid="v3-focus-button">
+              <Icon name="zoomIn" /><span>{T.chFocusCheck}</span><kbd>Z</kbd>
+            </button>
+          </div>
+        </Section>
+      </div>
+
       <Section title={T.loupeSecDetails} className="v3-loupe-title" testId="v3-loupe-details">
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
@@ -111,31 +137,6 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         </Section>
       )}
 
-      {/* Pinned to the panel's foot, so the decision and the checks never scroll out of reach. */}
-      <div className="v3-loupe-actions" data-testid="v3-loupe-actions">
-        <Section title={T.loupeSecDecide}>
-          <Decide engine={engine} photo={photo} />
-          {onMoveOn && (
-            <label className="v3-check" title={T.chTipMoveOn}>
-              <input type="checkbox" checked={Boolean(moveOn)} onChange={(event) => onMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
-              <span>{T.chMoveOn}</span>
-            </label>
-          )}
-        </Section>
-        <Section title={T.loupeSecCheck}>
-          <div className="v3-loupe-tools">
-            {photo.groupSize > 1 && (
-              <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
-                data-testid="v3-open-burst">
-                <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
-              </button>
-            )}
-            <button type="button" className="v3-button" aria-keyshortcuts="Z" title={T.chTipFocus} onClick={onFocusCheck} data-testid="v3-focus-button">
-              <Icon name="zoomIn" /><span>{T.chFocusCheck}</span><kbd>Z</kbd>
-            </button>
-          </div>
-        </Section>
-      </div>
       <p className="v3-keys">{T.chKeysHelp}</p>
     </div>
   );
