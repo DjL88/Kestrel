@@ -103,11 +103,11 @@ export function PhotoPanel(props: PhotoPanelProps) {
           tabIndex={tab === id ? 0 : -1} data-tab={id} aria-keyshortcuts={`Alt+${index + 1}`}
           onClick={() => { onTab(id); if (sheet === 'peek') props.onSheet?.('half'); }}>
           <span>{T[TAB_WORDS[id]]}</span>
-          {/* "Changed" is a small dot beside the word, with the word for screen readers: its space is always kept, so the
-              tab never changes width and nothing beside it moves (owner, 30 Nov). The dot is a shape, not a colour. */}
+          {/* "Changed" is a dot and the word "Changed" on a small second line whose height is always kept, so nothing beside it
+              moves; never colour or a dot alone. */}
           <span className="v3-tab-changed" data-on={changed.has(id) ? 'true' : 'false'} data-testid={`v3-tab-changed-${id}`}>
             <span aria-hidden="true" className="v3-dot" />
-            {changed.has(id) && <span className="v3-sr-only">{T.tabChanged}</span>}
+            {changed.has(id) && <span className="v3-tab-changed-word">{T.tabChanged}</span>}
           </span>
         </button>
       ))}

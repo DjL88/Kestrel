@@ -895,3 +895,8 @@ button.v3-project-name:is(:hover, :focus-visible) { text-decoration: underline; 
 .v3-shell[data-focus-mode="on"] :is(.v3-rail, .v3-topbar, .v3-tabbar, .v3-jobs-band, .v3-dock-panel, .v3-thumbrow, .v3-phone-photo-save) { display: none !important; }
 .v3-focus-exit { position: fixed; top: 8px; right: 16px; z-index: 50; opacity: 0.85; }
 .v3-focus-exit:focus-visible, .v3-focus-exit:hover { opacity: 1; }
+
+/* Undo and Redo show their words from a tablet up; a phone keeps the icons (their names stay for screen readers). */
+@media (min-width: 761px) {
+  .v3-shell-icon-button.has-word { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; }
+}

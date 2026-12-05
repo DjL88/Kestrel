@@ -119,7 +119,7 @@ test('full screen: the photo fills the screen, and the same button or Esc leaves
   await expect(page.getByTestId('v3-picks-grid'), 'Esc left full screen and did nothing else').toHaveCount(0);
 });
 
-test('tabs: a change shows a dot (and "Changed" for screen readers) without any tab changing width', async ({ page }, testInfo) => {
+test('tabs: a change shows a dot and the word "Changed" without any tab changing width', async ({ page }) => {
   await openEdit(page, 2);
   const before = await tabBoxes(page);
   const auto = page.getByRole('tab', { name: /^Auto/ });
@@ -130,8 +130,7 @@ test('tabs: a change shows a dot (and "Changed" for screen readers) without any 
   await expect(page.getByTestId('v3-tab-changed-auto')).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
   await expect(auto).toContainText('Changed');
   expect(await tabBoxes(page)).toEqual(before);
-  if (testInfo.project.name === 'phone') return;
-  await expect(page.getByTestId('v3-tab-changed-auto').locator('.v3-sr-only')).toHaveText('Changed');
+  await expect(page.getByTestId('v3-tab-changed-auto').locator('.v3-tab-changed-word')).toBeVisible();
 });
 
 test('the photo you are on is kept when you go to Share or Choose and back', async ({ page }, testInfo) => {
