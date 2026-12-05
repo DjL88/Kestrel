@@ -127,12 +127,12 @@ test('start-up self-test, device loss and the fallback ladder', async ({ page },
   const result = await page.evaluate(async () => {
     const engine = await import(/* @vite-ignore */ '/src/providers/gpu/finishEngine.ts' as string) as Engine;
     const steps: Record<string, unknown> = {};
-    localStorage.removeItem(engine.GPU_FINISH_FLAG_KEY);
+    localStorage.setItem(engine.GPU_FINISH_FLAG_KEY, '0');
     // A software adapter is skipped by the app (slower than the CPU); here it may stand in for a graphics processor.
     engine.allowSoftwareAdapterForTests(true);
     steps.flagOff = await engine.finishEngineNow('auto');
     steps.graphicsOff = await engine.finishEngineNow('off');
-    localStorage.setItem(engine.GPU_FINISH_FLAG_KEY, '1');
+    localStorage.removeItem(engine.GPU_FINISH_FLAG_KEY); // the default is on
     steps.graphicsOffFlagOn = await engine.finishEngineNow('off');
     const on = await engine.finishEngineNow('auto');
     steps.flagOn = { engine: on.engine, reason: on.reason, selfTest: on.session?.selfTest, adapter: on.session?.adapter };

@@ -139,11 +139,12 @@ test('the fallback ladder: Off is always the CPU; WebGPU only with the flag and 
   assert.deepEqual(chooseFinishEngine({ graphics: 'auto', flagOn: true, webgpu: { status: 'unavailable', reason: 'no-webgpu' }, webgl2: true }), { engine: 'webgl2', reason: 'no-webgpu' });
 });
 
-test('the gpu-finish flag is off unless this device says 1', () => {
-  assert.equal(gpuFinishFlagOn(null), false);
-  assert.equal(gpuFinishFlagOn({ getItem: () => null }), false);
+test('the gpu-finish flag is on unless this device says 0', () => {
+  assert.equal(gpuFinishFlagOn(null), true);
+  assert.equal(gpuFinishFlagOn({ getItem: () => null }), true);
   assert.equal(gpuFinishFlagOn({ getItem: (key) => (key === GPU_FINISH_FLAG_KEY ? '1' : null) }), true);
-  assert.equal(gpuFinishFlagOn({ getItem: () => { throw new Error('blocked'); } }), false);
+  assert.equal(gpuFinishFlagOn({ getItem: (key) => (key === GPU_FINISH_FLAG_KEY ? '0' : null) }), false);
+  assert.equal(gpuFinishFlagOn({ getItem: () => { throw new Error('blocked'); } }), true);
 });
 
 test('self-test fixture and comparison are deterministic; the CPU reference changes the fixture', () => {
