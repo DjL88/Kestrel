@@ -6,6 +6,8 @@
  * framing recipe has no perspective transform yet, so they are never "corrected" here. No strong lines: no proposal.
  */
 
+import { MAX_PERSPECTIVE, focalPixels, tiltFromConvergence, type Perspective } from './perspective';
+
 export type UprightMode = 'level' | 'vertical';
 
 export interface UprightLine {
@@ -124,4 +126,84 @@ export function keystone(analysis: UprightAnalysis): number | null {
   const sorted = [...v].sort((a, b) => a.rho - b.rho);
   const spread = Math.abs(sorted[0].angle - sorted[sorted.length - 1].angle);
   return spread < 0.5 ? 0 : Math.round(spread * 10) / 10;
+}
+
+// ------------------------------------------------------------------ perspective (Vertical and Full modes)
+
+export type PerspectiveMode = 'vertical' | 'full';
+
+export type PerspectiveProposal =
+  | { kind: 'perspective'; straighten: number; perspective: Perspective; lines: number }
+  | { kind: 'unknown'; reason: 'no-lines' | 'disagree' };
+
+interface Fit { intercept: number; slope: number; count: number }
+interface SlopePoint { pos: number; slope: number; weight: number }
+
+const SLOPE_TOLERANCE = 0.015; // about 0.9 degrees of scatter around the shared vanishing point
+
+function leastSquares(points: SlopePoint[]): { intercept: number; slope: number; spread: number } | null {
+  const total = points.reduce((s, p) => s + p.weight, 0);
+  const mx = points.reduce((s, p) => s + p.weight * p.pos, 0) / total;
+  const my = points.reduce((s, p) => s + p.weight * p.slope, 0) / total;
+  let sxx = 0, sxy = 0;
+  for (const p of points) { sxx += p.weight * (p.pos - mx) ** 2; sxy += p.weight * (p.pos - mx) * (p.slope - my); }
+  if (!(sxx > 0)) return null;
+  const slope = sxy / sxx;
+  return { slope, intercept: my - slope * mx, spread: Math.sqrt(sxx / total) };
+}
+
+/**
+ * Robust fit of line slope against position across the picture (every pair of lines proposes a fit, the one that most
+ * line weight agrees with wins, then the agreeing lines are fitted by least squares). Null when fewer than two lines
+ * agree, when they hold under 60% of the weight, or when they sit too close together to tell convergence from a tilt.
+ */
+function fitSlopes(points: SlopePoint[], span: number): Fit | null {
+  if (points.length < 2) return null;
+  const total = points.reduce((s, p) => s + p.weight, 0);
+  let best: SlopePoint[] = [];
+  let bestWeight = 0;
+  for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+    const dx = points[j].pos - points[i].pos;
+    if (Math.abs(dx) < 0.1 * span) continue;
+    const slope = (points[j].slope - points[i].slope) / dx, intercept = points[i].slope - slope * points[i].pos;
+    const agree = points.filter((p) => Math.abs(p.slope - (intercept + slope * p.pos)) <= SLOPE_TOLERANCE);
+    const weight = agree.reduce((s, p) => s + p.weight, 0);
+    if (weight > bestWeight) { best = agree; bestWeight = weight; }
+  }
+  if (best.length < 2 || bestWeight < 0.6 * total) return null;
+  const fit = leastSquares(best);
+  if (!fit || fit.spread < 0.15 * span / 2) return null;
+  return { intercept: fit.intercept, slope: fit.slope, count: best.length };
+}
+
+/**
+ * Upright's Vertical and Full modes. Vertical straightens the picture and corrects converging verticals; Full also
+ * corrects converging horizontals. Both read how line slopes change across the picture, so they need at least two
+ * clear lines of the same family spread across it. A family that is not clear is left alone, and no lines at all is
+ * "unknown": nothing is proposed. Angles are suggestions under an assumed focal length (see perspective.ts).
+ */
+export function proposePerspective(analysis: UprightAnalysis, mode: PerspectiveMode): PerspectiveProposal {
+  const { width, height } = analysis;
+  if (!analysis.verticals.length && !analysis.horizontals.length) return { kind: 'unknown', reason: 'no-lines' };
+  const deg = Math.PI / 180;
+  const hPoints = analysis.horizontals.map((l) => ({ pos: l.rho, slope: Math.tan(l.angle * deg), weight: l.votes }));
+  const vert = fitSlopes(analysis.verticals.map((l) => ({ pos: -l.rho, slope: 1 / Math.tan(l.angle * deg), weight: l.votes })), width);
+  const horizFit = fitSlopes(hPoints, height);
+  const horiz = mode === 'full' ? horizFit : null;
+  const f = focalPixels(width, height);
+  const round = (v: number) => Math.round(v * 10) / 10 || 0;
+  const clampTilt = (v: number) => Math.max(-MAX_PERSPECTIVE, Math.min(MAX_PERSPECTIVE, v));
+  const perspective: Perspective = {
+    vertical: clampTilt(round(vert ? tiltFromConvergence(vert.slope, f, 'vertical') : 0)),
+    horizontal: clampTilt(round(horiz ? tiltFromConvergence(horiz.slope, f, 'horizontal') : 0)),
+  };
+  // The turn: the verticals' lean at the middle of the picture, else the horizontals'.
+  const level = vert ? Math.atan(vert.intercept) / deg : horizFit ? -Math.atan(horizFit.intercept) / deg : null;
+  if (level === null) {
+    // Lines exist but none of the families gave a clear fit: fall back to the plain level proposal, or say unknown.
+    const up = proposeUpright(analysis, 'level');
+    if (up.kind === 'rotate') return { kind: 'perspective', straighten: up.straighten, perspective, lines: up.lines };
+    return { kind: 'unknown', reason: up.reason };
+  }
+  return { kind: 'perspective', straighten: round(level), perspective, lines: (vert?.count ?? 0) + (horiz?.count ?? 0) };
 }

@@ -79,4 +79,6 @@ export const cy: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Yn ychwanegu Dewis ardal debyg at Masgiau. Mae tap yn dewis picseli cyfagos o liw a disgleirdeb tebyg. Nid yw'n dod o hyd i'r gwrthrych.",
   v3LinkedProjectsName: "Prosiectau InFlight V3 yn cofio’u lluniau",
   v3LinkedProjectsDesc: "Ap bwrdd gwaith yn unig. Mae lluniau a ychwanegir yn InFlight V3 yn cael eu cysylltu â’r man lle maen nhw, felly mae prosiect yn eu hailagor, ac mae Ailgysylltu’n dod o hyd i’r rhai a symudodd. Mae pob llun yn cael ei ddarllen yn gyfan o’i ffolder, a all fod yn arafach.",
+  framePerspectiveName: "Cywiro persbectif (Ffrâm)",
+  framePerspectiveDesc: "Yn ychwanegu Awto llawn a phersbectif fertigol a llorweddol at Ffrâm. Awgrymir o linellau syth gyda lens tybiedig; ni newidir y gwreiddiol byth. Mae allforion porwr a 16 did yn ei gymhwyso; mae'r allforio meistr RAW brodorol yn ei wrthod.",
 };

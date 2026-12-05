@@ -87,7 +87,8 @@ function recipeIsValid(value: unknown): boolean {
   const framing = value.framing;
   if (framing !== undefined && (!record(framing) || (framing.ratio !== null && !number(framing.ratio, 0.01, 100)) ||
     !number(framing.turns, 0, 3) || !Number.isInteger(framing.turns) || !number(framing.straighten, -12, 12) ||
-    !number(framing.x, 0, 1) || !number(framing.y, 0, 1) || (framing.size !== undefined && !number(framing.size, 0.05, 1)))) return false;
+    !number(framing.x, 0, 1) || !number(framing.y, 0, 1) || (framing.size !== undefined && !number(framing.size, 0.05, 1)) ||
+    (framing.perspective !== undefined && (!record(framing.perspective) || !number(framing.perspective.vertical, -25, 25) || !number(framing.perspective.horizontal, -25, 25))))) return false;
   return true;
 }
 

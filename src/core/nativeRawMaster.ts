@@ -1,6 +1,7 @@
 import { hasCaptureDetail } from './captureSharpen';
 import type { PhotoEdit } from './photoEdits';
 import type { PhotoFraming } from './photoFraming';
+import { hasPerspective } from './perspective';
 import type { PhotoFrame } from './types';
 
 /**
@@ -69,6 +70,9 @@ export interface NativeRawMasterFraming {
 
 export function nativeRawMasterFraming(framing: PhotoFraming | undefined): NativeRawMasterFraming {
   const current = framing ?? { ratio: null, turns: 0, straighten: 0, x: 0.5, y: 0.5, size: 1 };
+  if (hasPerspective(current.perspective)) {
+    throw new Error('16-bit RAW master POC cannot yet export perspective corrections. Your normal export preserves them.');
+  }
   if (current.straighten !== 0) {
     throw new Error('16-bit RAW master POC cannot yet export straighten adjustments. Your normal export preserves them.');
   }

@@ -2,6 +2,7 @@
  * Pure helpers for the V3 engine: file kinds, keys, the undo history, snapshot counts, sizes and file names.
  * No DOM, no workers, no storage: everything here is unit-tested under Node (`helpers.test.ts`).
  */
+import { cleanPerspective, hasPerspective } from '../../core/perspective';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { recipeAtStrength } from '../../core/autoDevelop';
 import {
@@ -412,6 +413,8 @@ export function sanitiseFraming(value: unknown): PhotoFraming | null {
     x: clamp(v.x, 0, 1), y: clamp(v.y, 0, 1),
   };
   if (num(v.size)) framing.size = clamp(v.size, MIN_CROP_SIZE, 1);
+  const keystone = cleanPerspective(v.perspective);
+  if (keystone) framing.perspective = keystone;
   if (v.free === true) framing.free = true;
   return master16Blocker(undefined, framing) ? null : framing;
 }
@@ -422,7 +425,7 @@ export function sanitiseFraming(value: unknown): PhotoFraming | null {
  */
 export function boxInFrame(box: V3Box | null, framing: PhotoFraming | null | undefined, width: number, height: number): V3Box | null {
   if (!box || !framing || isWholeFrame(framing)) return box;
-  if (framing.turns !== 0 || framing.straighten !== 0 || !(width > 0) || !(height > 0)) return null;
+  if (framing.turns !== 0 || framing.straighten !== 0 || hasPerspective(framing.perspective) || !(width > 0) || !(height > 0)) return null;
   const crop = cropRectangle(width, height, framing);
   const x0 = Math.max(0, (box.x * width - crop.x) / crop.width), y0 = Math.max(0, (box.y * height - crop.y) / crop.height);
   const x1 = Math.min(1, ((box.x + box.w) * width - crop.x) / crop.width), y1 = Math.min(1, ((box.y + box.h) * height - crop.y) / crop.height);
@@ -431,7 +434,7 @@ export function boxInFrame(box: V3Box | null, framing: PhotoFraming | null | und
 
 /** True when a framing changes nothing (the whole picture, upright, not straightened). */
 export function isWholeFrame(framing: PhotoFraming | null | undefined): boolean {
-  return !framing || (framing.ratio === null && framing.turns === 0 && framing.straighten === 0 && (framing.size ?? 1) >= 1);
+  return !framing || (framing.ratio === null && framing.turns === 0 && framing.straighten === 0 && !hasPerspective(framing.perspective) && (framing.size ?? 1) >= 1);
 }
 
 // ------------------------------------------------------------------ "Your choice": the person's and the camera's marks

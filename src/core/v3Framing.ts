@@ -16,6 +16,7 @@
  * Pure: no DOM. Unit-tested in v3Framing.test.ts. P1 owns src/v3/engine/framing.ts; this is the maths it can call.
  */
 import { cropRectangle, DEFAULT_FRAMING, MIN_CROP_SIZE, type PhotoFraming } from './photoFraming';
+import { cleanPerspective } from './perspective';
 
 export interface FrameRect { x0: number; y0: number; x1: number; y1: number }
 /** A subject box as fractions of the upright picture (V3Box). */
@@ -47,6 +48,8 @@ export function cleanBaseFrame(value: Partial<PhotoFraming> | null | undefined):
     y: finite(value.y) ? clamp(value.y, 0, 1) : 0.5,
   };
   if (finite(value.size) && value.size < 1) out.size = clamp(value.size, MIN_CROP_SIZE, 1);
+  const keystone = cleanPerspective(value.perspective);
+  if (keystone) out.perspective = keystone;
   if (value.free) out.free = true;
   return out;
 }
@@ -71,14 +74,14 @@ export function basePixels(width: number, height: number, base: PhotoFraming): {
 }
 
 /** The base frame that shows exactly this rectangle of the upright picture (free ratio). */
-export function baseFrameForRect(width: number, height: number, base: Pick<PhotoFraming, 'turns' | 'straighten'>, rect: FrameRect): PhotoFraming {
+export function baseFrameForRect(width: number, height: number, base: Pick<PhotoFraming, 'turns' | 'straighten' | 'perspective'>, rect: FrameRect): PhotoFraming {
   const up = uprightSize(width, height, base.turns);
   const r = clampRect(rect);
   const w = (r.x1 - r.x0) * up.width, h = (r.y1 - r.y0) * up.height;
   const ratio = w / h;
   const largest = Math.min(up.width, up.height * ratio);
   return cleanBaseFrame({
-    ratio, turns: base.turns, straighten: base.straighten, free: true,
+    ratio, turns: base.turns, straighten: base.straighten, perspective: base.perspective, free: true,
     size: Math.min(1, w / largest), x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2,
   });
 }
@@ -110,7 +113,7 @@ export function withFrameFields(width: number, height: number, base: PhotoFramin
   const h = clamp(take(fields.height, now.height), MIN_CROP_SIZE, 1);
   const x0 = clamp(take(fields.x, now.x), 0, 1 - w), y0 = clamp(take(fields.y, now.y), 0, 1 - h);
   const angle = finite(fields.angle) ? clamp(fields.angle, -MAX_STRAIGHTEN, MAX_STRAIGHTEN) : base.straighten;
-  return baseFrameForRect(width, height, { turns: base.turns, straighten: angle }, { x0, y0, x1: x0 + w, y1: y0 + h });
+  return baseFrameForRect(width, height, { turns: base.turns, straighten: angle, perspective: base.perspective }, { x0, y0, x1: x0 + w, y1: y0 + h });
 }
 
 /** Arrow keys: move the frame by 1% (10% with Shift), or with `resize` grow or shrink its right and bottom edges. */
@@ -138,7 +141,7 @@ export type FrameOnSubject = { ok: true; framing: PhotoFraming } | { ok: false; 
  * subject: refused, so the frame stays whole.
  */
 export function frameOnSubject(
-  width: number, height: number, base: Pick<PhotoFraming, 'turns' | 'straighten'>, subject: FrameSubject | null | undefined,
+  width: number, height: number, base: Pick<PhotoFraming, 'turns' | 'straighten' | 'perspective'>, subject: FrameSubject | null | undefined,
   facing: 'left' | 'right' | null = null,
 ): FrameOnSubject {
   const box = trustedSubject(subject);

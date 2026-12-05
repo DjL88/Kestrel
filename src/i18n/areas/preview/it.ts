@@ -79,4 +79,6 @@ export const it: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Aggiunge Seleziona area simile a Maschere. Un tocco seleziona i pixel vicini di colore e luminosità simili. Non trova il soggetto.",
   v3LinkedProjectsName: "I progetti di InFlight V3 ricordano le loro foto",
   v3LinkedProjectsDesc: "Solo nell’app desktop. Le foto aggiunte in InFlight V3 sono collegate al punto in cui si trovano, così un progetto le riapre e Ricollega trova quelle spostate. Ogni foto viene letta per intero dalla sua cartella, il che può essere più lento.",
+  framePerspectiveName: "Correzione prospettica (Inquadratura)",
+  framePerspectiveDesc: "Aggiunge Auto completo e prospettiva verticale e orizzontale a Inquadratura. Suggerita da linee rette con un obiettivo ipotizzato; l'originale non cambia mai. Le esportazioni browser e a 16 bit la applicano; l'esportazione master RAW nativa la rifiuta.",
 };

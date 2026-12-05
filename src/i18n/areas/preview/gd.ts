@@ -79,4 +79,6 @@ export const gd: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Cuiridh seo Tagh raon coltach ri Masgan. Taghaidh suathadh piogsailean ri thaobh a chèile le dath is soilleireachd coltach. Cha lorg e an cuspair.",
   v3LinkedProjectsName: "Cuimhnichidh pròiseactan InFlight V3 air na dealbhan aca",
   v3LinkedProjectsDesc: "An aplacaid deasga a-mhàin. Thèid dealbhan a chuirear ris ann an InFlight V3 a cheangal ris an àite far a bheil iad, gus am fosgail pròiseact a-rithist iad, agus lorgaidh Ceangail a-rithist an fheadhainn a ghluais. Thèid gach dealbh a leughadh slàn on phasgan aige, rud a dh’fhaodadh a bhith nas slaodaiche.",
+  framePerspectiveName: "Ceartachadh seallaidh (Frèam)",
+  framePerspectiveDesc: "Cuiridh e Fèin-obrachail slàn agus seallaidh inghearach is chòmhnard ris an Fhrèam. Air a mholadh bho loidhnichean dìreach le lionsa a thathas a’ gabhail ris; chan atharraichear an tùs-dhealbh a-chaoidh. Cuiridh às-phortan brabhsair is 16-bit an sàs e; diùltaidh às-phortadh maighstir RAW dùthchasach dha.",
 };

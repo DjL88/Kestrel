@@ -37,6 +37,7 @@ const KEYS: Record<string, string> = {
   liveShoot: 'kestrel.preview.live-shoot.v1',
   shootMoments: 'kestrel.preview.shoot-moments.v1',
   selectSimilar: 'kestrel.preview.select-similar.v1',
+  framePerspective: 'kestrel.preview.frame-perspective.v1',
   quickImport: 'kestrel.preview.quick-import.v1',
   tapForPhoto: 'kestrel.preview.tap-for-photo.v1',
   cloudOriginals: 'kestrel.preview.cloud-originals.v1',

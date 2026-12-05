@@ -79,4 +79,6 @@ export const source = {
   selectSimilarDesc: "Adds Select similar area to Masks. A tap selects touching pixels of similar colour and brightness. It does not find the subject.",
   v3LinkedProjectsName: "InFlight V3 projects remember their photos",
   v3LinkedProjectsDesc: "Desktop app only. Photos added in InFlight V3 are linked by where they are, so a project reopens them, and Relink finds the ones that moved. Each photo is read whole from its folder, which can be slower.",
+  framePerspectiveName: "Perspective correction (Frame)",
+  framePerspectiveDesc: "Adds Auto full and Vertical and Horizontal perspective to Frame. Suggested from straight lines with an assumed lens; the original is never changed. Browser and 16-bit exports apply it; the native RAW master export declines it.",
 };
