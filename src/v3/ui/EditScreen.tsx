@@ -414,7 +414,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const edited = Boolean(current.edit.recipe) && !isNeutralEdit(current.edit.recipe!);
   const marksOn = Boolean(overlay || shapes);
   const versions = { photos: snapshot.photos, currentId: current.id, open: setCurrentId, makeCopy };
-  const marks = phone ? null : (
+  const marks = (
     <>
       <label className="v3-view-select" title={T.showOnPhoto}>
         <span>{T.photoShows}</span>
@@ -436,6 +436,11 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
         <Icon name="eyeOff" /><span>{T.marksOff}</span>
       </button>
+    </>
+  );
+
+  const panelItems = (
+    <>
       <button type="button" className="v3-view-item v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
         title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
         onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
@@ -510,7 +515,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={zoomFit} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} panelItems={panelItems} phone={phone} onZoomEye={zoomEye} about={about} zoomWord={zoomWord} zoomTarget={zoomTarget} />
                 </>
               )} />
           </div>
