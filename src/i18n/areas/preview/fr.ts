@@ -79,4 +79,6 @@ export const fr: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Ajoute Sélectionner une zone similaire aux Masques. Un toucher sélectionne les pixels voisins de couleur et de luminosité proches. Ne trouve pas le sujet.",
   v3LinkedProjectsName: "Les projets InFlight V3 se souviennent de leurs photos",
   v3LinkedProjectsDesc: "Application de bureau uniquement. Les photos ajoutées dans InFlight V3 sont reliées à leur emplacement : un projet les rouvre, et Relier retrouve celles qui ont été déplacées. Chaque photo est lue en entier depuis son dossier, ce qui peut être plus lent.",
+  framePerspectiveName: "Correction de perspective (Cadre)",
+  framePerspectiveDesc: "Ajoute Auto complet et la perspective verticale et horizontale à Cadre. Proposé d'après les lignes droites avec un objectif supposé ; l'original n'est jamais modifié. Les exports navigateur et 16 bits l'appliquent ; l'export maître RAW natif le refuse.",
 };

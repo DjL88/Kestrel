@@ -19,6 +19,7 @@ import { colourPopAt, colourPopCentre } from './colourPop';
 import { applyDetailRgb16, applyPhotoEditLinear, detailParams, hasDetail, isNeutralTone, type PhotoEdit } from './photoEdits';
 import { cropRectangle, DEFAULT_FRAMING, lensCentre, rotationCoverage, type PhotoFraming } from './photoFraming';
 import { THUMB, type Thumb } from './orientMatch';
+import { framingMap, hasPerspective } from './perspective';
 import { maskIsActive, validMasks, type Mask } from './maskTypes';
 import { effectiveAlpha, lumaFromRgb16 } from './masks';
 import { blendSrgb16 } from './linearRgb16';
@@ -146,7 +147,8 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     !Number.isInteger(framing.turns) || !Number.isFinite(framing.straighten) ||
     !Number.isFinite(framing.x) || !Number.isFinite(framing.y) ||
     (framing.ratio !== null && (!(framing.ratio > 0) || !Number.isFinite(framing.ratio))) ||
-    (framing.size !== undefined && (!(framing.size > 0) || !Number.isFinite(framing.size)))
+    (framing.size !== undefined && (!(framing.size > 0) || !Number.isFinite(framing.size))) ||
+    (framing.perspective !== undefined && (!Number.isFinite(framing.perspective.vertical) || !Number.isFinite(framing.perspective.horizontal)))
   )) return 'The saved crop or rotation is invalid, so no 16-bit TIFF was made.';
   return null;
 }
@@ -274,15 +276,18 @@ export function frameRgb16(image: Rgb16Image, framing: PhotoFraming, extraTurns 
   // buffer that no other UI or persistent store can observe. No crop, turn,
   // straighten or dimension change means there is nothing to resample; keep
   // the source's 16-bit pixels in place and avoid a whole-frame copy.
-  if (reuseIdentity && turns === 0 && Math.abs(framing.straighten) <= 1e-6 &&
+  if (reuseIdentity && turns === 0 && Math.abs(framing.straighten) <= 1e-6 && !hasPerspective(framing.perspective) &&
       crop.x === 0 && crop.y === 0 && crop.width === image.width && crop.height === image.height) {
     return image;
   }
   const out = new Uint16Array(crop.width * crop.height * 3);
   const { width: w, height: h, data } = image;
-  const straighten = Math.abs(framing.straighten) > 1e-6;
+  const keystone = hasPerspective(framing.perspective);
+  const straighten = Math.abs(framing.straighten) > 1e-6 || keystone;
   const angle = framing.straighten * Math.PI / 180;
-  const coverage = straighten ? rotationCoverage(width, height, angle) : 1;
+  const coverage = straighten && !keystone ? rotationCoverage(width, height, angle) : 1;
+  // With a keystone the shared map (perspective.ts) decides coverage and source, exactly as the preview does.
+  const map = keystone ? framingMap(width, height, framing.straighten, framing.perspective) : null;
   const cos = Math.cos(angle), sin = Math.sin(angle);
   for (let y = 0; y < crop.height; y += 1) {
     const ty = crop.y + y;
@@ -303,8 +308,9 @@ export function frameRgb16(image: Rgb16Image, framing: PhotoFraming, extraTurns 
       // Inverse of drawFramedPhoto's rotate(angle) and scale(coverage).
       const dx = tx + 0.5 - width / 2;
       const dy = ty + 0.5 - height / 2;
-      const px = (cos * dx + sin * dy) / coverage + width / 2 - 0.5;
-      const py = (-sin * dx + cos * dy) / coverage + height / 2 - 0.5;
+      let px = (cos * dx + sin * dy) / coverage + width / 2 - 0.5;
+      let py = (-sin * dx + cos * dy) / coverage + height / 2 - 0.5;
+      if (map) { const p = map.source(dx, dy); if (p) { px = p[0]; py = p[1]; } }
       const x0 = Math.max(0, Math.min(width - 1, Math.floor(px)));
       const y0 = Math.max(0, Math.min(height - 1, Math.floor(py)));
       const x1 = Math.max(0, Math.min(width - 1, x0 + 1));

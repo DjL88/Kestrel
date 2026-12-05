@@ -1,9 +1,12 @@
 import type { CanvasColourSpace } from './canvasColourSpace';
+import { framingMap, hasPerspective, sampleBilinear, type Perspective } from './perspective';
 
 export interface PhotoFraming {
   ratio: number | null;
   turns: number;
   straighten: number;
+  /** Keystone correction (Frame > Perspective, preview switch). Absent means none. Never touches the original. */
+  perspective?: Perspective;
   x: number;
   y: number;
   /** Crop box size as a fraction of the largest box for the ratio. Absent or 1 means the largest. */
@@ -259,7 +262,7 @@ export function drawFramedPhoto(
   // A neutral full-frame 1:1 view must never pass through a fractional
   // transform or a resampling filter. This is especially important when
   // inspecting JPEG fine detail in Original/Now comparison on mobile.
-  if (framing.turns === 0 && framing.straighten === 0 &&
+  if (framing.turns === 0 && framing.straighten === 0 && !hasPerspective(framing.perspective) &&
       crop.x === 0 && crop.y === 0 &&
       crop.width === source.naturalWidth && crop.height === source.naturalHeight &&
       region.x === 0 && region.y === 0 &&
@@ -267,6 +270,10 @@ export function drawFramedPhoto(
       outputWidth === source.naturalWidth && outputHeight === source.naturalHeight) {
     context.imageSmoothingEnabled = false;
     context.drawImage(source, 0, 0);
+    return;
+  }
+  if (hasPerspective(framing.perspective)) {
+    drawPerspective(source, context, framing, { width, height, crop, region, outputWidth, outputHeight });
     return;
   }
   context.imageSmoothingEnabled = true;
@@ -287,6 +294,51 @@ export function drawFramedPhoto(
  */
 export function displayFramingFor(framing: PhotoFraming, cropToolOpen: boolean): PhotoFraming {
   return cropToolOpen
-    ? { ratio: null, x: 0.5, y: 0.5, turns: framing.turns, straighten: framing.straighten }
-    : { ratio: framing.ratio, x: framing.x, y: framing.y, turns: framing.turns, straighten: framing.straighten, size: framing.size };
+    ? { ratio: null, x: 0.5, y: 0.5, turns: framing.turns, straighten: framing.straighten, ...(framing.perspective ? { perspective: framing.perspective } : {}) }
+    : { ratio: framing.ratio, x: framing.x, y: framing.y, turns: framing.turns, straighten: framing.straighten, size: framing.size, ...(framing.perspective ? { perspective: framing.perspective } : {}) };
+}
+
+/** The picture's pixels, read through the browser or a worker, whichever this code is running in. */
+function readPixels(source: HTMLImageElement): ImageData {
+  const w = source.naturalWidth, h = source.naturalHeight;
+  const scratch: HTMLCanvasElement | OffscreenCanvas = typeof document !== 'undefined'
+    ? Object.assign(document.createElement('canvas'), { width: w, height: h })
+    : new OffscreenCanvas(w, h);
+  const ctx = scratch.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null;
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.drawImage(source, 0, 0);
+  return ctx.getImageData(0, 0, w, h);
+}
+
+const within = (v: number, max: number) => Math.min(max, Math.max(0, v));
+
+/**
+ * The perspective path of drawFramedPhoto: the same `framingMap` the 16-bit export samples, so a keystone-corrected
+ * preview and export agree. Quarter turns are applied first (the turned canvas is what the map and the crop speak of).
+ */
+function drawPerspective(
+  source: HTMLImageElement, context: CanvasRenderingContext2D, framing: PhotoFraming,
+  geo: { width: number; height: number; crop: PixelRect; region: PixelRect; outputWidth: number; outputHeight: number },
+) {
+  const { width, height, crop, region, outputWidth, outputHeight } = geo;
+  const src = readPixels(source);
+  const sw = src.width, sh = src.height;
+  const turns = ((framing.turns % 4) + 4) % 4;
+  const map = framingMap(width, height, framing.straighten, framing.perspective);
+  const out = context.createImageData(outputWidth, outputHeight);
+  const kx = region.width / outputWidth, ky = region.height / outputHeight;
+  for (let oy = 0; oy < outputHeight; oy++) {
+    for (let ox = 0; ox < outputWidth; ox++) {
+      const tx = crop.x + region.x + (ox + 0.5) * kx, ty = crop.y + region.y + (oy + 0.5) * ky;
+      const p = map.source(tx - width / 2, ty - height / 2);
+      if (!p) continue;
+      const to = (oy * outputWidth + ox) * 4;
+      // Turned-canvas point to the picture as decoded (a quarter turn clockwise per turn).
+      const a = within(p[0], width - 1), b = within(p[1], height - 1);
+      const sx = turns === 0 ? a : turns === 1 ? b : turns === 2 ? sw - 1 - a : sw - 1 - b;
+      const sy = turns === 0 ? b : turns === 1 ? sh - 1 - a : turns === 2 ? sh - 1 - b : a;
+      for (let c = 0; c < 4; c++) out.data[to + c] = Math.round(sampleBilinear(src.data, sw, sh, 4, sx, sy, c));
+    }
+  }
+  context.putImageData(out, 0, 0);
 }

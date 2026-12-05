@@ -79,4 +79,6 @@ export const es: AreaTranslation<typeof source> = {
   selectSimilarDesc: "Añade Seleccionar zona similar a Máscaras. Un toque selecciona los píxeles contiguos de color y brillo parecidos. No encuentra el sujeto.",
   v3LinkedProjectsName: "Los proyectos de InFlight V3 recuerdan sus fotos",
   v3LinkedProjectsDesc: "Solo en la aplicación de escritorio. Las fotos añadidas en InFlight V3 se vinculan a donde están, así un proyecto las vuelve a abrir y Volver a vincular encuentra las que se movieron. Cada foto se lee entera desde su carpeta, lo que puede ser más lento.",
+  framePerspectiveName: "Corrección de perspectiva (Encuadre)",
+  framePerspectiveDesc: "Añade Auto completo y perspectiva vertical y horizontal a Encuadre. Se sugiere a partir de líneas rectas con un objetivo supuesto; el original nunca cambia. Las exportaciones del navegador y de 16 bits la aplican; la exportación maestra RAW nativa la rechaza.",
 };
